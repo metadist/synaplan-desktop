@@ -77,6 +77,15 @@ impl CommandError {
     fn not_paired() -> Self {
         Self::new("not_paired", "This computer is not paired yet.")
     }
+
+    /// Another way in was asked for, or everything was cancelled, before
+    /// this one was done. Nothing it got is kept.
+    pub(crate) fn superseded() -> Self {
+        Self::new(
+            "connect_superseded",
+            "This connect attempt was given up on before it was done.",
+        )
+    }
 }
 
 impl From<PairError> for CommandError {
@@ -180,8 +189,18 @@ pub async fn pair(
         .map_err(|e| CommandError::new("invalid_url", e.to_string()))?;
     let device_name = hostname::sanitize_device_name(&device_name);
 
-    let device = pairing::pair(&base, code.trim(), &device_name).await?;
-    remember_pairing(&app, &state, device, None)
+    // Named before the server is asked: a browser attempt that still waits
+    // is over, and this code keeps its key only while nothing replaced it.
+    let way_in = state.connect.begin_direct();
+    let paired = pairing::pair(&base, code.trim(), &device_name)
+        .await
+        .map_err(CommandError::from);
+    state
+        .connect
+        .finish_direct(&way_in, || {
+            paired.and_then(|device| remember_pairing(&app, &state, device, None))
+        })
+        .unwrap_or_else(|| Err(CommandError::superseded()))
 }
 
 /// Keep what a pairing returned: the key in the OS secret store, the address
@@ -226,9 +245,27 @@ pub async fn pair_with_key(
         return Err(CommandError::new("invalid_key", "Enter a scoped API key."));
     }
 
-    pairing::verify_key(&base, &key).await?;
+    let way_in = state.connect.begin_direct();
+    let verified = pairing::verify_key(&base, &key)
+        .await
+        .map_err(CommandError::from);
+    state
+        .connect
+        .finish_direct(&way_in, || {
+            verified.and_then(|()| remember_key(&app, &state, base, &key))
+        })
+        .unwrap_or_else(|| Err(CommandError::superseded()))
+}
 
-    state.secret.set(&key)?;
+/// Keep a pasted key and the address it was checked against. The server has
+/// no device for it. Starts the check-in loop.
+fn remember_key(
+    app: &AppHandle,
+    state: &AppState,
+    base: String,
+    key: &str,
+) -> Result<StatusDto, CommandError> {
+    state.secret.set(key)?;
     let mut cfg = DesktopConfig::load(&state.app_dirs.config_file()).unwrap_or_default();
     cfg.api_base_url = Some(base);
     cfg.connect_url = None;
@@ -237,13 +274,15 @@ pub async fn pair_with_key(
     cfg.save(&state.app_dirs.config_file())?;
     let _ = state.project_store().clear_assistant_bindings();
 
-    let status = status_of(&state)?;
-    crate::poll_loop::start_if_paired(&app);
+    let status = status_of(state)?;
+    crate::poll_loop::start_if_paired(app);
     Ok(status)
 }
 
 #[tauri::command]
 pub fn sign_out(app: AppHandle, state: State<'_, AppState>) -> Result<(), CommandError> {
+    // A way in that is still under way must not keep a key after this.
+    state.connect.cancel(None);
     crate::poll_loop::stop(&app);
     let _ = state.project_store().clear_assistant_bindings();
     state.secret.delete()?;

@@ -536,6 +536,7 @@
     "plan_required": "Synaplan Desktop fait partie d’une offre payante. Choisissez une offre dans Synaplan, puis associez à nouveau.",
     "email_unverified": "Confirmez d’abord votre adresse e-mail : ouvrez le lien que Synaplan vous a envoyé, puis associez à nouveau.",
     "connect_listen": "Cet ordinateur n’a pas pu attendre le navigateur. Saisissez plutôt un code d’association.",
+    "connect_superseded": "L’association a été relancée entre-temps. Veuillez réessayer.",
     "network": "Impossible de joindre cette adresse Synaplan. Vérifiez l’adresse et votre connexion.",
     "unreachable": "Synaplan ne répond pas. Nouvelle tentative.",
     "gateway_disabled": "La passerelle IA est désactivée sur cette instance Synaplan.",

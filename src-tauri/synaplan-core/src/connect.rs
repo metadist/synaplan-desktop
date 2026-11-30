@@ -183,12 +183,13 @@ impl Drop for Listener {
     }
 }
 
-/// The connect attempt that is waiting, if any.
+/// The way in that may keep a key, if any.
 ///
-/// Starting another attempt, a cancel, and the end of an exchange all go
-/// through here. A result that arrives for an attempt that was cancelled or
-/// replaced in the meantime is therefore never kept, and never stops the
-/// attempt that replaced it.
+/// There are three ways in: the browser, a typed pairing code and a pasted
+/// key. Only the one that was asked for last may keep a key. Starting a way
+/// in, a cancel, and the moment a key is kept all go through here. A result
+/// that arrives for a way in that was cancelled or replaced in the meantime
+/// is therefore never kept, and never stops the one that replaced it.
 #[derive(Default)]
 pub struct Attempts {
     inner: Mutex<Wanted>,
@@ -196,18 +197,26 @@ pub struct Attempts {
 
 #[derive(Default)]
 struct Wanted {
-    /// The attempt the person asked for last. It is named here before its
-    /// listener exists, so a start that is slow to get going cannot take the
-    /// place of one that was asked for after it, or come back from a cancel.
+    /// The way in the person asked for last. A browser attempt is named here
+    /// before its listener exists, so a start that is slow to get going
+    /// cannot take the place of one that was asked for after it, or come back
+    /// from a cancel.
     wanted: Option<String>,
-    /// That attempt once it is listening.
+    /// The browser attempt once it is listening.
     current: Option<Attempt>,
+    /// How many ways in without a listener there were, to name each of them.
+    direct: u64,
 }
 
 struct Attempt {
     state: String,
     _listener: Listener,
 }
+
+/// A way in that needs no listener: a typed pairing code or a pasted key.
+/// Only [`Attempts::begin_direct`] makes one.
+#[derive(Debug)]
+pub struct Direct(String);
 
 impl Attempts {
     pub fn new() -> Self {
@@ -280,6 +289,38 @@ impl Attempts {
             inner.wanted = None;
             inner.current = None;
         }
+        Some(result)
+    }
+
+    /// A typed code or a pasted key is the way in that is wanted from now on.
+    /// Call this before the server is asked. A browser attempt that still
+    /// waits stops at once, so its exchange cannot keep a key next to this
+    /// one.
+    pub fn begin_direct(&self) -> Direct {
+        let mut inner = self.lock();
+        inner.direct += 1;
+        // A browser state has no ':', so the two never share a name.
+        let name = format!("direct:{}", inner.direct);
+        inner.wanted = Some(name.clone());
+        inner.current = None;
+        Direct(name)
+    }
+
+    /// Run `commit` if, and only if, `way_in` is still the one that is
+    /// wanted. It is over afterwards, whatever `commit` answered: a code is
+    /// spent, and trying again is a new way in. `None` when another way in
+    /// was asked for, or everything was cancelled, in the meantime.
+    pub fn finish_direct<T, E>(
+        &self,
+        way_in: &Direct,
+        commit: impl FnOnce() -> Result<T, E>,
+    ) -> Option<Result<T, E>> {
+        let mut inner = self.lock();
+        if inner.wanted.as_deref() != Some(way_in.0.as_str()) {
+            return None;
+        }
+        let result = commit();
+        inner.wanted = None;
         Some(result)
     }
 }
@@ -1053,6 +1094,126 @@ mod tests {
 
         assert_eq!(kept, Some(Err("plan required")));
         assert!(attempts.is_current(STATE));
+    }
+
+    #[test]
+    fn a_typed_code_ends_the_browser_attempt_that_waits() {
+        let attempts = Attempts::new();
+        let browser = waiting(STATE);
+        let port = browser.port();
+        attempts.reserve(STATE);
+        assert!(attempts.begin(STATE, browser));
+
+        let code = attempts.begin_direct();
+
+        assert!(!attempts.is_current(STATE));
+        let mut committed = false;
+        let kept = attempts.finish(STATE, || {
+            committed = true;
+            Ok::<_, ()>(())
+        });
+        assert_eq!(kept, None);
+        assert!(
+            !committed,
+            "the browser attempt kept a key next to the code"
+        );
+        // Its listener is gone, not left waiting for a callback.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while TcpStream::connect((Ipv4Addr::LOCALHOST, port)).is_ok() {
+            assert!(Instant::now() < deadline, "the listener kept its port");
+            thread::sleep(Duration::from_millis(20));
+        }
+        // The code is the one that keeps its key.
+        assert_eq!(
+            attempts.finish_direct(&code, || Ok::<_, ()>("key kept")),
+            Some(Ok("key kept"))
+        );
+    }
+
+    #[test]
+    fn a_browser_attempt_asked_for_later_ends_the_typed_code() {
+        let attempts = Attempts::new();
+        let code = attempts.begin_direct();
+
+        start(&attempts, STATE);
+
+        let mut committed = false;
+        let kept = attempts.finish_direct(&code, || {
+            committed = true;
+            Ok::<_, ()>(())
+        });
+        assert_eq!(kept, None);
+        assert!(
+            !committed,
+            "the code kept a key next to the browser attempt"
+        );
+        assert!(attempts.is_current(STATE));
+    }
+
+    #[test]
+    fn a_second_typed_code_ends_the_first() {
+        let attempts = Attempts::new();
+        let first = attempts.begin_direct();
+        let second = attempts.begin_direct();
+
+        assert_eq!(attempts.finish_direct(&first, || Ok::<_, ()>(())), None);
+        assert_eq!(
+            attempts.finish_direct(&second, || Ok::<_, ()>(())),
+            Some(Ok(()))
+        );
+    }
+
+    #[test]
+    fn a_typed_code_is_over_once_it_was_answered() {
+        let attempts = Attempts::new();
+        let code = attempts.begin_direct();
+
+        let refused = attempts.finish_direct(&code, || Err::<(), _>("wrong code"));
+        assert_eq!(refused, Some(Err("wrong code")));
+
+        let mut committed = false;
+        let again = attempts.finish_direct(&code, || {
+            committed = true;
+            Ok::<_, ()>(())
+        });
+        assert_eq!(again, None);
+        assert!(!committed);
+    }
+
+    #[test]
+    fn a_cancel_of_everything_ends_a_typed_code() {
+        let attempts = Attempts::new();
+        let code = attempts.begin_direct();
+
+        attempts.cancel(None);
+
+        assert_eq!(attempts.finish_direct(&code, || Ok::<_, ()>(())), None);
+    }
+
+    #[test]
+    fn a_late_cancel_for_a_browser_attempt_leaves_a_typed_code_alone() {
+        let attempts = Attempts::new();
+        start(&attempts, STATE);
+        let code = attempts.begin_direct();
+
+        attempts.cancel(Some(STATE));
+
+        assert_eq!(
+            attempts.finish_direct(&code, || Ok::<_, ()>(())),
+            Some(Ok(()))
+        );
+    }
+
+    #[test]
+    fn a_typed_code_never_shares_its_name_with_a_browser_attempt() {
+        let attempts = Attempts::new();
+        for _ in 0..3 {
+            let code = attempts.begin_direct();
+            assert!(
+                !is_valid_state(&code.0),
+                "{code:?} could name a browser attempt"
+            );
+        }
     }
 
     #[test]

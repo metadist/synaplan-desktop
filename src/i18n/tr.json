@@ -536,6 +536,7 @@
     "plan_required": "Synaplan Desktop ücretli bir plana dahildir. Synaplan’da bir plan seçin, ardından yeniden bağlayın.",
     "email_unverified": "Önce e-posta adresinizi onaylayın: Synaplan’ın gönderdiği bağlantıyı açın, ardından yeniden bağlayın.",
     "connect_listen": "Bu bilgisayar tarayıcıyı bekleyemedi. Bunun yerine bir eşleme kodu girin.",
+    "connect_superseded": "Bu sırada bağlanma yeniden başlatıldı. Lütfen bir kez daha deneyin.",
     "network": "Bu Synaplan adresine ulaşılamadı. Adresi ve bağlantınızı kontrol edin.",
     "unreachable": "Synaplan yanıt vermiyor. Yeniden denenecek.",
     "gateway_disabled": "Bu Synaplan örneğinde yapay zekâ ağ geçidi kapalı.",

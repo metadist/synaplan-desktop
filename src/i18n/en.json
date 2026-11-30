@@ -536,6 +536,7 @@
     "plan_required": "Synaplan Desktop is part of a paid plan. Choose a plan in Synaplan, then connect again.",
     "email_unverified": "Confirm your email address first: open the link Synaplan sent you, then connect again.",
     "connect_listen": "This computer could not wait for the browser. Enter a pairing code instead.",
+    "connect_superseded": "Connecting was started again in the meantime. Please try once more.",
     "network": "Could not reach that Synaplan address. Check the address and your connection.",
     "unreachable": "Synaplan is not answering. Trying again.",
     "gateway_disabled": "The AI gateway is turned off on this Synaplan instance.",

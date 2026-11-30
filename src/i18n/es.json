@@ -536,6 +536,7 @@
     "plan_required": "Synaplan Desktop forma parte de un plan de pago. Elige un plan en Synaplan y vuelve a vincular.",
     "email_unverified": "Confirma primero tu dirección de correo: abre el enlace que te envió Synaplan y vuelve a vincular.",
     "connect_listen": "Este equipo no pudo esperar al navegador. Introduce un código de vinculación.",
+    "connect_superseded": "Mientras tanto se volvió a iniciar la vinculación. Inténtalo otra vez.",
     "network": "No se pudo conectar con esa dirección de Synaplan. Comprueba la dirección y tu conexión.",
     "unreachable": "Synaplan no responde. Se volverá a intentar.",
     "gateway_disabled": "La puerta de enlace de IA está desactivada en esta instancia de Synaplan.",

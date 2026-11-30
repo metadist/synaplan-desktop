@@ -567,6 +567,21 @@ describe('PairView', () => {
       expect(wrapper.find('.banner-error').text()).toBe(messages.en.errors.invalid_code)
     })
 
+    it('says so in plain words when another way in took the place of the code', async () => {
+      vi.mocked(api.pair).mockRejectedValue({
+        code: 'connect_superseded',
+        message: 'This connect attempt was given up on before it was done.',
+      })
+      const wrapper = await manual()
+
+      await wrapper.find('#code').setValue('ABCD1234')
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+
+      expect(wrapper.find('.banner-error').text()).toBe(messages.en.errors.connect_superseded)
+      expect(useConfigStore().paired).toBe(false)
+    })
+
     it('stores the paired status on success', async () => {
       vi.mocked(api.pair).mockResolvedValue(paired)
       const wrapper = await manual()

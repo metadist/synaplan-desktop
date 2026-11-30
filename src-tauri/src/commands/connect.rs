@@ -113,10 +113,7 @@ pub async fn start_browser_connect(
 
     // Cancelled, or another attempt was asked for, while this one got going.
     if !state.connect.begin(&nonce, listener) {
-        return Err(CommandError::new(
-            "connect_superseded",
-            "This connect attempt was given up on before it started.",
-        ));
+        return Err(CommandError::superseded());
     }
 
     Ok(BrowserConnectDto {

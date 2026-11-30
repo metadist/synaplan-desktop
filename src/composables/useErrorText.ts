@@ -11,6 +11,7 @@ const KNOWN_CODES = new Set([
   'plan_required',
   'email_unverified',
   'connect_listen',
+  'connect_superseded',
   'network',
   'unreachable',
   'gateway_disabled',
