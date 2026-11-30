@@ -3,6 +3,7 @@
 //! stream events. No business logic and no platform branch lives here — those
 //! are in `synaplan-core` (and, for OS differences, `synaplan-core::platform`).
 
+pub mod connect;
 pub mod dictation;
 pub mod files;
 pub mod generation;
@@ -54,6 +55,8 @@ pub struct AppState {
     pub poll_status: Arc<Mutex<PollStatus>>,
     /// Opt-in "what did the app do" log (Settings → Debugging).
     pub debug_log: DebugLog,
+    /// The connect-from-the-browser attempt that is waiting, if any.
+    pub connect: Mutex<Option<connect::ConnectSession>>,
 }
 
 /// A serialisable error the frontend maps to a localized message by `code`.
@@ -175,7 +178,16 @@ pub async fn pair(
     let device_name = hostname::sanitize_device_name(&device_name);
 
     let device = pairing::pair(&base, code.trim(), &device_name).await?;
+    remember_pairing(&app, &state, device)
+}
 
+/// Keep what a pairing returned: the key in the OS secret store, the address
+/// and the device in the config file. Starts the check-in loop.
+pub(crate) fn remember_pairing(
+    app: &AppHandle,
+    state: &AppState,
+    device: pairing::PairedDevice,
+) -> Result<StatusDto, CommandError> {
     state.secret.set(&device.key)?;
     let mut cfg = DesktopConfig::load(&state.app_dirs.config_file()).unwrap_or_default();
     cfg.api_base_url = Some(device.api_base_url);
@@ -184,8 +196,8 @@ pub async fn pair(
     cfg.save(&state.app_dirs.config_file())?;
     let _ = state.project_store().clear_assistant_bindings();
 
-    let status = status_of(&state)?;
-    crate::poll_loop::start_if_paired(&app);
+    let status = status_of(state)?;
+    crate::poll_loop::start_if_paired(app);
     Ok(status)
 }
 

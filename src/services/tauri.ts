@@ -54,6 +54,48 @@ export function pairWithKey(baseUrl: string, key: string): Promise<Status> {
   return invoke<Status>('pair_with_key', { baseUrl, key })
 }
 
+/** The page the browser shows after the hand-over, in the window's language. */
+export interface ConnectPages {
+  title: string
+  connected: string
+  failed: string
+}
+
+export interface BrowserConnect {
+  /** The address that was opened, to open again or to copy. */
+  url: string
+  /** False when this computer has nothing that opens a web address. */
+  opened: boolean
+}
+
+/**
+ * Open the connect page of `baseUrl` in the browser and wait for it to hand a
+ * pairing code back to this computer. `nonce` is what this attempt is
+ * recognised by (see `newConnectState`). The result arrives through
+ * `onConnectDone` or `onConnectFailed`; the key itself stays on the Rust side.
+ */
+export function startBrowserConnect(
+  baseUrl: string,
+  deviceName: string,
+  nonce: string,
+  pages: ConnectPages,
+): Promise<BrowserConnect> {
+  return invoke<BrowserConnect>('start_browser_connect', { baseUrl, deviceName, nonce, pages })
+}
+
+export function cancelBrowserConnect(): Promise<void> {
+  return invoke<void>('cancel_browser_connect')
+}
+
+export function onConnectDone(cb: (status: Status) => void): Promise<UnlistenFn> {
+  return listen<Status>('connect://done', (event) => cb(event.payload))
+}
+
+/** The exchange was refused; the page in the browser can be used again. */
+export function onConnectFailed(cb: (error: CommandError) => void): Promise<UnlistenFn> {
+  return listen<CommandError>('connect://failed', (event) => cb(event.payload))
+}
+
 export function signOut(): Promise<void> {
   return invoke<void>('sign_out')
 }

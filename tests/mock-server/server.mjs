@@ -4,7 +4,11 @@
 // streams a short Anthropic-style SSE chat turn, and 403s on /admin.
 //
 // Usage: node tests/mock-server/server.mjs  (PORT env, default 8788)
-// Then pair the app against http://localhost:8788 with any code.
+// Then connect the app to http://localhost:8788: "Connect this computer"
+// opens the stand-in connect page below, or pair with any code.
+//
+// PAIR_REFUSE=plan or PAIR_REFUSE=email makes pairing answer the 403 a server
+// that sells plans gives an account without a plan or a confirmed address.
 
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -25,6 +29,41 @@ function send(res, status, headers, body) {
 
 function json(res, status, obj) {
   send(res, status, { 'content-type': 'application/json' }, JSON.stringify(obj))
+}
+
+function escapeHtml(text) {
+  return text.replace(
+    /[&<>"']/g,
+    (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch],
+  )
+}
+
+// Stand-in for the web app's /connect/desktop page. The real page asks the
+// person to sign in first; this one goes straight to the button. Like the
+// real page it sends the browser to the loopback address only, with the
+// state it was given and a pairing code.
+function connectPage(url) {
+  const port = Number(url.searchParams.get('port'))
+  const state = url.searchParams.get('state') ?? ''
+  const name = url.searchParams.get('name') ?? ''
+  const usable =
+    Number.isInteger(port) && port >= 1024 && port <= 65535 && /^[A-Za-z0-9_-]{32,128}$/.test(state)
+  const body = usable
+    ? `<p>Synaplan Desktop on <strong>${escapeHtml(name || 'this computer')}</strong> asks to connect to the mock account.</p>
+       <p><a class="btn" id="connect" href="http://127.0.0.1:${port}/callback?code=MOCK2345&amp;state=${state}">Connect this computer</a></p>`
+    : '<p>Open this page from Synaplan Desktop.</p>'
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Connect Synaplan Desktop (mock)</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;max-width:28rem;margin:4rem auto;padding:0 1rem}
+.btn{display:inline-block;padding:.7rem 1.1rem;border-radius:8px;background:#2f6bff;color:#fff;text-decoration:none}</style>
+</head><body><h1>Connect Synaplan Desktop</h1>${body}</body></html>`
+}
+
+const REFUSALS = {
+  plan: { code: 'API_PLAN_REQUIRED', message: 'API keys are part of a paid plan.' },
+  email: {
+    code: 'API_ADDRESS_UNVERIFIED',
+    message: 'Confirm your email address first: open the link we sent you, then create the key.',
+  },
 }
 
 async function readBody(req) {
@@ -69,13 +108,22 @@ const server = createServer(async (req, res) => {
     return json(res, 403, { error: 'forbidden' })
   }
 
+  if (req.method === 'GET' && path === '/connect/desktop') {
+    return send(res, 200, { 'content-type': 'text/html; charset=utf-8' }, connectPage(url))
+  }
+
   if (req.method === 'POST' && path === '/api/v1/desktop/pair') {
     await readBody(req)
+    const refusal = REFUSALS[process.env.PAIR_REFUSE ?? '']
+    if (refusal) {
+      return json(res, 403, { success: false, error: refusal.message, ...refusal })
+    }
     return json(res, 201, {
       success: true,
       deviceId: 1,
       key: 'sk_test_mock_key_0000000000000000000000000000',
       apiBaseUrl: `http://localhost:${PORT}`,
+      account: 'mock@example.com',
     })
   }
 
@@ -163,5 +211,5 @@ const server = createServer(async (req, res) => {
 
 server.listen(PORT, () => {
   console.log(`Synaplan mock server on http://localhost:${PORT}`)
-  console.log('Pair the app against this URL with any pairing code.')
+  console.log('Connect the app to this URL, or pair with any pairing code.')
 })

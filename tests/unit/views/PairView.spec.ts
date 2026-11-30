@@ -1,13 +1,32 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import { messages } from '@/i18n'
 
+const events = vi.hoisted(() => ({
+  done: undefined as ((status: unknown) => void) | undefined,
+  failed: undefined as ((error: unknown) => void) | undefined,
+  stopDone: vi.fn(),
+  stopFailed: vi.fn(),
+}))
+
 vi.mock('@/services/tauri', () => ({
   defaultDeviceName: vi.fn().mockResolvedValue('Test Box'),
   pair: vi.fn(),
   pairWithKey: vi.fn(),
+  startBrowserConnect: vi.fn(),
+  cancelBrowserConnect: vi.fn().mockResolvedValue(undefined),
+  openUrl: vi.fn().mockResolvedValue(undefined),
+  validateBaseUrl: vi.fn((url: string) => Promise.resolve(url)),
+  onConnectDone: vi.fn((cb: (status: unknown) => void) => {
+    events.done = cb
+    return Promise.resolve(events.stopDone)
+  }),
+  onConnectFailed: vi.fn((cb: (error: unknown) => void) => {
+    events.failed = cb
+    return Promise.resolve(events.stopFailed)
+  }),
   asCommandError: (e: unknown) =>
     e && typeof e === 'object' && 'code' in e ? e : { code: 'unexpected', message: String(e) },
 }))
@@ -15,6 +34,18 @@ vi.mock('@/services/tauri', () => ({
 import PairView from '@/views/PairView.vue'
 import * as api from '@/services/tauri'
 import { useConfigStore } from '@/stores/config'
+import { CONNECTED_MOMENT_MS } from '@/composables/useBrowserConnect'
+
+const CONNECT_URL = 'https://web.synaplan.com/connect/desktop?port=50123&state=abc&name=Test+Box'
+
+const paired = {
+  paired: true,
+  apiBaseUrl: 'https://web.synaplan.com',
+  deviceId: 1,
+  account: 'owner@example.com',
+  keyBackend: 'memory',
+  keyIsPlaintext: false,
+}
 
 function factory() {
   const pinia = createPinia()
@@ -23,71 +54,299 @@ function factory() {
   return mount(PairView, { global: { plugins: [pinia, i18n] } })
 }
 
+/** The button submits its form, like Enter in the server field does. */
+function pressConnect(wrapper: ReturnType<typeof factory>) {
+  return wrapper.find('[data-testid="pair-welcome"] form').trigger('submit')
+}
+
+async function startWaiting(opened = true) {
+  vi.mocked(api.startBrowserConnect).mockResolvedValue({ url: CONNECT_URL, opened })
+  const wrapper = factory()
+  await flushPromises()
+  await pressConnect(wrapper)
+  await flushPromises()
+  return wrapper
+}
+
 describe('PairView', () => {
   beforeEach(() => {
     vi.mocked(api.pair).mockReset()
+    vi.mocked(api.startBrowserConnect).mockReset()
+    vi.mocked(api.cancelBrowserConnect).mockClear()
+    vi.mocked(api.openUrl).mockClear()
     vi.mocked(api.defaultDeviceName).mockResolvedValue('Test Box')
+    events.done = undefined
+    events.failed = undefined
+    events.stopDone.mockClear()
+    events.stopFailed.mockClear()
   })
 
-  it('shows the invalid-code message when the server rejects the code', async () => {
-    vi.mocked(api.pair).mockRejectedValue({ code: 'invalid_code', message: 'nope' })
-    const wrapper = factory()
-    await flushPromises()
-
-    await wrapper.find('#address').setValue('https://web.synaplan.com')
-    await wrapper.find('#code').setValue('BADCODE')
-    await wrapper.find('form').trigger('submit')
-    await flushPromises()
-
-    expect(wrapper.find('.banner-error').text()).toBe(messages.en.errors.invalid_code)
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
-  it('stores the paired status on success', async () => {
-    const status = {
-      paired: true,
-      apiBaseUrl: 'https://web.synaplan.com',
-      deviceId: 1,
-      keyBackend: 'memory',
-      keyIsPlaintext: false,
-    }
-    vi.mocked(api.pair).mockResolvedValue(status)
-    const wrapper = factory()
-    await flushPromises()
+  describe('connect from the browser', () => {
+    it('offers one button and the hosted service on first start', async () => {
+      const wrapper = factory()
+      await flushPromises()
 
-    await wrapper.find('#address').setValue('https://web.synaplan.com')
-    await wrapper.find('#code').setValue('ABCD1234')
-    await wrapper.find('form').trigger('submit')
-    await flushPromises()
-
-    expect(useConfigStore().paired).toBe(true)
-  })
-
-  it('pre-fills the last address and says the computer was disconnected', async () => {
-    const pinia = createPinia()
-    setActivePinia(pinia)
-    const config = useConfigStore()
-    config.setStatus({
-      paired: false,
-      apiBaseUrl: null,
-      lastApiBaseUrl: 'https://synaplan.example',
-      deviceId: null,
-      keyBackend: 'memory',
-      keyIsPlaintext: false,
+      expect(wrapper.find('h1').text()).toBe(messages.en.pair.welcomeTitle)
+      expect(wrapper.find('[data-testid="pair-connect"]').text()).toBe(messages.en.pair.connect)
+      expect(wrapper.find('[data-testid="pair-server"]').text()).toBe('web.synaplan.com')
+      expect(wrapper.find('#code').exists()).toBe(false)
     })
-    config.markRevoked()
-    const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages })
-    const wrapper = mount(PairView, { global: { plugins: [pinia, i18n] } })
-    await flushPromises()
 
-    expect((wrapper.find('#address').element as HTMLInputElement).value).toBe(
-      'https://synaplan.example',
-    )
-    expect(wrapper.find('.banner-error').text()).toBe(messages.en.errors.unauthorized)
+    it('opens the connect page for this computer and then waits', async () => {
+      const wrapper = await startWaiting()
+
+      expect(api.startBrowserConnect).toHaveBeenCalledTimes(1)
+      const [baseUrl, deviceName, nonce, pages] = vi.mocked(api.startBrowserConnect).mock.calls[0]
+      expect(baseUrl).toBe('https://web.synaplan.com')
+      expect(deviceName).toBe('Test Box')
+      expect(nonce).toMatch(/^[0-9a-f]{64}$/)
+      expect(pages).toEqual({
+        title: messages.en.app.name,
+        connected: messages.en.pair.pageConnected,
+        failed: messages.en.pair.pageFailed,
+      })
+      expect(wrapper.find('[data-testid="pair-waiting"]').exists()).toBe(true)
+      expect(wrapper.find('h1').text()).toBe(messages.en.pair.waitingTitle)
+      expect(wrapper.find('[data-testid="pair-not-opened"]').exists()).toBe(false)
+    })
+
+    it('uses a new value for every attempt', async () => {
+      const wrapper = await startWaiting()
+      await wrapper.find('[data-testid="pair-cancel"]').trigger('click')
+      await flushPromises()
+      await pressConnect(wrapper)
+      await flushPromises()
+
+      const calls = vi.mocked(api.startBrowserConnect).mock.calls
+      expect(calls).toHaveLength(2)
+      expect(calls[0][2]).not.toBe(calls[1][2])
+    })
+
+    it('shows who is signed in, then opens the workspace', async () => {
+      vi.useFakeTimers()
+      const wrapper = await startWaiting()
+
+      events.done?.(paired)
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="pair-done"]').text()).toContain('owner@example.com')
+      expect(useConfigStore().paired).toBe(false)
+
+      vi.advanceTimersByTime(CONNECTED_MOMENT_MS)
+      expect(useConfigStore().paired).toBe(true)
+    })
+
+    it('does not lose the connection when the screen closes during that moment', async () => {
+      vi.useFakeTimers()
+      const wrapper = await startWaiting()
+
+      events.done?.(paired)
+      await flushPromises()
+      wrapper.unmount()
+
+      expect(useConfigStore().paired).toBe(true)
+      expect(api.cancelBrowserConnect).not.toHaveBeenCalled()
+    })
+
+    it('says why the server refused and keeps waiting', async () => {
+      const wrapper = await startWaiting()
+
+      events.failed?.({ code: 'email_unverified', message: 'server words' })
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="pair-refusal"]').text()).toBe(
+        messages.en.errors.email_unverified,
+      )
+      expect(wrapper.find('[data-testid="pair-plans"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="pair-waiting"]').exists()).toBe(true)
+    })
+
+    it('leads an account without a plan to the plans page of its server', async () => {
+      const wrapper = await startWaiting()
+
+      events.failed?.({ code: 'plan_required', message: 'server words' })
+      await flushPromises()
+      expect(wrapper.find('[data-testid="pair-refusal"]').text()).toContain(
+        messages.en.errors.plan_required,
+      )
+      await wrapper.find('[data-testid="pair-plans"]').trigger('click')
+      await flushPromises()
+
+      expect(api.openUrl).toHaveBeenCalledWith('https://web.synaplan.com/subscription')
+    })
+
+    it('opens the same page again on request', async () => {
+      const wrapper = await startWaiting()
+      await wrapper.find('[data-testid="pair-open-again"]').trigger('click')
+      await flushPromises()
+
+      expect(api.openUrl).toHaveBeenCalledWith(CONNECT_URL)
+      expect(api.startBrowserConnect).toHaveBeenCalledTimes(1)
+    })
+
+    it('shows the link when this computer could not open a browser', async () => {
+      const wrapper = await startWaiting(false)
+
+      expect(wrapper.find('[data-testid="pair-not-opened"]').text()).toBe(
+        messages.en.pair.notOpened,
+      )
+      expect((wrapper.find('[data-testid="pair-link"]').element as HTMLInputElement).value).toBe(
+        CONNECT_URL,
+      )
+      expect(wrapper.find('details').attributes('open')).toBeDefined()
+    })
+
+    it('stops waiting on cancel', async () => {
+      const wrapper = await startWaiting()
+      await wrapper.find('[data-testid="pair-cancel"]').trigger('click')
+      await flushPromises()
+
+      expect(api.cancelBrowserConnect).toHaveBeenCalledTimes(1)
+      expect(wrapper.find('[data-testid="pair-welcome"]').exists()).toBe(true)
+    })
+
+    it('stops waiting when the screen closes', async () => {
+      const wrapper = await startWaiting()
+      wrapper.unmount()
+
+      expect(api.cancelBrowserConnect).toHaveBeenCalledTimes(1)
+      expect(events.stopDone).toHaveBeenCalledTimes(1)
+      expect(events.stopFailed).toHaveBeenCalledTimes(1)
+    })
+
+    it('says so when the key cannot be stored, before any browser opens', async () => {
+      vi.mocked(api.startBrowserConnect).mockRejectedValue({
+        code: 'secret_store_unavailable',
+        message: 'no keyring',
+      })
+      const wrapper = factory()
+      await flushPromises()
+      await pressConnect(wrapper)
+      await flushPromises()
+
+      expect(wrapper.find('.banner-error').text()).toBe(messages.en.errors.secret_store_unavailable)
+      expect(wrapper.find('[data-testid="pair-welcome"]').exists()).toBe(true)
+    })
+
+    it('connects to another server when the person names one', async () => {
+      vi.mocked(api.startBrowserConnect).mockResolvedValue({ url: CONNECT_URL, opened: true })
+      const wrapper = factory()
+      await flushPromises()
+
+      await wrapper.find('[data-testid="pair-change-server"]').trigger('click')
+      await flushPromises()
+      await wrapper.find('#server').setValue('https://synaplan.example')
+      await pressConnect(wrapper)
+      await flushPromises()
+
+      expect(vi.mocked(api.startBrowserConnect).mock.calls[0][0]).toBe('https://synaplan.example')
+    })
+
+    it('shows the address field when the address is not usable', async () => {
+      vi.mocked(api.startBrowserConnect).mockRejectedValue({ code: 'invalid_url', message: 'no' })
+      const wrapper = factory()
+      await flushPromises()
+      await pressConnect(wrapper)
+      await flushPromises()
+
+      expect(wrapper.find('#server').exists()).toBe(true)
+      expect(wrapper.find('.banner-error').text()).toBe(messages.en.errors.invalid_url)
+    })
+
+    it('keeps the last server and says the computer was disconnected', async () => {
+      const pinia = createPinia()
+      setActivePinia(pinia)
+      const config = useConfigStore()
+      config.setStatus({
+        paired: false,
+        apiBaseUrl: null,
+        lastApiBaseUrl: 'https://synaplan.example',
+        deviceId: null,
+        keyBackend: 'memory',
+        keyIsPlaintext: false,
+      })
+      config.markRevoked()
+      const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages })
+      const wrapper = mount(PairView, { global: { plugins: [pinia, i18n] } })
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="pair-server"]').text()).toBe('synaplan.example')
+      expect(wrapper.find('.banner-error').text()).toBe(messages.en.errors.unauthorized)
+    })
   })
 
-  it('pre-fills the computer name from the OS hostname', async () => {
-    const wrapper = factory()
-    await flushPromises()
-    expect((wrapper.find('#name').element as HTMLInputElement).value).toBe('Test Box')
+  describe('with a pairing code', () => {
+    async function manual() {
+      const wrapper = factory()
+      await flushPromises()
+      await wrapper.find('[data-testid="pair-use-code"]').trigger('click')
+      await flushPromises()
+      return wrapper
+    }
+
+    it('shows the invalid-code message when the server rejects the code', async () => {
+      vi.mocked(api.pair).mockRejectedValue({ code: 'invalid_code', message: 'nope' })
+      const wrapper = await manual()
+
+      await wrapper.find('#address').setValue('https://web.synaplan.com')
+      await wrapper.find('#code').setValue('BADCODE')
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+
+      expect(wrapper.find('.banner-error').text()).toBe(messages.en.errors.invalid_code)
+    })
+
+    it('stores the paired status on success', async () => {
+      vi.mocked(api.pair).mockResolvedValue(paired)
+      const wrapper = await manual()
+
+      await wrapper.find('#code').setValue('ABCD1234')
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+
+      expect(api.pair).toHaveBeenCalledWith('https://web.synaplan.com', 'ABCD1234', 'Test Box')
+      expect(useConfigStore().paired).toBe(true)
+    })
+
+    it('pre-fills the server and the computer name', async () => {
+      const wrapper = await manual()
+
+      expect((wrapper.find('#address').element as HTMLInputElement).value).toBe(
+        'https://web.synaplan.com',
+      )
+      expect((wrapper.find('#name').element as HTMLInputElement).value).toBe('Test Box')
+    })
+
+    it('stops waiting for the browser when the person switches to a code', async () => {
+      const wrapper = await startWaiting()
+      await wrapper.find('[data-testid="pair-use-code"]').trigger('click')
+      await flushPromises()
+
+      expect(api.cancelBrowserConnect).toHaveBeenCalledTimes(1)
+      expect(wrapper.find('#code').exists()).toBe(true)
+    })
+
+    it('goes back to the first screen', async () => {
+      const wrapper = await manual()
+      await wrapper.find('[data-testid="pair-back"]').trigger('click')
+
+      expect(wrapper.find('[data-testid="pair-welcome"]').exists()).toBe(true)
+    })
+
+    it('still offers an existing key for recovery', async () => {
+      vi.mocked(api.pairWithKey).mockResolvedValue(paired)
+      const wrapper = await manual()
+      await wrapper.find('[data-testid="pair-advanced"]').trigger('click')
+      await wrapper.find('#key').setValue('a-key')
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+
+      expect(api.pairWithKey).toHaveBeenCalledWith('https://web.synaplan.com', 'a-key')
+      expect(useConfigStore().paired).toBe(true)
+    })
   })
 })
