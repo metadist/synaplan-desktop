@@ -220,6 +220,35 @@ const DictationStub = {
   template: '<button type="button" data-testid="dictation-toggle"></button>',
 }
 
+/** How long a test waits for the chat view to follow; far more than it needs. */
+const FOLLOW = { timeout: 5000 }
+
+function composerText(wrapper: Awaited<ReturnType<typeof factory>>): string {
+  return (wrapper.find('textarea').element as HTMLTextAreaElement).value
+}
+
+/**
+ * Switch the project and wait until the chat view has followed.
+ *
+ * The view stops a take, clears the open thread, puts the draft of the old
+ * project away and brings back the one of the new project, across several
+ * awaited steps. One flushPromises() was not always enough for that on a busy
+ * CI runner. The composer shows when the view is done: it holds `draft`, the
+ * text the new project had in its box. Where the box would look the same
+ * before and after, a line is typed first so the change can be seen.
+ */
+async function switchProject(
+  wrapper: Awaited<ReturnType<typeof factory>>,
+  id: string,
+  draft = '',
+): Promise<void> {
+  if (composerText(wrapper) === draft) {
+    await wrapper.find('textarea').setValue(`left behind on the way to ${id}`)
+  }
+  await useProjectsStore().select(id)
+  await vi.waitFor(() => expect(composerText(wrapper)).toBe(draft), FOLLOW)
+}
+
 describe('ChatView', () => {
   beforeEach(() => {
     vi.mocked(api.sendChat).mockClear()
@@ -939,10 +968,11 @@ describe('ChatView', () => {
       activeId: 'p2',
       personalId: 'p1',
     })
-    await useProjectsStore().select('p2')
-    await flushPromises()
-    expect(api.listChats).toHaveBeenLastCalledWith('p2')
-    expect(wrapper.text()).not.toContain('Earlier answer')
+    await switchProject(wrapper, 'p2')
+    await vi.waitFor(() => {
+      expect(api.listChats).toHaveBeenLastCalledWith('p2')
+      expect(wrapper.text()).not.toContain('Earlier answer')
+    }, FOLLOW)
   })
 
   it('shows the disconnected copy on an unauthorized stream error', async () => {
@@ -1078,18 +1108,16 @@ describe('ChatView', () => {
       activeId: 'p2',
       personalId: 'p1',
     })
-    await useProjectsStore().select('p2')
-    await flushPromises()
-    expect((wrapper.find('textarea').element as HTMLTextAreaElement).value).toBe('')
+    await switchProject(wrapper, 'p2')
+    expect(composerText(wrapper)).toBe('')
 
     vi.mocked(api.setActiveProject).mockResolvedValue({
       projects: [withModel, withoutModel],
       activeId: 'p1',
       personalId: 'p1',
     })
-    await useProjectsStore().select('p1')
-    await flushPromises()
-    expect((wrapper.find('textarea').element as HTMLTextAreaElement).value).toBe('typed in work')
+    await switchProject(wrapper, 'p1', 'typed in work')
+    expect(composerText(wrapper)).toBe('typed in work')
   })
 
   it('has no mic until the project has a Dictation model', async () => {
@@ -1134,9 +1162,10 @@ describe('ChatView', () => {
       'Use the hello-files skill. Read its instructions, write hello.txt into the out-box.',
       true,
     )
-    await flushPromises()
+    // The queued prompt is picked up, the skills and the consent are read,
+    // and only then the turn is sent: wait for the send, not for one flush.
+    await vi.waitFor(() => expect(api.sendAgentChat).toHaveBeenCalled(), FOLLOW)
 
-    expect(api.sendAgentChat).toHaveBeenCalled()
     const sent = vi.mocked(api.sendAgentChat).mock.calls[0]
     expect(sent[0]).toBe('p1')
     expect(sent[1][0].content).toContain('hello-files')
@@ -1234,8 +1263,7 @@ describe('ChatView', () => {
       activeId: 'p3',
       personalId: 'p1',
     })
-    await useProjectsStore().select('p3')
-    await flushPromises()
+    await switchProject(wrapper, 'p3')
 
     await wrapper.find('textarea').setValue('Ping')
     await wrapper.find('button.btn-primary').trigger('click')
