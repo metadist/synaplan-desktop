@@ -92,18 +92,31 @@ export function startBrowserConnect(
 /**
  * Stop waiting for the browser. With `nonce` only that attempt is stopped, so
  * an attempt this screen already gave up on cannot stop the one after it.
+ * Answers with where things stand: a cancel can land just after the exchange
+ * kept its key, and then the status says `paired`.
  */
-export function cancelBrowserConnect(nonce?: string): Promise<void> {
-  return invoke<void>('cancel_browser_connect', { nonce: nonce ?? null })
+export function cancelBrowserConnect(nonce?: string): Promise<Status> {
+  return invoke<Status>('cancel_browser_connect', { nonce: nonce ?? null })
 }
 
-export function onConnectDone(cb: (status: Status) => void): Promise<UnlistenFn> {
-  return listen<Status>('connect://done', (event) => cb(event.payload))
+/** A connect result, with the attempt it belongs to. */
+export interface ConnectDone {
+  nonce: string
+  status: Status
+}
+
+export interface ConnectFailed {
+  nonce: string
+  error: CommandError
+}
+
+export function onConnectDone(cb: (done: ConnectDone) => void): Promise<UnlistenFn> {
+  return listen<ConnectDone>('connect://done', (event) => cb(event.payload))
 }
 
 /** The exchange was refused; the page in the browser can be used again. */
-export function onConnectFailed(cb: (error: CommandError) => void): Promise<UnlistenFn> {
-  return listen<CommandError>('connect://failed', (event) => cb(event.payload))
+export function onConnectFailed(cb: (failed: ConnectFailed) => void): Promise<UnlistenFn> {
+  return listen<ConnectFailed>('connect://failed', (event) => cb(event.payload))
 }
 
 export function signOut(): Promise<void> {

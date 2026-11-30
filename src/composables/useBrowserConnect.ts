@@ -46,18 +46,29 @@ export function useBrowserConnect(onConnected: (status: api.Status) => void) {
     }
   }
 
+  /** The key is kept: show who is signed in, then hand the status on. */
+  function connected(status: api.Status): void {
+    current = ''
+    refusal.value = null
+    account.value = status.account ?? ''
+    arrived = status
+    phase.value = 'connected'
+    moment = setTimeout(deliver, CONNECTED_MOMENT_MS)
+  }
+
   function listen(): Promise<void> {
+    // A result counts only for the attempt this screen waits for. What an
+    // attempt it gave up on still produced reaches it through `cancel`.
     listening ??= Promise.all([
-      api.onConnectDone((status) => {
-        current = ''
-        refusal.value = null
-        account.value = status.account ?? ''
-        arrived = status
-        phase.value = 'connected'
-        moment = setTimeout(deliver, CONNECTED_MOMENT_MS)
+      api.onConnectDone((done) => {
+        if (isCurrent(done.nonce)) {
+          connected(done.status)
+        }
       }),
-      api.onConnectFailed((error) => {
-        refusal.value = error
+      api.onConnectFailed((failed) => {
+        if (isCurrent(failed.nonce)) {
+          refusal.value = failed.error
+        }
       }),
     ]).then((unlisten) => {
       if (disposed) {
@@ -113,7 +124,11 @@ export function useBrowserConnect(onConnected: (status: api.Status) => void) {
     phase.value = 'idle'
     url.value = ''
     refusal.value = null
-    await api.cancelBrowserConnect(nonce || undefined)
+    const status = await api.cancelBrowserConnect(nonce || undefined)
+    // The cancel can land just after the exchange kept its key.
+    if (status?.paired && !disposed && phase.value === 'idle') {
+      connected(status)
+    }
   }
 
   async function openAgain(): Promise<void> {
@@ -129,7 +144,12 @@ export function useBrowserConnect(onConnected: (status: api.Status) => void) {
     stops.forEach((stop) => stop())
     stops = []
     if (phase.value === 'waiting' || phase.value === 'starting') {
-      void api.cancelBrowserConnect(nonce || undefined)
+      void api.cancelBrowserConnect(nonce || undefined).then((status) => {
+        // Connected in the very moment the screen closed: say so anyway.
+        if (status?.paired) {
+          onConnected(status)
+        }
+      })
     }
     deliver()
   })

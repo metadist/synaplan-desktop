@@ -128,13 +128,21 @@ function submitKey(): Promise<void> {
     </form>
 
     <div class="links">
-      <button class="btn-link" type="button" data-testid="pair-back" @click="emit('back')">
+      <!-- A request on its way still stores its key, so the form stays until it is back. -->
+      <button
+        class="btn-link"
+        type="button"
+        data-testid="pair-back"
+        :disabled="submitting"
+        @click="emit('back')"
+      >
         {{ t('common.back') }}
       </button>
       <button
         class="btn-link"
         type="button"
         data-testid="pair-advanced"
+        :disabled="submitting"
         @click="showAdvanced = !showAdvanced"
       >
         {{ showAdvanced ? t('pair.useCode') : t('pair.advancedToggle') }}
@@ -183,5 +191,10 @@ h1 {
   gap: 1rem;
   margin-top: 1rem;
   font-size: 0.83rem;
+}
+
+.links .btn-link:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 </style>

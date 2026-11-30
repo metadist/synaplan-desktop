@@ -5,8 +5,8 @@ import { createI18n } from 'vue-i18n'
 import { messages } from '@/i18n'
 
 const events = vi.hoisted(() => ({
-  done: undefined as ((status: unknown) => void) | undefined,
-  failed: undefined as ((error: unknown) => void) | undefined,
+  done: undefined as ((done: unknown) => void) | undefined,
+  failed: undefined as ((failed: unknown) => void) | undefined,
   stopDone: vi.fn(),
   stopFailed: vi.fn(),
 }))
@@ -16,14 +16,14 @@ vi.mock('@/services/tauri', () => ({
   pair: vi.fn(),
   pairWithKey: vi.fn(),
   startBrowserConnect: vi.fn(),
-  cancelBrowserConnect: vi.fn().mockResolvedValue(undefined),
+  cancelBrowserConnect: vi.fn(),
   openUrl: vi.fn().mockResolvedValue(undefined),
   validateBaseUrl: vi.fn((url: string) => Promise.resolve(url)),
-  onConnectDone: vi.fn((cb: (status: unknown) => void) => {
+  onConnectDone: vi.fn((cb: (done: unknown) => void) => {
     events.done = cb
     return Promise.resolve(events.stopDone)
   }),
-  onConnectFailed: vi.fn((cb: (error: unknown) => void) => {
+  onConnectFailed: vi.fn((cb: (failed: unknown) => void) => {
     events.failed = cb
     return Promise.resolve(events.stopFailed)
   }),
@@ -45,6 +45,28 @@ const paired = {
   account: 'owner@example.com',
   keyBackend: 'memory',
   keyIsPlaintext: false,
+}
+
+const unpaired = {
+  paired: false,
+  apiBaseUrl: null,
+  deviceId: null,
+  keyBackend: 'memory',
+  keyIsPlaintext: false,
+}
+
+/** The name of the attempt the screen started last. */
+function lastNonce(): string {
+  return vi.mocked(api.startBrowserConnect).mock.calls.at(-1)![2]
+}
+
+/** What the Rust side reports for the attempt the screen waits for. */
+function reportDone(nonce = lastNonce()): void {
+  events.done?.({ nonce, status: paired })
+}
+
+function reportFailed(code: string, nonce = lastNonce()): void {
+  events.failed?.({ nonce, error: { code, message: 'server words' } })
 }
 
 function factory() {
@@ -72,7 +94,7 @@ describe('PairView', () => {
   beforeEach(() => {
     vi.mocked(api.pair).mockReset()
     vi.mocked(api.startBrowserConnect).mockReset()
-    vi.mocked(api.cancelBrowserConnect).mockClear()
+    vi.mocked(api.cancelBrowserConnect).mockReset().mockResolvedValue(unpaired)
     vi.mocked(api.openUrl).mockClear()
     vi.mocked(api.defaultDeviceName).mockResolvedValue('Test Box')
     events.done = undefined
@@ -130,7 +152,7 @@ describe('PairView', () => {
       vi.useFakeTimers()
       const wrapper = await startWaiting()
 
-      events.done?.(paired)
+      reportDone()
       await flushPromises()
 
       expect(wrapper.find('[data-testid="pair-done"]').text()).toContain('owner@example.com')
@@ -144,7 +166,7 @@ describe('PairView', () => {
       vi.useFakeTimers()
       const wrapper = await startWaiting()
 
-      events.done?.(paired)
+      reportDone()
       await flushPromises()
       wrapper.unmount()
 
@@ -155,7 +177,7 @@ describe('PairView', () => {
     it('says why the server refused and keeps waiting', async () => {
       const wrapper = await startWaiting()
 
-      events.failed?.({ code: 'email_unverified', message: 'server words' })
+      reportFailed('email_unverified')
       await flushPromises()
 
       expect(wrapper.find('[data-testid="pair-refusal"]').text()).toBe(
@@ -168,7 +190,7 @@ describe('PairView', () => {
     it('leads an account without a plan to the plans page of its server', async () => {
       const wrapper = await startWaiting()
 
-      events.failed?.({ code: 'plan_required', message: 'server words' })
+      reportFailed('plan_required')
       await flushPromises()
       expect(wrapper.find('[data-testid="pair-refusal"]').text()).toContain(
         messages.en.errors.plan_required,
@@ -209,6 +231,62 @@ describe('PairView', () => {
       expect(api.cancelBrowserConnect).toHaveBeenCalledTimes(1)
       expect(api.cancelBrowserConnect).toHaveBeenCalledWith(nonce)
       expect(wrapper.find('[data-testid="pair-welcome"]').exists()).toBe(true)
+    })
+
+    describe('a result of an attempt the screen gave up on', () => {
+      async function secondAttempt() {
+        const wrapper = await startWaiting()
+        const first = lastNonce()
+        await wrapper.find('[data-testid="pair-cancel"]').trigger('click')
+        await flushPromises()
+        await pressConnect(wrapper)
+        await flushPromises()
+        expect(lastNonce()).not.toBe(first)
+        return { wrapper, first }
+      }
+
+      it('does not pass for the result of the attempt that waits now', async () => {
+        const { wrapper, first } = await secondAttempt()
+
+        reportDone(first)
+        await flushPromises()
+
+        expect(wrapper.find('[data-testid="pair-done"]').exists()).toBe(false)
+        expect(wrapper.find('[data-testid="pair-waiting"]').exists()).toBe(true)
+        expect(useConfigStore().paired).toBe(false)
+      })
+
+      it('does not show its refusal either', async () => {
+        const { wrapper, first } = await secondAttempt()
+
+        reportFailed('plan_required', first)
+        await flushPromises()
+
+        expect(wrapper.find('[data-testid="pair-refusal"]').exists()).toBe(false)
+      })
+
+      it('is learned from the cancel when the key was kept just before it', async () => {
+        vi.useFakeTimers()
+        const wrapper = await startWaiting()
+        vi.mocked(api.cancelBrowserConnect).mockResolvedValueOnce(paired)
+
+        await wrapper.find('[data-testid="pair-cancel"]').trigger('click')
+        await flushPromises()
+
+        expect(wrapper.find('[data-testid="pair-done"]').text()).toContain('owner@example.com')
+        vi.advanceTimersByTime(CONNECTED_MOMENT_MS)
+        expect(useConfigStore().paired).toBe(true)
+      })
+
+      it('is learned from the cancel also when the screen closed', async () => {
+        const wrapper = await startWaiting()
+        vi.mocked(api.cancelBrowserConnect).mockResolvedValueOnce(paired)
+
+        wrapper.unmount()
+        await flushPromises()
+
+        expect(useConfigStore().paired).toBe(true)
+      })
     })
 
     describe('an attempt that is given up on while it is still starting', () => {
@@ -485,6 +563,26 @@ describe('PairView', () => {
 
       expect(api.cancelBrowserConnect).toHaveBeenCalledTimes(1)
       expect(wrapper.find('#code').exists()).toBe(true)
+    })
+
+    it('stays until a code that is on its way has an answer', async () => {
+      let answer!: (status: typeof paired) => void
+      vi.mocked(api.pair).mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve
+        }),
+      )
+      const wrapper = await manual()
+      await wrapper.find('#code').setValue('ABCD1234')
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="pair-back"]').attributes('disabled')).toBeDefined()
+      expect(wrapper.find('[data-testid="pair-advanced"]').attributes('disabled')).toBeDefined()
+
+      answer(paired)
+      await flushPromises()
+      expect(useConfigStore().paired).toBe(true)
     })
 
     it('goes back to the first screen', async () => {

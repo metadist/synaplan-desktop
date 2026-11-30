@@ -40,10 +40,10 @@ describe('tauri service wrappers', () => {
       pages,
     })
 
-    invokeMock.mockResolvedValue(undefined)
+    invokeMock.mockResolvedValue({ paired: false })
     await api.cancelBrowserConnect()
     expect(invokeMock).toHaveBeenLastCalledWith('cancel_browser_connect', { nonce: null })
-    await api.cancelBrowserConnect('a'.repeat(64))
+    expect(await api.cancelBrowserConnect('a'.repeat(64))).toEqual({ paired: false })
     expect(invokeMock).toHaveBeenLastCalledWith('cancel_browser_connect', {
       nonce: 'a'.repeat(64),
     })
@@ -57,11 +57,12 @@ describe('tauri service wrappers', () => {
     await api.onConnectFailed(failed)
 
     const handlers = new Map(listenMock.mock.calls.map(([event, cb]) => [event, cb]))
-    handlers.get('connect://done')({ payload: { paired: true } })
-    handlers.get('connect://failed')({ payload: { code: 'plan_required', message: 'x' } })
+    const refusal = { nonce: 'n1', error: { code: 'plan_required', message: 'x' } }
+    handlers.get('connect://done')({ payload: { nonce: 'n1', status: { paired: true } } })
+    handlers.get('connect://failed')({ payload: refusal })
 
-    expect(done).toHaveBeenCalledWith({ paired: true })
-    expect(failed).toHaveBeenCalledWith({ code: 'plan_required', message: 'x' })
+    expect(done).toHaveBeenCalledWith({ nonce: 'n1', status: { paired: true } })
+    expect(failed).toHaveBeenCalledWith(refusal)
   })
 
   it('validateBaseUrl passes the url argument', async () => {

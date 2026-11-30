@@ -105,6 +105,9 @@ struct Shared {
     state: String,
     pages: AnswerPages,
     stop: AtomicBool,
+    /// Set once an exchange kept its key. `stop` alone does not say that: a
+    /// cancel and a newer attempt stop a listener too.
+    connected: AtomicBool,
     open: AtomicUsize,
     on_code: Mutex<OnCode>,
 }
@@ -138,6 +141,7 @@ impl Listener {
             state,
             pages,
             stop: AtomicBool::new(false),
+            connected: AtomicBool::new(false),
             open: AtomicUsize::new(0),
             on_code: Mutex::new(Box::new(on_code)),
         });
@@ -164,6 +168,12 @@ impl Listener {
     /// connection that succeeded.
     pub fn is_stopped(&self) -> bool {
         self.shared.stop.load(Ordering::SeqCst)
+    }
+
+    /// How many connections are being served right now.
+    #[cfg(test)]
+    fn open_connections(&self) -> usize {
+        self.shared.open.load(Ordering::SeqCst)
     }
 }
 
@@ -294,8 +304,13 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
             // One exchange at a time; a second tab waits for the first.
             let outcome = match shared.on_code.lock() {
                 Ok(mut on_code) => {
-                    if shared.stop.load(Ordering::SeqCst) {
+                    if shared.connected.load(Ordering::SeqCst) {
+                        // A second tab after the first one connected.
                         Outcome::Connected
+                    } else if shared.stop.load(Ordering::SeqCst) {
+                        // Cancelled or replaced while this request was on its
+                        // way: the code is not spent and nothing is claimed.
+                        Outcome::Failed
                     } else {
                         on_code(&code)
                     }
@@ -304,6 +319,7 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
             };
             match outcome {
                 Outcome::Connected => {
+                    shared.connected.store(true, Ordering::SeqCst);
                     shared.stop.store(true, Ordering::SeqCst);
                     let body = answer_page(&shared.pages.title, &shared.pages.connected, true);
                     respond(&mut stream, "200 OK", &body);
@@ -532,6 +548,16 @@ mod tests {
         )
     }
 
+    /// Wait until the listener serves `count` connections, so a test can act
+    /// on a connection that is known to be accepted.
+    fn wait_for_connections(listener: &Listener, count: usize) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while listener.open_connections() < count {
+            assert!(Instant::now() < deadline, "the connection was not accepted");
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     fn wait_until_stopped(listener: &Listener) {
         let deadline = Instant::now() + Duration::from_secs(5);
         while !listener.is_stopped() && Instant::now() < deadline {
@@ -744,6 +770,70 @@ mod tests {
 
         assert!(rx.recv_timeout(Duration::from_millis(200)).is_err());
         assert!(!listener.is_stopped());
+    }
+
+    #[test]
+    fn a_callback_that_arrives_after_a_cancel_is_not_told_it_connected() {
+        let (tx, rx) = mpsc::channel::<String>();
+        let listener = Listener::start(STATE.into(), pages(), move |code| {
+            tx.send(code.to_string()).unwrap();
+            Outcome::Connected
+        })
+        .unwrap();
+        let port = listener.port();
+
+        // The connection is accepted, then the attempt is cancelled, and only
+        // then does the request arrive on it.
+        let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        wait_for_connections(&listener, 1);
+        listener.stop();
+        stream
+            .write_all(
+                format!(
+                    "GET /callback?code=AB3K7Q2M&state={STATE} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"
+                )
+                .as_bytes(),
+            )
+            .unwrap();
+        let mut answer = String::new();
+        let _ = stream.read_to_string(&mut answer);
+
+        assert!(answer.contains("That did not work."), "{answer}");
+        assert!(!answer.contains("This computer is connected."));
+        assert!(
+            rx.recv_timeout(Duration::from_millis(200)).is_err(),
+            "the code of a cancelled attempt was spent"
+        );
+    }
+
+    #[test]
+    fn a_second_tab_after_the_first_connected_is_told_so() {
+        let listener = Listener::start(STATE.into(), pages(), |_| Outcome::Connected).unwrap();
+        let port = listener.port();
+
+        // Both tabs are connected before either sends its request.
+        let mut second = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+        second
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        wait_for_connections(&listener, 1);
+        let first = callback(port, "AB3K7Q2M", STATE);
+        assert!(first.contains("This computer is connected."));
+
+        second
+            .write_all(
+                format!(
+                    "GET /callback?code=ZZ3K7Q2M&state={STATE} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"
+                )
+                .as_bytes(),
+            )
+            .unwrap();
+        let mut answer = String::new();
+        let _ = second.read_to_string(&mut answer);
+        assert!(answer.contains("This computer is connected."), "{answer}");
     }
 
     #[test]

@@ -13,7 +13,7 @@ use synaplan_core::pairing;
 use synaplan_core::{hostname, url as core_url};
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use super::{remember_pairing, AppState, CommandError};
+use super::{remember_pairing, status_of, AppState, CommandError, StatusDto};
 
 /// How long to wait for the system's opener before assuming the browser is
 /// on its way. Some launchers only return when the browser closes.
@@ -27,6 +27,20 @@ pub struct ConnectPagesDto {
     pub title: String,
     pub connected: String,
     pub failed: String,
+}
+
+/// A result names the attempt it belongs to, so the window can tell it from
+/// one that an attempt it already gave up on produced.
+#[derive(Clone, Serialize)]
+struct ConnectDone<'a> {
+    nonce: &'a str,
+    status: &'a StatusDto,
+}
+
+#[derive(Clone, Serialize)]
+struct ConnectFailed<'a> {
+    nonce: &'a str,
+    error: &'a CommandError,
 }
 
 #[derive(Serialize)]
@@ -103,9 +117,17 @@ pub async fn start_browser_connect(
 /// Stop waiting for the browser. With `nonce` only that attempt is stopped:
 /// the window sends it when an attempt it already gave up on turns out to
 /// have started, and that must not stop the attempt that replaced it.
+///
+/// Answers with where things stand afterwards. A cancel can land just after
+/// the exchange kept its key; the window then learns it here and not from an
+/// event it no longer listens for.
 #[tauri::command]
-pub fn cancel_browser_connect(state: State<'_, AppState>, nonce: Option<String>) {
+pub fn cancel_browser_connect(
+    state: State<'_, AppState>,
+    nonce: Option<String>,
+) -> Result<StatusDto, CommandError> {
     state.connect.cancel(nonce.as_deref());
+    status_of(&state)
 }
 
 /// Hand `url` to the system's opener without holding up the window. False
@@ -141,11 +163,19 @@ fn exchange(app: &AppHandle, attempt: &str, base: &str, device_name: &str, code:
 
     let outcome = match finished {
         Some(Ok(status)) => {
-            let _ = app.emit("connect://done", &status);
+            let done = ConnectDone {
+                nonce: attempt,
+                status: &status,
+            };
+            let _ = app.emit("connect://done", done);
             Outcome::Connected
         }
         Some(Err(error)) => {
-            let _ = app.emit("connect://failed", &error);
+            let failed = ConnectFailed {
+                nonce: attempt,
+                error: &error,
+            };
+            let _ = app.emit("connect://failed", failed);
             Outcome::Failed
         }
         None => return Outcome::Failed,
