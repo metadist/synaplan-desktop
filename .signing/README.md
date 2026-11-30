@@ -84,6 +84,17 @@ At `DC28` the release workflow signs the built `.exe`/installer via the
 (or `signtool` + the Artifact Signing dlib). Nothing signing-related is stored
 in this folder for this path — it is all Azure RBAC + CI secrets.
 
+## Sign a build on your own machine
+
+The release workflow does not sign yet. Until it does, sign the build you just
+made:
+
+- Windows: `powershell -ExecutionPolicy Bypass -File scripts\sign-windows.ps1 <program.exe> <installer.exe>`
+- Mac: `scripts/sign-macos.sh` (on a Mac, after `npm run tauri build`)
+
+Both read this directory and stop, without signing, when a value is missing.
+Neither creates a self-signed certificate.
+
 ## How this reaches CI (Sprint B6 / `DC28`)
 
 The release workflow does **not** read this directory — it reads **GitHub
