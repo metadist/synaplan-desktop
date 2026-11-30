@@ -105,10 +105,10 @@ async function useCode(): Promise<void> {
   manual.value = true
 }
 
+/** The plans of the server this attempt was sent to, whatever the field says now. */
 async function seePlans(): Promise<void> {
   try {
-    const base = await api.validateBaseUrl(address.value)
-    await api.openUrl(`${base}${PLANS_PATH}`)
+    await api.openUrl(new URL(PLANS_PATH, connect.url.value).toString())
   } catch (e) {
     error.value = errorText(e)
   }

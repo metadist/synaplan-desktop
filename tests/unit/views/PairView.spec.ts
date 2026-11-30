@@ -201,6 +201,24 @@ describe('PairView', () => {
       expect(api.openUrl).toHaveBeenCalledWith('https://web.synaplan.com/subscription')
     })
 
+    it('takes the plans from the server the attempt was sent to', async () => {
+      vi.mocked(api.startBrowserConnect).mockResolvedValue({
+        url: 'https://synaplan.example:8443/connect/desktop?port=50123&state=abc&name=Test+Box',
+        opened: true,
+      })
+      const wrapper = factory()
+      await flushPromises()
+      await pressConnect(wrapper)
+      await flushPromises()
+
+      reportFailed('plan_required')
+      await flushPromises()
+      await wrapper.find('[data-testid="pair-plans"]').trigger('click')
+      await flushPromises()
+
+      expect(api.openUrl).toHaveBeenCalledWith('https://synaplan.example:8443/subscription')
+    })
+
     it('opens the same page again on request', async () => {
       const wrapper = await startWaiting()
       await wrapper.find('[data-testid="pair-open-again"]').trigger('click')

@@ -2,10 +2,18 @@
 //! (`GET /v1/models`). The scoped key returned here is stored in the OS secret
 //! store by the caller — never written to disk.
 
+use std::time::Duration;
+
 use serde::Deserialize;
 use thiserror::Error;
 
 use crate::http;
+
+/// How long the server may take to answer a pairing exchange or a key check.
+/// The shared client only limits the connect; without this a server that
+/// accepts the connection and then says nothing would hold the exchange, and
+/// the browser tab that waits for it, for as long as it likes.
+pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum PairError {
@@ -96,6 +104,15 @@ pub async fn pair(
     code: &str,
     device_name: &str,
 ) -> Result<PairedDevice, PairError> {
+    pair_within(base_url, code, device_name, ANSWER_TIMEOUT).await
+}
+
+async fn pair_within(
+    base_url: &str,
+    code: &str,
+    device_name: &str,
+    answer_timeout: Duration,
+) -> Result<PairedDevice, PairError> {
     let client = http::client().map_err(|_| PairError::Network)?;
     let url = http::join(base_url, "/api/v1/desktop/pair");
     let body = serde_json::json!({
@@ -106,6 +123,7 @@ pub async fn pair(
 
     let resp = client
         .post(url)
+        .timeout(answer_timeout)
         .json(&body)
         .send()
         .await
@@ -158,6 +176,7 @@ pub async fn verify_key(base_url: &str, key: &str) -> Result<(), PairError> {
     let url = http::join(base_url, "/v1/models");
     let resp = client
         .get(url)
+        .timeout(ANSWER_TIMEOUT)
         .header("x-api-key", key)
         .send()
         .await
@@ -246,6 +265,28 @@ mod tests {
             request.contains(r#""deviceName":"Jan's laptop""#),
             "{request}"
         );
+    }
+
+    #[tokio::test]
+    async fn a_server_that_never_answers_does_not_hold_the_exchange() {
+        // Accepts the connection and then says nothing.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let silent = thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            thread::sleep(Duration::from_secs(3));
+            drop(stream);
+        });
+
+        let started = std::time::Instant::now();
+        let result = pair_within(&base, "AB3K7Q2M", "box", Duration::from_millis(300)).await;
+
+        assert_eq!(result.unwrap_err(), PairError::Network);
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "the exchange waited for the silent server"
+        );
+        drop(silent);
     }
 
     #[tokio::test]
