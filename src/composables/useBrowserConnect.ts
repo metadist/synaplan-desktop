@@ -114,6 +114,10 @@ export function useBrowserConnect(onConnected: (status: api.Status) => void) {
       }
       current = ''
       phase.value = 'idle'
+      // The Rust side saw the attempt given up on before it could listen.
+      if (api.asCommandError(e).code === 'connect_superseded') {
+        return
+      }
       throw e
     }
   }

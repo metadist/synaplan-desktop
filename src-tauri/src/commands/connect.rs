@@ -66,6 +66,12 @@ pub async fn start_browser_connect(
     nonce: String,
     pages: ConnectPagesDto,
 ) -> Result<BrowserConnectDto, CommandError> {
+    // Named before anything that can take time, so a slow start cannot take
+    // the place of an attempt that was asked for after it.
+    if connect::is_valid_state(&nonce) {
+        state.connect.reserve(&nonce);
+    }
+
     // A key that cannot be stored would waste the trip to the browser.
     state.secret.get()?;
 
@@ -105,8 +111,13 @@ pub async fn start_browser_connect(
     let url = connect::browser_url(&base, listener.port(), &nonce, &device_name)
         .map_err(|e| CommandError::new("invalid_url", e.to_string()))?;
 
-    // This is the attempt that counts now; an earlier one stops.
-    state.connect.begin(&nonce, listener);
+    // Cancelled, or another attempt was asked for, while this one got going.
+    if !state.connect.begin(&nonce, listener) {
+        return Err(CommandError::new(
+            "connect_superseded",
+            "This connect attempt was given up on before it started.",
+        ));
+    }
 
     Ok(BrowserConnectDto {
         opened: open_in_browser(url.clone()).await,

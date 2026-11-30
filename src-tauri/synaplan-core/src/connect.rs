@@ -191,7 +191,17 @@ impl Drop for Listener {
 /// attempt that replaced it.
 #[derive(Default)]
 pub struct Attempts {
-    current: Mutex<Option<Attempt>>,
+    inner: Mutex<Wanted>,
+}
+
+#[derive(Default)]
+struct Wanted {
+    /// The attempt the person asked for last. It is named here before its
+    /// listener exists, so a start that is slow to get going cannot take the
+    /// place of one that was asked for after it, or come back from a cancel.
+    wanted: Option<String>,
+    /// That attempt once it is listening.
+    current: Option<Attempt>,
 }
 
 struct Attempt {
@@ -204,37 +214,51 @@ impl Attempts {
         Self::default()
     }
 
-    fn slot(&self) -> std::sync::MutexGuard<'_, Option<Attempt>> {
-        self.current
+    fn lock(&self) -> std::sync::MutexGuard<'_, Wanted> {
+        self.inner
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Make the attempt known by `state` the current one. An earlier attempt
-    /// is dropped, which stops its listener.
-    pub fn begin(&self, state: &str, listener: Listener) {
-        *self.slot() = Some(Attempt {
+    /// Name the attempt that is wanted from now on. Call this first, before
+    /// anything that can take time. The attempt before it stops at once.
+    pub fn reserve(&self, state: &str) {
+        let mut inner = self.lock();
+        inner.wanted = Some(state.to_string());
+        inner.current = None;
+    }
+
+    /// Let the reserved attempt listen. `false`, and the listener is dropped,
+    /// when the attempt was cancelled or another one was asked for meanwhile.
+    pub fn begin(&self, state: &str, listener: Listener) -> bool {
+        let mut inner = self.lock();
+        if inner.wanted.as_deref() != Some(state) {
+            return false;
+        }
+        inner.current = Some(Attempt {
             state: state.to_string(),
             _listener: listener,
         });
+        true
     }
 
     /// Stop waiting. With a `state` only that attempt is stopped, so a cancel
     /// that arrives late for an older attempt leaves the current one alone.
+    /// An attempt that is reserved but not listening yet is cancelled too.
     pub fn cancel(&self, state: Option<&str>) {
-        let mut slot = self.slot();
-        let named = match state {
-            Some(state) => slot.as_ref().is_some_and(|a| a.state == state),
-            None => true,
-        };
-        if named {
-            slot.take();
+        let mut inner = self.lock();
+        if state.is_none() || inner.wanted.as_deref() == state {
+            inner.wanted = None;
+            inner.current = None;
         }
     }
 
-    /// True while `state` names the attempt that is waiting.
+    /// True while `state` names the attempt that is listening.
     pub fn is_current(&self, state: &str) -> bool {
-        self.slot().as_ref().is_some_and(|a| a.state == state)
+        self.lock()
+            .current
+            .as_ref()
+            .is_some_and(|a| a.state == state)
     }
 
     /// Run `commit` if, and only if, `state` still names the current attempt.
@@ -247,13 +271,14 @@ impl Attempts {
         state: &str,
         commit: impl FnOnce() -> Result<T, E>,
     ) -> Option<Result<T, E>> {
-        let mut slot = self.slot();
-        if !slot.as_ref().is_some_and(|a| a.state == state) {
+        let mut inner = self.lock();
+        if !inner.current.as_ref().is_some_and(|a| a.state == state) {
             return None;
         }
         let result = commit();
         if result.is_ok() {
-            slot.take();
+            inner.wanted = None;
+            inner.current = None;
         }
         Some(result)
     }
@@ -312,15 +337,21 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
                         // way: the code is not spent and nothing is claimed.
                         Outcome::Failed
                     } else {
-                        on_code(&code)
+                        let outcome = on_code(&code);
+                        if outcome == Outcome::Connected {
+                            // Said before the lock is let go: the next
+                            // callback in line must find the success, not
+                            // just a listener that stopped.
+                            shared.connected.store(true, Ordering::SeqCst);
+                            shared.stop.store(true, Ordering::SeqCst);
+                        }
+                        outcome
                     }
                 }
                 Err(_) => Outcome::Failed,
             };
             match outcome {
                 Outcome::Connected => {
-                    shared.connected.store(true, Ordering::SeqCst);
-                    shared.stop.store(true, Ordering::SeqCst);
                     let body = answer_page(&shared.pages.title, &shared.pages.connected, true);
                     respond(&mut stream, "200 OK", &body);
                 }
@@ -859,10 +890,97 @@ mod tests {
 
     const OTHER: &str = "zY9x8Ww7Vv6Uu5Tt4Ss3Rr2Qq1Pp0Oo-_ZzYyXxWw";
 
+    /// What a start does: name the attempt, then let it listen.
+    fn start(attempts: &Attempts, state: &str) {
+        attempts.reserve(state);
+        assert!(attempts.begin(state, waiting(state)));
+    }
+
+    #[test]
+    fn a_slow_start_does_not_take_the_place_of_the_attempt_asked_for_after_it() {
+        let attempts = Attempts::new();
+        // A is asked for and is slow; B is asked for and listens; then A is ready.
+        attempts.reserve(STATE);
+        start(&attempts, OTHER);
+        let late = waiting(STATE);
+        let late_port = late.port();
+
+        assert!(!attempts.begin(STATE, late));
+
+        assert!(attempts.is_current(OTHER));
+        assert!(!attempts.is_current(STATE));
+        // A's listener was dropped, not left waiting.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while TcpStream::connect((Ipv4Addr::LOCALHOST, late_port)).is_ok() {
+            assert!(Instant::now() < deadline, "the late listener kept its port");
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn a_start_that_was_cancelled_before_it_listened_does_not_begin() {
+        let attempts = Attempts::new();
+        attempts.reserve(STATE);
+        attempts.cancel(Some(STATE));
+
+        assert!(!attempts.begin(STATE, waiting(STATE)));
+        assert!(!attempts.is_current(STATE));
+    }
+
+    #[test]
+    fn asking_again_stops_the_attempt_before_at_once() {
+        let attempts = Attempts::new();
+        start(&attempts, STATE);
+
+        attempts.reserve(OTHER);
+
+        assert!(!attempts.is_current(STATE));
+        let mut committed = false;
+        assert_eq!(
+            attempts.finish(STATE, || {
+                committed = true;
+                Ok::<_, ()>(())
+            }),
+            None
+        );
+        assert!(!committed);
+    }
+
+    #[test]
+    fn two_callbacks_in_line_both_learn_that_the_first_connected() {
+        // The exchange of the first callback waits until the second one is
+        // being served too, then stops the listener the way the attempt
+        // registry does when it drops it, and reports success.
+        let (go, wait_for_go) = mpsc::channel::<Arc<Shared>>();
+        let listener = Listener::start(STATE.into(), pages(), move |_| {
+            let shared = wait_for_go.recv().unwrap();
+            shared.stop.store(true, Ordering::SeqCst);
+            Outcome::Connected
+        })
+        .unwrap();
+        let port = listener.port();
+
+        let first = thread::spawn(move || callback(port, "AB3K7Q2M", STATE));
+        wait_for_connections(&listener, 1);
+        let second = thread::spawn(move || callback(port, "ZZ3K7Q2M", STATE));
+        wait_for_connections(&listener, 2);
+        go.send(Arc::clone(&listener.shared)).unwrap();
+
+        assert!(first
+            .join()
+            .unwrap()
+            .contains("This computer is connected."));
+        let second = second.join().unwrap();
+        assert!(
+            second.contains("This computer is connected."),
+            "the second callback was told it failed: {second}"
+        );
+    }
+
     #[test]
     fn the_current_attempt_commits_and_is_done() {
         let attempts = Attempts::new();
-        attempts.begin(STATE, waiting(STATE));
+        start(&attempts, STATE);
         assert!(attempts.is_current(STATE));
 
         let kept = attempts.finish(STATE, || Ok::<_, ()>("key kept"));
@@ -874,7 +992,7 @@ mod tests {
     #[test]
     fn a_cancelled_attempt_keeps_nothing() {
         let attempts = Attempts::new();
-        attempts.begin(STATE, waiting(STATE));
+        start(&attempts, STATE);
         attempts.cancel(Some(STATE));
 
         let mut committed = false;
@@ -890,10 +1008,11 @@ mod tests {
     #[test]
     fn an_attempt_that_was_replaced_keeps_nothing_and_leaves_the_new_one_waiting() {
         let attempts = Attempts::new();
-        attempts.begin(STATE, waiting(STATE));
+        start(&attempts, STATE);
         let newer = waiting(OTHER);
         let newer_port = newer.port();
-        attempts.begin(OTHER, newer);
+        attempts.reserve(OTHER);
+        assert!(attempts.begin(OTHER, newer));
 
         let mut committed = false;
         let kept = attempts.finish(STATE, || {
@@ -915,8 +1034,8 @@ mod tests {
     #[test]
     fn a_late_cancel_for_an_older_attempt_leaves_the_current_one_alone() {
         let attempts = Attempts::new();
-        attempts.begin(STATE, waiting(STATE));
-        attempts.begin(OTHER, waiting(OTHER));
+        start(&attempts, STATE);
+        start(&attempts, OTHER);
 
         attempts.cancel(Some(STATE));
         assert!(attempts.is_current(OTHER));
@@ -928,7 +1047,7 @@ mod tests {
     #[test]
     fn a_refused_exchange_leaves_the_attempt_waiting() {
         let attempts = Attempts::new();
-        attempts.begin(STATE, waiting(STATE));
+        start(&attempts, STATE);
 
         let kept = attempts.finish(STATE, || Err::<(), _>("plan required"));
 
@@ -941,8 +1060,9 @@ mod tests {
         let attempts = Attempts::new();
         let first = waiting(STATE);
         let first_port = first.port();
-        attempts.begin(STATE, first);
-        attempts.begin(OTHER, waiting(OTHER));
+        attempts.reserve(STATE);
+        assert!(attempts.begin(STATE, first));
+        start(&attempts, OTHER);
 
         let deadline = Instant::now() + Duration::from_secs(5);
         while TcpStream::connect((Ipv4Addr::LOCALHOST, first_port)).is_ok() {

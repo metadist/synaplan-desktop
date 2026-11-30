@@ -410,6 +410,20 @@ describe('PairView', () => {
       expect(wrapper.find('[data-testid="pair-welcome"]').exists()).toBe(true)
     })
 
+    it('reports nothing when the attempt was given up on before it could listen', async () => {
+      vi.mocked(api.startBrowserConnect).mockRejectedValue({
+        code: 'connect_superseded',
+        message: 'This connect attempt was given up on before it started.',
+      })
+      const wrapper = factory()
+      await flushPromises()
+      await pressConnect(wrapper)
+      await flushPromises()
+
+      expect(wrapper.find('.banner-error').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="pair-welcome"]').exists()).toBe(true)
+    })
+
     it('connects to another server when the person names one', async () => {
       vi.mocked(api.startBrowserConnect).mockResolvedValue({ url: CONNECT_URL, opened: true })
       const wrapper = factory()
