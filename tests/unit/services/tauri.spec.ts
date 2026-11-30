@@ -42,7 +42,11 @@ describe('tauri service wrappers', () => {
 
     invokeMock.mockResolvedValue(undefined)
     await api.cancelBrowserConnect()
-    expect(invokeMock).toHaveBeenLastCalledWith('cancel_browser_connect', undefined)
+    expect(invokeMock).toHaveBeenLastCalledWith('cancel_browser_connect', { nonce: null })
+    await api.cancelBrowserConnect('a'.repeat(64))
+    expect(invokeMock).toHaveBeenLastCalledWith('cancel_browser_connect', {
+      nonce: 'a'.repeat(64),
+    })
   })
 
   it('the connect result arrives as an event', async () => {

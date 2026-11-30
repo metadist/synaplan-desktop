@@ -11,6 +11,12 @@ export interface Status {
   apiBaseUrl: string | null
   /** Last server address, kept after disconnect so pairing can pre-fill it. */
   lastApiBaseUrl?: string | null
+  /**
+   * The address the browser was last sent to for "Connect this computer".
+   * It differs from the server address where the web app and the API have
+   * addresses of their own.
+   */
+  lastConnectUrl?: string | null
   deviceId: number | null
   /** Email of the account that created the pairing code, when the server sends it. */
   account?: string | null
@@ -83,8 +89,12 @@ export function startBrowserConnect(
   return invoke<BrowserConnect>('start_browser_connect', { baseUrl, deviceName, nonce, pages })
 }
 
-export function cancelBrowserConnect(): Promise<void> {
-  return invoke<void>('cancel_browser_connect')
+/**
+ * Stop waiting for the browser. With `nonce` only that attempt is stopped, so
+ * an attempt this screen already gave up on cannot stop the one after it.
+ */
+export function cancelBrowserConnect(nonce?: string): Promise<void> {
+  return invoke<void>('cancel_browser_connect', { nonce: nonce ?? null })
 }
 
 export function onConnectDone(cb: (status: Status) => void): Promise<UnlistenFn> {

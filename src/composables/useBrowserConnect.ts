@@ -29,6 +29,10 @@ export function useBrowserConnect(onConnected: (status: api.Status) => void) {
   let disposed = false
   let moment: ReturnType<typeof setTimeout> | undefined
   let arrived: api.Status | null = null
+  /** The attempt this screen is waiting for; empty when it waits for none. */
+  let current = ''
+
+  const isCurrent = (nonce: string): boolean => !disposed && current === nonce
 
   function deliver(): void {
     if (moment !== undefined) {
@@ -45,6 +49,7 @@ export function useBrowserConnect(onConnected: (status: api.Status) => void) {
   function listen(): Promise<void> {
     listening ??= Promise.all([
       api.onConnectDone((status) => {
+        current = ''
         refusal.value = null
         account.value = status.account ?? ''
         arrived = status
@@ -64,30 +69,51 @@ export function useBrowserConnect(onConnected: (status: api.Status) => void) {
     return listening
   }
 
+  /**
+   * Cancel, a pairing code instead, or leaving the screen can all happen
+   * while an attempt is still starting. Each step therefore checks that it
+   * still belongs to the attempt the screen waits for, and an attempt that
+   * started after it was given up on is stopped again, by its own name.
+   */
   async function start(baseUrl: string, deviceName: string): Promise<void> {
+    const nonce = newConnectState()
+    current = nonce
     refusal.value = null
     phase.value = 'starting'
     try {
       await listen()
-      const started = await api.startBrowserConnect(baseUrl, deviceName, newConnectState(), {
+      if (!isCurrent(nonce)) {
+        return
+      }
+      const started = await api.startBrowserConnect(baseUrl, deviceName, nonce, {
         title: t('app.name'),
         connected: t('pair.pageConnected'),
         failed: t('pair.pageFailed'),
       })
+      if (!isCurrent(nonce)) {
+        void api.cancelBrowserConnect(nonce)
+        return
+      }
       url.value = started.url
       opened.value = started.opened
       phase.value = 'waiting'
     } catch (e) {
+      if (!isCurrent(nonce)) {
+        return
+      }
+      current = ''
       phase.value = 'idle'
       throw e
     }
   }
 
   async function cancel(): Promise<void> {
+    const nonce = current
+    current = ''
     phase.value = 'idle'
     url.value = ''
     refusal.value = null
-    await api.cancelBrowserConnect()
+    await api.cancelBrowserConnect(nonce || undefined)
   }
 
   async function openAgain(): Promise<void> {
@@ -97,11 +123,13 @@ export function useBrowserConnect(onConnected: (status: api.Status) => void) {
   }
 
   onUnmounted(() => {
+    const nonce = current
     disposed = true
+    current = ''
     stops.forEach((stop) => stop())
     stops = []
     if (phase.value === 'waiting' || phase.value === 'starting') {
-      void api.cancelBrowserConnect()
+      void api.cancelBrowserConnect(nonce || undefined)
     }
     deliver()
   })

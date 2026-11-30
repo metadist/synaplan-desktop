@@ -56,7 +56,7 @@ pub struct AppState {
     /// Opt-in "what did the app do" log (Settings → Debugging).
     pub debug_log: DebugLog,
     /// The connect-from-the-browser attempt that is waiting, if any.
-    pub connect: Mutex<Option<connect::ConnectSession>>,
+    pub connect: synaplan_core::connect::Attempts,
 }
 
 /// A serialisable error the frontend maps to a localized message by `code`.
@@ -128,6 +128,8 @@ pub struct StatusDto {
     pub api_base_url: Option<String>,
     /// Last server address, kept after disconnect so the pairing form can pre-fill it.
     pub last_api_base_url: Option<String>,
+    /// The address the browser was last sent to for "Connect this computer".
+    pub last_connect_url: Option<String>,
     pub device_id: Option<i64>,
     pub account: Option<String>,
     pub key_backend: String,
@@ -142,6 +144,7 @@ pub(crate) fn status_of(state: &AppState) -> Result<StatusDto, CommandError> {
         paired: cfg.is_paired() && has_key,
         api_base_url: cfg.api_base_url,
         last_api_base_url,
+        last_connect_url: cfg.connect_url,
         device_id: cfg.device_id,
         account: cfg.account,
         key_backend: state.secret.backend_name().to_string(),
@@ -178,19 +181,25 @@ pub async fn pair(
     let device_name = hostname::sanitize_device_name(&device_name);
 
     let device = pairing::pair(&base, code.trim(), &device_name).await?;
-    remember_pairing(&app, &state, device)
+    remember_pairing(&app, &state, device, None)
 }
 
 /// Keep what a pairing returned: the key in the OS secret store, the address
 /// and the device in the config file. Starts the check-in loop.
+///
+/// `connect_url` is the address the browser was sent to when the pairing came
+/// from "Connect this computer", and `None` for a typed code, whose address
+/// may be the API's own.
 pub(crate) fn remember_pairing(
     app: &AppHandle,
     state: &AppState,
     device: pairing::PairedDevice,
+    connect_url: Option<String>,
 ) -> Result<StatusDto, CommandError> {
     state.secret.set(&device.key)?;
     let mut cfg = DesktopConfig::load(&state.app_dirs.config_file()).unwrap_or_default();
     cfg.api_base_url = Some(device.api_base_url);
+    cfg.connect_url = connect_url;
     cfg.device_id = device.device_id;
     cfg.account = device.account;
     cfg.save(&state.app_dirs.config_file())?;
@@ -222,6 +231,7 @@ pub async fn pair_with_key(
     state.secret.set(&key)?;
     let mut cfg = DesktopConfig::load(&state.app_dirs.config_file()).unwrap_or_default();
     cfg.api_base_url = Some(base);
+    cfg.connect_url = None;
     cfg.device_id = None;
     cfg.account = None;
     cfg.save(&state.app_dirs.config_file())?;

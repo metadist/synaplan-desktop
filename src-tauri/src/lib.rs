@@ -61,7 +61,7 @@ pub fn run() {
             poll_running: Arc::new(AtomicBool::new(false)),
             poll_status: Arc::new(Mutex::new(PollStatus::default())),
             debug_log,
-            connect: Mutex::new(None),
+            connect: synaplan_core::connect::Attempts::new(),
         })
         .setup(|app| {
             tray::setup(app)?;

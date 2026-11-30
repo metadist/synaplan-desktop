@@ -19,11 +19,6 @@ use super::{remember_pairing, AppState, CommandError};
 /// on its way. Some launchers only return when the browser closes.
 const OPENER_WAIT: Duration = Duration::from_secs(3);
 
-/// One connect attempt in flight. Dropping it stops its listener.
-pub struct ConnectSession {
-    _listener: Listener,
-}
-
 /// The words of the page the browser shows after the hand-over, in the
 /// language of the window.
 #[derive(Deserialize)]
@@ -71,6 +66,7 @@ pub async fn start_browser_connect(
     }
 
     let exchange_app = app.clone();
+    let exchange_attempt = nonce.clone();
     let exchange_base = base.clone();
     let exchange_name = device_name.clone();
     let listener = Listener::start(
@@ -80,19 +76,23 @@ pub async fn start_browser_connect(
             connected: pages.connected,
             failed: pages.failed,
         },
-        move |code| exchange(&exchange_app, &exchange_base, &exchange_name, code),
+        move |code| {
+            exchange(
+                &exchange_app,
+                &exchange_attempt,
+                &exchange_base,
+                &exchange_name,
+                code,
+            )
+        },
     )
     .map_err(|e| CommandError::new("connect_listen", e.to_string()))?;
 
     let url = connect::browser_url(&base, listener.port(), &nonce, &device_name)
         .map_err(|e| CommandError::new("invalid_url", e.to_string()))?;
 
-    // Replacing the slot drops, and so stops, an earlier attempt.
-    if let Ok(mut slot) = state.connect.lock() {
-        *slot = Some(ConnectSession {
-            _listener: listener,
-        });
-    }
+    // This is the attempt that counts now; an earlier one stops.
+    state.connect.begin(&nonce, listener);
 
     Ok(BrowserConnectDto {
         opened: open_in_browser(url.clone()).await,
@@ -100,12 +100,12 @@ pub async fn start_browser_connect(
     })
 }
 
-/// Stop waiting for the browser.
+/// Stop waiting for the browser. With `nonce` only that attempt is stopped:
+/// the window sends it when an attempt it already gave up on turns out to
+/// have started, and that must not stop the attempt that replaced it.
 #[tauri::command]
-pub fn cancel_browser_connect(state: State<'_, AppState>) {
-    if let Ok(mut slot) = state.connect.lock() {
-        slot.take();
-    }
+pub fn cancel_browser_connect(state: State<'_, AppState>, nonce: Option<String>) {
+    state.connect.cancel(nonce.as_deref());
 }
 
 /// Hand `url` to the system's opener without holding up the window. False
@@ -121,24 +121,34 @@ async fn open_in_browser(url: String) -> bool {
 
 /// Runs on the listener's thread for each code that arrived with the right
 /// state: exchange it, keep the key, tell the window.
-fn exchange(app: &AppHandle, base: &str, device_name: &str, code: &str) -> Outcome {
+///
+/// Only the attempt that is still waiting may keep a key or report a result.
+/// One that was cancelled or replaced does not spend the code; if that
+/// happens while the server is answering, the answer is dropped. The server
+/// then lists a computer whose key nobody holds, which the person can remove
+/// under Apps → Synaplan Desktop.
+fn exchange(app: &AppHandle, attempt: &str, base: &str, device_name: &str, code: &str) -> Outcome {
     let state = app.state::<AppState>();
-    let paired = tauri::async_runtime::block_on(pairing::pair(base, code, device_name))
-        .map_err(CommandError::from)
-        .and_then(|device| remember_pairing(app, &state, device));
+    if !state.connect.is_current(attempt) {
+        return Outcome::Failed;
+    }
 
-    let outcome = match paired {
-        Ok(status) => {
-            if let Ok(mut slot) = state.connect.lock() {
-                slot.take();
-            }
+    let paired = tauri::async_runtime::block_on(pairing::pair(base, code, device_name))
+        .map_err(CommandError::from);
+    let finished = state.connect.finish(attempt, || {
+        paired.and_then(|device| remember_pairing(app, &state, device, Some(base.to_string())))
+    });
+
+    let outcome = match finished {
+        Some(Ok(status)) => {
             let _ = app.emit("connect://done", &status);
             Outcome::Connected
         }
-        Err(error) => {
+        Some(Err(error)) => {
             let _ = app.emit("connect://failed", &error);
             Outcome::Failed
         }
+        None => return Outcome::Failed,
     };
     bring_to_front(app);
     outcome

@@ -205,8 +205,108 @@ describe('PairView', () => {
       await wrapper.find('[data-testid="pair-cancel"]').trigger('click')
       await flushPromises()
 
+      const nonce = vi.mocked(api.startBrowserConnect).mock.calls[0][2]
       expect(api.cancelBrowserConnect).toHaveBeenCalledTimes(1)
+      expect(api.cancelBrowserConnect).toHaveBeenCalledWith(nonce)
       expect(wrapper.find('[data-testid="pair-welcome"]').exists()).toBe(true)
+    })
+
+    describe('an attempt that is given up on while it is still starting', () => {
+      /** A start whose answer the test hands over when it chooses to. */
+      function slowStart() {
+        let answer!: (value: { url: string; opened: boolean }) => void
+        vi.mocked(api.startBrowserConnect).mockReturnValueOnce(
+          new Promise((resolve) => {
+            answer = resolve
+          }),
+        )
+        return () => answer({ url: CONNECT_URL, opened: true })
+      }
+
+      it('is stopped by its own name once it has started, and stays cancelled', async () => {
+        const answer = slowStart()
+        const wrapper = factory()
+        await flushPromises()
+        await pressConnect(wrapper)
+        await flushPromises()
+        const nonce = vi.mocked(api.startBrowserConnect).mock.calls[0][2]
+
+        await wrapper.find('[data-testid="pair-use-code"]').trigger('click')
+        await flushPromises()
+        vi.mocked(api.cancelBrowserConnect).mockClear()
+        answer()
+        await flushPromises()
+
+        expect(api.cancelBrowserConnect).toHaveBeenCalledTimes(1)
+        expect(api.cancelBrowserConnect).toHaveBeenCalledWith(nonce)
+        expect(wrapper.find('[data-testid="pair-waiting"]').exists()).toBe(false)
+        expect(wrapper.find('#code').exists()).toBe(true)
+      })
+
+      it('is stopped after the screen closed', async () => {
+        const answer = slowStart()
+        const wrapper = factory()
+        await flushPromises()
+        await pressConnect(wrapper)
+        await flushPromises()
+        const nonce = vi.mocked(api.startBrowserConnect).mock.calls[0][2]
+
+        wrapper.unmount()
+        vi.mocked(api.cancelBrowserConnect).mockClear()
+        answer()
+        await flushPromises()
+
+        expect(api.cancelBrowserConnect).toHaveBeenCalledTimes(1)
+        expect(api.cancelBrowserConnect).toHaveBeenCalledWith(nonce)
+      })
+
+      it('does not stop the attempt that came after it', async () => {
+        const answerFirst = slowStart()
+        vi.mocked(api.startBrowserConnect).mockResolvedValue({ url: CONNECT_URL, opened: true })
+        const wrapper = factory()
+        await flushPromises()
+        await pressConnect(wrapper)
+        await flushPromises()
+
+        // Give up on the first attempt, then start a second one that answers.
+        await wrapper.find('[data-testid="pair-use-code"]').trigger('click')
+        await flushPromises()
+        await wrapper.find('[data-testid="pair-back"]').trigger('click')
+        await pressConnect(wrapper)
+        await flushPromises()
+        const [first, second] = vi.mocked(api.startBrowserConnect).mock.calls.map((c) => c[2])
+        expect(wrapper.find('[data-testid="pair-waiting"]').exists()).toBe(true)
+
+        vi.mocked(api.cancelBrowserConnect).mockClear()
+        answerFirst()
+        await flushPromises()
+
+        expect(api.cancelBrowserConnect).toHaveBeenCalledTimes(1)
+        expect(api.cancelBrowserConnect).toHaveBeenCalledWith(first)
+        expect(api.cancelBrowserConnect).not.toHaveBeenCalledWith(second)
+        expect(wrapper.find('[data-testid="pair-waiting"]').exists()).toBe(true)
+      })
+
+      it('shows no error when its start fails afterwards', async () => {
+        let fail!: (reason: unknown) => void
+        vi.mocked(api.startBrowserConnect).mockReturnValueOnce(
+          new Promise((_resolve, reject) => {
+            fail = reject
+          }),
+        )
+        const wrapper = factory()
+        await flushPromises()
+        await pressConnect(wrapper)
+        await flushPromises()
+
+        await wrapper.find('[data-testid="pair-use-code"]').trigger('click')
+        await flushPromises()
+        fail({ code: 'connect_listen', message: 'late' })
+        await flushPromises()
+
+        expect(wrapper.find('.banner-error').exists()).toBe(false)
+        expect(wrapper.find('#code').exists()).toBe(true)
+      })
     })
 
     it('stops waiting when the screen closes', async () => {
@@ -276,6 +376,63 @@ describe('PairView', () => {
 
       expect(wrapper.find('[data-testid="pair-server"]').text()).toBe('synaplan.example')
       expect(wrapper.find('.banner-error').text()).toBe(messages.en.errors.unauthorized)
+    })
+
+    it('opens the web address again where the server names another one for itself', async () => {
+      vi.mocked(api.startBrowserConnect).mockResolvedValue({ url: CONNECT_URL, opened: true })
+      const pinia = createPinia()
+      setActivePinia(pinia)
+      useConfigStore().setStatus({
+        paired: false,
+        apiBaseUrl: null,
+        lastApiBaseUrl: 'http://localhost:8000',
+        lastConnectUrl: 'http://localhost:5173',
+        deviceId: null,
+        keyBackend: 'memory',
+        keyIsPlaintext: false,
+      })
+      const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages })
+      const wrapper = mount(PairView, { global: { plugins: [pinia, i18n] } })
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="pair-server"]').text()).toBe('localhost:5173')
+      await pressConnect(wrapper)
+      await flushPromises()
+      expect(vi.mocked(api.startBrowserConnect).mock.calls[0][0]).toBe('http://localhost:5173')
+
+      // A pairing code goes to the server's own address.
+      await wrapper.find('[data-testid="pair-use-code"]').trigger('click')
+      await flushPromises()
+      expect((wrapper.find('#address').element as HTMLInputElement).value).toBe(
+        'http://localhost:8000',
+      )
+    })
+
+    it('uses a newly named server for a pairing code too', async () => {
+      const pinia = createPinia()
+      setActivePinia(pinia)
+      useConfigStore().setStatus({
+        paired: false,
+        apiBaseUrl: null,
+        lastApiBaseUrl: 'http://localhost:8000',
+        lastConnectUrl: 'http://localhost:5173',
+        deviceId: null,
+        keyBackend: 'memory',
+        keyIsPlaintext: false,
+      })
+      const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages })
+      const wrapper = mount(PairView, { global: { plugins: [pinia, i18n] } })
+      await flushPromises()
+
+      await wrapper.find('[data-testid="pair-change-server"]').trigger('click')
+      await flushPromises()
+      await wrapper.find('#server').setValue('https://synaplan.example')
+      await wrapper.find('[data-testid="pair-use-code"]').trigger('click')
+      await flushPromises()
+
+      expect((wrapper.find('#address').element as HTMLInputElement).value).toBe(
+        'https://synaplan.example',
+      )
     })
   })
 

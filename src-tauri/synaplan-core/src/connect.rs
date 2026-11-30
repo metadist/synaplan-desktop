@@ -173,6 +173,82 @@ impl Drop for Listener {
     }
 }
 
+/// The connect attempt that is waiting, if any.
+///
+/// Starting another attempt, a cancel, and the end of an exchange all go
+/// through here. A result that arrives for an attempt that was cancelled or
+/// replaced in the meantime is therefore never kept, and never stops the
+/// attempt that replaced it.
+#[derive(Default)]
+pub struct Attempts {
+    current: Mutex<Option<Attempt>>,
+}
+
+struct Attempt {
+    state: String,
+    _listener: Listener,
+}
+
+impl Attempts {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn slot(&self) -> std::sync::MutexGuard<'_, Option<Attempt>> {
+        self.current
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Make the attempt known by `state` the current one. An earlier attempt
+    /// is dropped, which stops its listener.
+    pub fn begin(&self, state: &str, listener: Listener) {
+        *self.slot() = Some(Attempt {
+            state: state.to_string(),
+            _listener: listener,
+        });
+    }
+
+    /// Stop waiting. With a `state` only that attempt is stopped, so a cancel
+    /// that arrives late for an older attempt leaves the current one alone.
+    pub fn cancel(&self, state: Option<&str>) {
+        let mut slot = self.slot();
+        let named = match state {
+            Some(state) => slot.as_ref().is_some_and(|a| a.state == state),
+            None => true,
+        };
+        if named {
+            slot.take();
+        }
+    }
+
+    /// True while `state` names the attempt that is waiting.
+    pub fn is_current(&self, state: &str) -> bool {
+        self.slot().as_ref().is_some_and(|a| a.state == state)
+    }
+
+    /// Run `commit` if, and only if, `state` still names the current attempt.
+    /// Cancel and a newer attempt wait until `commit` returned, so they
+    /// cannot slip in between the check and what `commit` keeps. A `commit`
+    /// that succeeds ends the attempt; one that fails leaves it waiting.
+    /// `None` when the attempt is no longer the current one.
+    pub fn finish<T, E>(
+        &self,
+        state: &str,
+        commit: impl FnOnce() -> Result<T, E>,
+    ) -> Option<Result<T, E>> {
+        let mut slot = self.slot();
+        if !slot.as_ref().is_some_and(|a| a.state == state) {
+            return None;
+        }
+        let result = commit();
+        if result.is_ok() {
+            slot.take();
+        }
+        Some(result)
+    }
+}
+
 fn accept_loop(listener: &TcpListener, shared: &Arc<Shared>) {
     while !shared.stop.load(Ordering::SeqCst) {
         match listener.accept() {
@@ -685,6 +761,107 @@ mod tests {
             started.elapsed() < IO_TIMEOUT,
             "the callback waited for the silent connection"
         );
+    }
+
+    fn waiting(state: &str) -> Listener {
+        Listener::start(state.into(), pages(), |_| Outcome::Failed).unwrap()
+    }
+
+    const OTHER: &str = "zY9x8Ww7Vv6Uu5Tt4Ss3Rr2Qq1Pp0Oo-_ZzYyXxWw";
+
+    #[test]
+    fn the_current_attempt_commits_and_is_done() {
+        let attempts = Attempts::new();
+        attempts.begin(STATE, waiting(STATE));
+        assert!(attempts.is_current(STATE));
+
+        let kept = attempts.finish(STATE, || Ok::<_, ()>("key kept"));
+
+        assert_eq!(kept, Some(Ok("key kept")));
+        assert!(!attempts.is_current(STATE));
+    }
+
+    #[test]
+    fn a_cancelled_attempt_keeps_nothing() {
+        let attempts = Attempts::new();
+        attempts.begin(STATE, waiting(STATE));
+        attempts.cancel(Some(STATE));
+
+        let mut committed = false;
+        let kept = attempts.finish(STATE, || {
+            committed = true;
+            Ok::<_, ()>(())
+        });
+
+        assert_eq!(kept, None);
+        assert!(!committed, "a cancelled attempt stored its result");
+    }
+
+    #[test]
+    fn an_attempt_that_was_replaced_keeps_nothing_and_leaves_the_new_one_waiting() {
+        let attempts = Attempts::new();
+        attempts.begin(STATE, waiting(STATE));
+        let newer = waiting(OTHER);
+        let newer_port = newer.port();
+        attempts.begin(OTHER, newer);
+
+        let mut committed = false;
+        let kept = attempts.finish(STATE, || {
+            committed = true;
+            Ok::<_, ()>(())
+        });
+
+        assert_eq!(kept, None);
+        assert!(!committed);
+        assert!(attempts.is_current(OTHER));
+        // The newer attempt's listener is still answering.
+        let answer = ask(
+            newer_port,
+            &format!("GET / HTTP/1.1\r\nHost: 127.0.0.1:{newer_port}\r\n\r\n"),
+        );
+        assert!(answer.starts_with("HTTP/1.1 404 "), "{answer}");
+    }
+
+    #[test]
+    fn a_late_cancel_for_an_older_attempt_leaves_the_current_one_alone() {
+        let attempts = Attempts::new();
+        attempts.begin(STATE, waiting(STATE));
+        attempts.begin(OTHER, waiting(OTHER));
+
+        attempts.cancel(Some(STATE));
+        assert!(attempts.is_current(OTHER));
+
+        attempts.cancel(None);
+        assert!(!attempts.is_current(OTHER));
+    }
+
+    #[test]
+    fn a_refused_exchange_leaves_the_attempt_waiting() {
+        let attempts = Attempts::new();
+        attempts.begin(STATE, waiting(STATE));
+
+        let kept = attempts.finish(STATE, || Err::<(), _>("plan required"));
+
+        assert_eq!(kept, Some(Err("plan required")));
+        assert!(attempts.is_current(STATE));
+    }
+
+    #[test]
+    fn replacing_an_attempt_stops_its_listener() {
+        let attempts = Attempts::new();
+        let first = waiting(STATE);
+        let first_port = first.port();
+        attempts.begin(STATE, first);
+        attempts.begin(OTHER, waiting(OTHER));
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while TcpStream::connect((Ipv4Addr::LOCALHOST, first_port)).is_ok() {
+            assert!(
+                Instant::now() < deadline,
+                "the replaced listener kept its port"
+            );
+            thread::sleep(Duration::from_millis(20));
+        }
     }
 
     #[test]

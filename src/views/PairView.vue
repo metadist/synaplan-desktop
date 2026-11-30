@@ -24,6 +24,9 @@ const errorText = useErrorText()
 // dev flag only saves a developer retyping their instance; a shipped build
 // never has it.
 const address = ref(import.meta.env.VITE_SYNAPLAN_DEV_URL ?? HOSTED_SERVER)
+// A pairing code is entered with the server's own address, which is not the
+// one the browser is sent to where the web app and the API live apart.
+const codeAddress = ref('')
 const name = ref('')
 const manual = ref(false)
 const editServer = ref(false)
@@ -40,10 +43,11 @@ const refusalText = computed(() => (connect.refusal.value ? errorText(connect.re
 const needsPlan = computed(() => connect.refusal.value?.code === 'plan_required')
 
 onMounted(async () => {
-  const remembered = config.status?.lastApiBaseUrl
+  const remembered = config.status?.lastConnectUrl ?? config.status?.lastApiBaseUrl
   if (remembered) {
     address.value = remembered
   }
+  codeAddress.value = config.status?.lastApiBaseUrl ?? ''
   try {
     name.value = await api.defaultDeviceName()
   } catch {
@@ -95,6 +99,9 @@ async function useCode(): Promise<void> {
     await connect.cancel()
   }
   error.value = ''
+  if (!codeAddress.value) {
+    codeAddress.value = address.value
+  }
   manual.value = true
 }
 
@@ -127,7 +134,7 @@ function selectAll(event: Event): void {
     <div class="card pair-card">
       <PairManualForm
         v-if="manual"
-        v-model:address="address"
+        v-model:address="codeAddress"
         v-model:name="name"
         @back="manual = false"
       />
@@ -240,6 +247,7 @@ function selectAll(event: Event): void {
               id="server"
               ref="serverField"
               v-model="address"
+              @input="codeAddress = ''"
               class="input"
               type="text"
               inputmode="url"
