@@ -940,9 +940,13 @@ describe('ChatView', () => {
       personalId: 'p1',
     })
     await useProjectsStore().select('p2')
-    await flushPromises()
-    expect(api.listChats).toHaveBeenLastCalledWith('p2')
-    expect(wrapper.text()).not.toContain('Earlier answer')
+    // The switch stops a take and reloads the thread list before the old
+    // thread goes. One flush was not always enough for that on a busy
+    // runner, so wait for what the person would see.
+    await vi.waitFor(() => {
+      expect(api.listChats).toHaveBeenLastCalledWith('p2')
+      expect(wrapper.text()).not.toContain('Earlier answer')
+    })
   })
 
   it('shows the disconnected copy on an unauthorized stream error', async () => {
@@ -1134,9 +1138,10 @@ describe('ChatView', () => {
       'Use the hello-files skill. Read its instructions, write hello.txt into the out-box.',
       true,
     )
-    await flushPromises()
+    // The queued prompt is picked up, the skills and the consent are read,
+    // and only then the turn is sent: wait for the send, not for one flush.
+    await vi.waitFor(() => expect(api.sendAgentChat).toHaveBeenCalled())
 
-    expect(api.sendAgentChat).toHaveBeenCalled()
     const sent = vi.mocked(api.sendAgentChat).mock.calls[0]
     expect(sent[0]).toBe('p1')
     expect(sent[1][0].content).toContain('hello-files')
