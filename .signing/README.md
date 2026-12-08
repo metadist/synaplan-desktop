@@ -89,7 +89,11 @@ in this folder for this path — it is all Azure RBAC + CI secrets.
 The release workflow does not sign yet. Until it does, sign the build you just
 made:
 
-- Windows: `powershell -ExecutionPolicy Bypass -File scripts\sign-windows.ps1 <program.exe> <installer.exe>`
+- Windows: from the repository root, `npm run tauri build`, with
+  `secrets.env` filled in and 7-Zip installed. The sign hook in
+  `src-tauri/tauri.conf.json` signs the program before the installer is
+  built, then signs the installer and checks the program inside it. Do not
+  pass the program and the installer to `scripts/sign-windows.ps1` together.
 - Mac: `scripts/sign-macos.sh` (on a Mac, after `npm run tauri build`)
 
 Both read this directory and stop, without signing, when a value is missing.

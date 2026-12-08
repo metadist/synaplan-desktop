@@ -13,6 +13,27 @@
 
 set -euo pipefail
 
+# list-keychains indents each quoted path. Drop that padding one character at a
+# time, then one pair of surrounding quotes. A space inside the path is not
+# indent, so it stays.
+normalize_keychain_path() {
+  local chain="$1"
+  while [ -n "$chain" ] && { [ "${chain:0:1}" = " " ] || [ "${chain:0:1}" = $'\t' ]; }; do
+    chain="${chain:1}"
+  done
+  while [ -n "$chain" ] && { [ "${chain: -1}" = " " ] || [ "${chain: -1}" = $'\t' ]; }; do
+    chain="${chain:0:${#chain}-1}"
+  done
+  chain="${chain#\"}"
+  chain="${chain%\"}"
+  printf '%s' "$chain"
+}
+
+# Tests source this file and stop here. A normal run falls through.
+if [ "${SIGN_MACOS_SOURCE_ONLY:-}" = 1 ]; then
+  return 0
+fi
+
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
@@ -81,7 +102,7 @@ KEYCHAIN="$WORKDIR/build.keychain-db"
 CHAIN_PASS="$(openssl rand -base64 24)"
 PREVIOUS=()
 while IFS= read -r chain; do
-  chain="${chain//\"/}"
+  chain="$(normalize_keychain_path "$chain")"
   [ -n "$chain" ] && PREVIOUS+=("$chain")
 done < <(security list-keychains -d user)
 

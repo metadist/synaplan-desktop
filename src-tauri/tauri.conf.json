@@ -43,6 +43,20 @@
     ],
     "macOS": {
       "entitlements": "./Entitlements.plist"
+    },
+    "windows": {
+      "signCommand": {
+        "cmd": "powershell.exe",
+        "args": [
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "scripts/sign-windows.ps1",
+          "-Hook",
+          "%1"
+        ]
+      }
     }
   }
 }
