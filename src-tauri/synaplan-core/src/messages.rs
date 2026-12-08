@@ -58,12 +58,22 @@ impl ChatError {
 pub const HEADER_AGENT_ID: &str = "x-synaplan-agent-id";
 /// Header that selects the knowledge folder (`DESKTOP:{projectId}`) for one call.
 pub const HEADER_RAG_GROUP_KEY: &str = "x-synaplan-rag-group-key";
+/// Header that keeps the account's Synaplan memories out of one call.
+pub const HEADER_MEMORIES: &str = "x-synaplan-memories";
+/// The only value this app sends for [`HEADER_MEMORIES`].
+pub const MEMORIES_OFF: &str = "off";
 
 /// What every `/v1/messages` call carries for the project it runs in (C15).
 ///
 /// The project's chat model always goes in the body — the server must never
 /// substitute the account default or an Assistant's recipe model. The
 /// Assistant pin and the knowledge folder ride in headers.
+///
+/// Every call also says that it wants no memories. This app works on the
+/// files and notes of a project on this computer; what the account remembered
+/// from other chats does not belong in those answers. A workspace whose
+/// operator turned memories on for the gateway honours the header, and an
+/// older one ignores it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TurnContext {
     /// Wire model id (`None` only for computer-level jobs the server owns).
@@ -90,7 +100,7 @@ impl TurnContext {
 
     /// The extra headers this context adds to a request.
     pub fn headers(&self) -> Vec<(&'static str, String)> {
-        let mut out = Vec::new();
+        let mut out = vec![(HEADER_MEMORIES, MEMORIES_OFF.to_string())];
         if let Some(id) = self.agent_id {
             out.push((HEADER_AGENT_ID, id.to_string()));
         }
@@ -461,6 +471,7 @@ mod tests {
         assert_eq!(
             ctx.headers(),
             vec![
+                (HEADER_MEMORIES, "off".to_string()),
                 (HEADER_AGENT_ID, "42".to_string()),
                 (
                     HEADER_RAG_GROUP_KEY,
@@ -468,12 +479,27 @@ mod tests {
                 ),
             ]
         );
-        assert!(TurnContext::model("m").headers().is_empty());
         let empty_key = TurnContext {
             rag_group_key: Some(String::new()),
             ..TurnContext::default()
         };
-        assert!(empty_key.headers().is_empty());
+        assert_eq!(empty_key.headers(), TurnContext::default().headers());
+    }
+
+    #[test]
+    fn every_turn_asks_for_no_memories() {
+        let no_memories = vec![(HEADER_MEMORIES, "off".to_string())];
+        // A plain chat, a job the computer runs by itself, a turn with a model.
+        assert_eq!(TurnContext::default().headers(), no_memories);
+        assert_eq!(TurnContext::model("m").headers(), no_memories);
+
+        let pinned = TurnContext {
+            agent_id: Some(7),
+            rag_group_key: Some("DESKTOP:p".into()),
+            ..TurnContext::default()
+        };
+        assert!(pinned.headers().contains(&no_memories[0]));
+        assert_eq!(HEADER_MEMORIES, "x-synaplan-memories");
     }
 
     #[test]

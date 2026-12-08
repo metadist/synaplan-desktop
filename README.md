@@ -46,6 +46,12 @@ interpreters (Python, Node, LibreOffice). A message that names a file or the
 project folder can list, read and write files without a skill. Running a
 program still needs an enabled skill and your consent.
 
+**It asks for no Synaplan memories.** Every request carries
+`x-synaplan-memories: off`, so what your account remembered from other chats
+stays out of the answers here, and the app has no call that stores a memory.
+A server that does not know the header yet adds memories only where its
+operator turned on context injection for the gateway.
+
 **It is not** an Electron wrap of the Synaplan web app, and it never embeds
 `web.synaplan.com` in a WebView. It is not a general-purpose shell host: skills
 that need `bash`, `curl`, or the network are refused.
