@@ -76,6 +76,12 @@ pub struct DesktopConfig {
     /// The last paired address, kept after sign-out so Pair again can pre-fill it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_api_base_url: Option<String>,
+    /// The address the browser was sent to for "Connect this computer". Where
+    /// the web app and the API have addresses of their own it differs from
+    /// `api_base_url`, which the server names. Kept after sign-out, so
+    /// connecting again opens the same page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connect_url: Option<String>,
     /// The server-assigned device id from pairing (absent for a pasted-key
     /// recovery pairing).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -166,9 +172,14 @@ impl DesktopConfig {
             ui: prev.ui,
             debug_log: prev.debug_log,
             last_api_base_url,
+            connect_url: prev.connect_url.filter(|u| !u.is_empty()),
             ..Self::default()
         };
-        if next.ui.is_default() && !next.debug_log && next.last_api_base_url.is_none() {
+        if next.ui.is_default()
+            && !next.debug_log
+            && next.last_api_base_url.is_none()
+            && next.connect_url.is_none()
+        {
             return Self::clear(path);
         }
         next.save(path)
@@ -287,6 +298,30 @@ mod tests {
         DesktopConfig::default().save(&path).unwrap();
         DesktopConfig::forget_pairing(&path).unwrap();
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn forget_pairing_keeps_the_address_the_browser_was_sent_to() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        // The web app and the API on addresses of their own.
+        let cfg = DesktopConfig {
+            api_base_url: Some("http://localhost:8000".into()),
+            connect_url: Some("http://localhost:5173".into()),
+            device_id: Some(3),
+            ..DesktopConfig::default()
+        };
+        cfg.save(&path).unwrap();
+
+        DesktopConfig::forget_pairing(&path).unwrap();
+        let after = DesktopConfig::load(&path).unwrap();
+
+        assert!(!after.is_paired());
+        assert_eq!(after.connect_url.as_deref(), Some("http://localhost:5173"));
+        assert_eq!(
+            after.last_api_base_url.as_deref(),
+            Some("http://localhost:8000")
+        );
     }
 
     #[test]
