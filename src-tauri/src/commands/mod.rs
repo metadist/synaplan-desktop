@@ -3,6 +3,7 @@
 //! stream events. No business logic and no platform branch lives here — those
 //! are in `synaplan-core` (and, for OS differences, `synaplan-core::platform`).
 
+pub mod connect;
 pub mod dictation;
 pub mod files;
 pub mod generation;
@@ -54,6 +55,8 @@ pub struct AppState {
     pub poll_status: Arc<Mutex<PollStatus>>,
     /// Opt-in "what did the app do" log (Settings → Debugging).
     pub debug_log: DebugLog,
+    /// The connect-from-the-browser attempt that is waiting, if any.
+    pub connect: synaplan_core::connect::Attempts,
 }
 
 /// A serialisable error the frontend maps to a localized message by `code`.
@@ -73,6 +76,15 @@ impl CommandError {
 
     fn not_paired() -> Self {
         Self::new("not_paired", "This computer is not paired yet.")
+    }
+
+    /// Another way in was asked for, or everything was cancelled, before
+    /// this one was done. Nothing it got is kept.
+    pub(crate) fn superseded() -> Self {
+        Self::new(
+            "connect_superseded",
+            "This connect attempt was given up on before it was done.",
+        )
     }
 }
 
@@ -125,6 +137,8 @@ pub struct StatusDto {
     pub api_base_url: Option<String>,
     /// Last server address, kept after disconnect so the pairing form can pre-fill it.
     pub last_api_base_url: Option<String>,
+    /// The address the browser was last sent to for "Connect this computer".
+    pub last_connect_url: Option<String>,
     pub device_id: Option<i64>,
     pub account: Option<String>,
     pub key_backend: String,
@@ -139,6 +153,7 @@ pub(crate) fn status_of(state: &AppState) -> Result<StatusDto, CommandError> {
         paired: cfg.is_paired() && has_key,
         api_base_url: cfg.api_base_url,
         last_api_base_url,
+        last_connect_url: cfg.connect_url,
         device_id: cfg.device_id,
         account: cfg.account,
         key_backend: state.secret.backend_name().to_string(),
@@ -174,18 +189,43 @@ pub async fn pair(
         .map_err(|e| CommandError::new("invalid_url", e.to_string()))?;
     let device_name = hostname::sanitize_device_name(&device_name);
 
-    let device = pairing::pair(&base, code.trim(), &device_name).await?;
+    // Named before the server is asked: a browser attempt that still waits
+    // is over, and this code keeps its key only while nothing replaced it.
+    let way_in = state.connect.begin_direct();
+    let paired = pairing::pair(&base, code.trim(), &device_name)
+        .await
+        .map_err(CommandError::from);
+    state
+        .connect
+        .finish_direct(&way_in, || {
+            paired.and_then(|device| remember_pairing(&app, &state, device, None))
+        })
+        .unwrap_or_else(|| Err(CommandError::superseded()))
+}
 
+/// Keep what a pairing returned: the key in the OS secret store, the address
+/// and the device in the config file. Starts the check-in loop.
+///
+/// `connect_url` is the address the browser was sent to when the pairing came
+/// from "Connect this computer", and `None` for a typed code, whose address
+/// may be the API's own.
+pub(crate) fn remember_pairing(
+    app: &AppHandle,
+    state: &AppState,
+    device: pairing::PairedDevice,
+    connect_url: Option<String>,
+) -> Result<StatusDto, CommandError> {
     state.secret.set(&device.key)?;
     let mut cfg = DesktopConfig::load(&state.app_dirs.config_file()).unwrap_or_default();
     cfg.api_base_url = Some(device.api_base_url);
+    cfg.connect_url = connect_url;
     cfg.device_id = device.device_id;
     cfg.account = device.account;
     cfg.save(&state.app_dirs.config_file())?;
     let _ = state.project_store().clear_assistant_bindings();
 
-    let status = status_of(&state)?;
-    crate::poll_loop::start_if_paired(&app);
+    let status = status_of(state)?;
+    crate::poll_loop::start_if_paired(app);
     Ok(status)
 }
 
@@ -205,23 +245,44 @@ pub async fn pair_with_key(
         return Err(CommandError::new("invalid_key", "Enter a scoped API key."));
     }
 
-    pairing::verify_key(&base, &key).await?;
+    let way_in = state.connect.begin_direct();
+    let verified = pairing::verify_key(&base, &key)
+        .await
+        .map_err(CommandError::from);
+    state
+        .connect
+        .finish_direct(&way_in, || {
+            verified.and_then(|()| remember_key(&app, &state, base, &key))
+        })
+        .unwrap_or_else(|| Err(CommandError::superseded()))
+}
 
-    state.secret.set(&key)?;
+/// Keep a pasted key and the address it was checked against. The server has
+/// no device for it. Starts the check-in loop.
+fn remember_key(
+    app: &AppHandle,
+    state: &AppState,
+    base: String,
+    key: &str,
+) -> Result<StatusDto, CommandError> {
+    state.secret.set(key)?;
     let mut cfg = DesktopConfig::load(&state.app_dirs.config_file()).unwrap_or_default();
     cfg.api_base_url = Some(base);
+    cfg.connect_url = None;
     cfg.device_id = None;
     cfg.account = None;
     cfg.save(&state.app_dirs.config_file())?;
     let _ = state.project_store().clear_assistant_bindings();
 
-    let status = status_of(&state)?;
-    crate::poll_loop::start_if_paired(&app);
+    let status = status_of(state)?;
+    crate::poll_loop::start_if_paired(app);
     Ok(status)
 }
 
 #[tauri::command]
 pub fn sign_out(app: AppHandle, state: State<'_, AppState>) -> Result<(), CommandError> {
+    // A way in that is still under way must not keep a key after this.
+    state.connect.cancel(None);
     crate::poll_loop::stop(&app);
     let _ = state.project_store().clear_assistant_bindings();
     state.secret.delete()?;

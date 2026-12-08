@@ -50,16 +50,34 @@ program still needs an enabled skill and your consent.
 `web.synaplan.com` in a WebView. It is not a general-purpose shell host: skills
 that need `bash`, `curl`, or the network are refused.
 
-## Pair this computer
+## Connect this computer
 
-1. In Synaplan, open **Manage → Channels → Synaplan Desktop** and choose
-   *Pair this computer* (the instance needs **Desktop access** on —
-   `DESKTOP_AGENT.ENABLED`).
+1. Start the app and press **Connect this computer**. Your browser opens the
+   Synaplan web page (`web.synaplan.com`, or the server you name under *Use
+   another server*).
+2. Sign in there, or create an account. A server that sells plans gives
+   Synaplan Desktop to accounts with a paid plan and a confirmed email
+   address; the page says so and leads to the plans.
+3. Press **Connect this computer** on the page. The app receives a one-time
+   code on this computer, exchanges it for a **scoped** key and keeps that key
+   in the OS secret store. Nothing has to be typed, and the key never passes
+   through the browser.
+
+The server needs **Desktop access** on (`DESKTOP_AGENT.ENABLED`) and the
+connect page (`/connect/desktop`). Disconnect the computer from the web UI at
+any time to revoke the key.
+
+### With a pairing code
+
+For a computer whose browser cannot reach the app (a remote session, for
+example), or a server without the connect page, choose *Enter a pairing code
+instead*:
+
+1. In Synaplan, open **Apps → Synaplan Desktop** and choose *Pair this
+   computer*.
 2. In the app, paste the **server address** from that dialog (for a local
    install that is the API, for example `http://localhost:8000`, not the web
    page port) and the short code.
-3. The app stores a **scoped** key in the OS secret store. Disconnect the
-   computer from the web UI at any time to revoke it.
 
 ## Docs
 
@@ -140,10 +158,11 @@ directly once everything is installed.
 
 ```bash
 npm run mock-server          # starts http://localhost:8788
-npm run tauri dev            # pair against http://localhost:8788 with any code
+npm run tauri dev            # Use another server → http://localhost:8788 → Connect this computer
 ```
 
-The mock accepts pairing, lists a mock model, and streams a short chat reply.
+The mock serves a stand-in connect page, accepts pairing (also with any code),
+lists a mock model, and streams a short chat reply.
 
 See [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) for the dev loop and
 [`docs/PLATFORMS.md`](docs/PLATFORMS.md) for per-OS build prerequisites.
