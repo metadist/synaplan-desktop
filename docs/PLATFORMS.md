@@ -93,12 +93,16 @@ stops at SmartScreen, and an unnotarized Mac app does not open.
 Signing is done on the machine that holds the certificates, never in the
 public repository:
 
-- **Windows:** `scripts/sign-windows.ps1` signs the program and then the
-  installer with Azure Artifact Signing. Run it with
-  `powershell -ExecutionPolicy Bypass -File scripts\sign-windows.ps1`.
-  The private key stays at Microsoft.
-  The script refuses to create a self-signed certificate, because that still
-  shows "Unknown publisher" and does not get past SmartScreen.
+- **Windows:** from the repository root, `npm run tauri build` signs with
+  Azure Artifact Signing when `.signing/secrets.env` is filled in. The sign
+  hook (`scripts/sign-windows.ps1`) signs the program after the bundle patch
+  and before NSIS or WiX copies it into the installer, then signs the
+  installer and checks the program inside it with 7-Zip. Signing the loose
+  program after the installer exists does not change that copy, so the script
+  refuses to sign both in one run. Without the secrets file the hook leaves
+  the build unsigned. The private key stays at Microsoft. The script refuses
+  to create a self-signed certificate, because that still shows "Unknown
+  publisher" and does not get past SmartScreen.
 - **macOS:** `scripts/sign-macos.sh` runs on a Mac. It signs with the
   Developer ID, notarizes, and staples a `.dmg`. The hardened runtime uses
   `src-tauri/Entitlements.plist`, which includes the microphone entitlement
