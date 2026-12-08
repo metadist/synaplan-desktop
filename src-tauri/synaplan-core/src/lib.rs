@@ -28,6 +28,7 @@ pub mod artifacts;
 pub mod assistants;
 pub mod catalog;
 pub mod config;
+pub mod connect;
 pub mod contract;
 pub mod debuglog;
 pub mod dictation;
