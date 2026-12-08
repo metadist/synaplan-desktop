@@ -9,4 +9,5 @@ pub mod confinement;
 pub mod doctor;
 pub mod exec;
 pub mod reveal;
+pub mod runtime;
 pub mod secret_store;

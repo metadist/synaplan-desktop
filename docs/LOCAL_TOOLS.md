@@ -56,8 +56,26 @@ Per-OS discovery (details in `docs/PLATFORMS.md` and the plan's
 | **LibreOffice** | `soffice.com` under `C:\Program Files\LibreOffice\program\` | `/Applications/LibreOffice.app/Contents/MacOS/soffice` | distro `soffice`; Flatpak reported honestly |
 
 `PATH` is attacker-influenced, so the **binary allowlist stores absolute real
-paths**, never bare names. Discovery order: explicit config path → known install
-locations → `PATH` (honouring `PATHEXT` on Windows).
+paths**, never bare names. Discovery order for Python: an explicit path in
+`config.toml` → the CPython tree shipped with the app → known install
+locations → `PATH` (honouring `PATHEXT` on Windows). Node and LibreOffice are
+still discovered on the machine; no included skill needs them.
+
+## Included Python
+
+The installer carries CPython 3.12 (`install_only_stripped` builds from
+python-build-standalone) for the architecture it runs on. A universal Mac
+build carries both Apple silicon and Intel. The pin, including SHA-256, is
+`src-tauri/runtime/python.lock.json`. The trees are downloaded, not committed:
+
+```bash
+node scripts/python-runtime.mjs fetch
+```
+
+`npm run tauri build` runs `check` first and stops if this machine's tree is
+missing. A Mac release sets
+`SYNAPLAN_PYTHON_TRIPLES=aarch64-apple-darwin,x86_64-apple-darwin` so both
+slices are required. Linux builds need glibc 2.17 or newer.
 
 ## Execution model — `DC9` / `DC17`
 

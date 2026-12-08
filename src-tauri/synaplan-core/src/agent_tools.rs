@@ -274,7 +274,7 @@ pub fn build_system_prompt(
     s.push_str("1. If the request names files or a folder, call list_files first and use the exact names you see. Never guess a name or a path.\n");
     s.push_str("2. Read what you need. For Word, Excel and PowerPoint files, use the matching skill's read command first, then read its output.\n");
     s.push_str("3. If a skill fits, read its SKILL.md (full path above) and follow it.\n");
-    s.push_str("4. Do the work. Keep each write_file under about 1,500 words; split larger results into several files.\n");
+    s.push_str("4. Do the work. Keep each write_file under about 1,500 words; split larger results into several files. When the person asks for a website, a page, a document, a spreadsheet, slides or any other file, write it into the out-box with the matching skill when one is listed. Do not paste the file source into the chat.\n");
     s.push_str("5. Check the result: a file you were asked for must exist with the content asked for; every fact you took from a source names that source.\n");
     s.push_str("6. End with one or two sentences: what you created (with paths) and what you could not do.\n");
     if ctx.web {
@@ -675,6 +675,7 @@ mod tests {
             },
         );
         assert!(plain.contains("Today is 2026-10-23 (UTC)."));
+        assert!(plain.contains("Do not paste the file source into the chat."));
         assert!(plain.contains("Answer in the language of the person's last message."));
         assert!(!plain.contains("\nWEB\n"));
         assert!(!plain.contains("PROJECT FILES"));

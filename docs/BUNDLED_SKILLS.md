@@ -17,8 +17,10 @@ through **Skills → From a zip / From a GitHub address**.
 
 ## Catalog
 
-All fourteen skills need only **Python 3** (standard library). They write into
-the out-box. The app never runs `pip install`.
+All fourteen skills need only **Python 3** (standard library). That Python
+ships inside the installer, one tree per architecture, so the skills run on a
+computer that has no Python of its own. They write into the out-box. The app
+never runs `pip install`.
 
 | Skill | Result |
 | ----- | ------ |

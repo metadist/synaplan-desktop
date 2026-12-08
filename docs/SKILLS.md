@@ -67,9 +67,9 @@ See [`LOCAL_TOOLS.md`](LOCAL_TOOLS.md) for the execution model.
 
 ## Bundled skills
 
-Eleven stdlib skills plus a blocked-until-ready **pptx** skill ship with the
-app (`skills/bundled/`). The stdlib set needs **Python 3** (no `pip install`)
-and writes into the out-box. See [`BUNDLED_SKILLS.md`](BUNDLED_SKILLS.md).
+The bundled skills ship with the app (`skills/bundled/`). They need **Python
+3** from the standard library (no `pip install`) and write into the out-box.
+That Python is included in the installer. See [`BUNDLED_SKILLS.md`](BUNDLED_SKILLS.md).
 
 | Skill | What it creates |
 | ----- | --------------- |
@@ -84,7 +84,7 @@ and writes into the out-box. See [`BUNDLED_SKILLS.md`](BUNDLED_SKILLS.md).
 | **json-csv** | JSON array of objects ⇄ CSV |
 | **invoice** | Print-ready HTML invoice from a JSON spec |
 | **hello-files** | Tiny example that writes `hello.txt` into the out-box |
-| **pptx** | Real PowerPoint deck via `python-pptx` (blocked until that package imports) |
+| **pptx** | Real PowerPoint deck from a Markdown outline (standard library) |
 
 They are the gold-standard examples for this runtime: local files only,
 `{program, args[]}`, no shell, no network.

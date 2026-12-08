@@ -24,6 +24,8 @@ pub struct Tool {
     pub path: Option<String>,
     pub version: Option<String>,
     pub hint: String,
+    /// True when `path` is the interpreter shipped inside the app.
+    pub bundled: bool,
 }
 
 /// Resolve an executable on `PATH`, honouring `PATHEXT` on Windows.
@@ -116,10 +118,16 @@ fn push_if_file(out: &mut Vec<PathBuf>, path: PathBuf) {
     }
 }
 
-fn detect_python_with(configured: Option<&Path>) -> Tool {
+fn detect_python_with(configured: Option<&Path>, bundled_root: Option<&Path>) -> Tool {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Some(p) = configured {
         push_if_file(&mut candidates, p.to_path_buf());
+    }
+    // The copy shipped with the app comes before any Python on the machine,
+    // so a Store stub or a half-installed interpreter cannot hide it.
+    let bundled_path = bundled_root.and_then(crate::platform::runtime::bundled_python);
+    if let Some(path) = bundled_path.clone() {
+        candidates.push(path);
     }
 
     #[cfg(windows)]
@@ -188,6 +196,9 @@ fn detect_python_with(configured: Option<&Path>) -> Tool {
                 path: Some(cand.to_string_lossy().to_string()),
                 version: Some(version),
                 hint,
+                bundled: bundled_path
+                    .as_ref()
+                    .is_some_and(|bundled| bundled == &cand),
             };
         }
     }
@@ -198,7 +209,8 @@ fn detect_python_with(configured: Option<&Path>) -> Tool {
         found: false,
         path: None,
         version: None,
-        hint: python_hint_key(),
+        hint: "doctor.hintPythonMissing".into(),
+        bundled: false,
     }
 }
 
@@ -232,6 +244,7 @@ fn detect_node_with(configured: Option<&Path>) -> Tool {
                     path: Some(cand.to_string_lossy().to_string()),
                     version: Some(version),
                     hint: String::new(),
+                    bundled: false,
                 };
             }
         }
@@ -243,6 +256,7 @@ fn detect_node_with(configured: Option<&Path>) -> Tool {
         path: None,
         version: None,
         hint: "doctor.hintNode".into(),
+        bundled: false,
     }
 }
 
@@ -303,6 +317,7 @@ fn detect_libreoffice_with(configured: Option<&Path>) -> Tool {
                     path: Some(cand.to_string_lossy().to_string()),
                     version: Some(version),
                     hint,
+                    bundled: false,
                 };
             }
         }
@@ -314,35 +329,21 @@ fn detect_libreoffice_with(configured: Option<&Path>) -> Tool {
         path: None,
         version: None,
         hint: "doctor.hintLibreoffice".into(),
-    }
-}
-
-fn python_hint_key() -> String {
-    #[cfg(windows)]
-    {
-        "doctor.hintPythonWindows".into()
-    }
-    #[cfg(target_os = "macos")]
-    {
-        "doctor.hintPythonMac".into()
-    }
-    #[cfg(target_os = "linux")]
-    {
-        "doctor.hintPythonLinux".into()
-    }
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-    {
-        "doctor.hintPythonLinux".into()
+        bundled: false,
     }
 }
 
 /// Detect all supported tools using optional user-configured paths.
-pub fn detect_all_with(tools: &ToolsConfig) -> Vec<Tool> {
+///
+/// `bundled_root` is the app's `runtime/` directory. Its Python is preferred
+/// over a Python found on the computer. A path in `tools` still wins, so an
+/// explicit override is honoured.
+pub fn detect_all_with(tools: &ToolsConfig, bundled_root: Option<&Path>) -> Vec<Tool> {
     let python = tools.python.as_deref().map(Path::new);
     let node = tools.node.as_deref().map(Path::new);
     let lo = tools.libreoffice.as_deref().map(Path::new);
     vec![
-        detect_python_with(python),
+        detect_python_with(python, bundled_root),
         detect_node_with(node),
         detect_libreoffice_with(lo),
     ]
@@ -350,17 +351,18 @@ pub fn detect_all_with(tools: &ToolsConfig) -> Vec<Tool> {
 
 /// Detect all supported tools (no user-configured paths).
 pub fn detect_all() -> Vec<Tool> {
-    detect_all_with(&ToolsConfig::default())
+    detect_all_with(&ToolsConfig::default(), None)
 }
 
 /// The resolved absolute interpreter paths that form the binary allowlist.
 pub fn allowlisted_programs() -> Vec<PathBuf> {
-    allowlisted_programs_with(&ToolsConfig::default())
+    allowlisted_programs_with(&ToolsConfig::default(), None)
 }
 
-/// Like [`allowlisted_programs`], honouring optional configured paths.
-pub fn allowlisted_programs_with(tools: &ToolsConfig) -> Vec<PathBuf> {
-    detect_all_with(tools)
+/// Like [`allowlisted_programs`], honouring optional configured paths and the
+/// interpreter shipped with the app.
+pub fn allowlisted_programs_with(tools: &ToolsConfig, bundled_root: Option<&Path>) -> Vec<PathBuf> {
+    detect_all_with(tools, bundled_root)
         .into_iter()
         .filter_map(|t| t.path.map(PathBuf::from))
         .collect()
@@ -392,8 +394,12 @@ fn is_valid_module_name(module: &str) -> bool {
 }
 
 /// Build the snapshot used to block skills whose runtime is missing.
-pub fn runtime_snapshot(tools: &ToolsConfig, imports: &[String]) -> RuntimeSnapshot {
-    let detected = detect_all_with(tools);
+pub fn runtime_snapshot(
+    tools: &ToolsConfig,
+    imports: &[String],
+    bundled_root: Option<&Path>,
+) -> RuntimeSnapshot {
+    let detected = detect_all_with(tools, bundled_root);
     let python = detected.iter().find(|t| t.id == "python");
     let node = detected.iter().find(|t| t.id == "node");
     let lo = detected.iter().find(|t| t.id == "libreoffice");
@@ -525,9 +531,71 @@ mod tests {
         // A file that does not answer `--version` must not win. PATH may still
         // supply a real interpreter afterwards — that is discovery, not trust
         // of the silent configured path.
-        let tool = detect_python_with(Some(&fake));
+        let tool = detect_python_with(Some(&fake), None);
         if let Some(path) = tool.path.as_deref() {
             assert_ne!(Path::new(path), fake.as_path());
+        }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn the_included_python_wins_over_a_later_interpreter() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("runtime");
+        let bundled = crate::platform::runtime::host_triple();
+        let exe = root
+            .join("python")
+            .join(bundled)
+            .join("bin")
+            .join("python3");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::write(&exe, b"#!/bin/sh\nprintf 'Python 3.12.16\\n'\nexit 0\n").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = std::fs::metadata(&exe).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&exe, perms).unwrap();
+
+        let tool = detect_python_with(None, Some(&root));
+        assert!(tool.found, "the included interpreter must count as Python");
+        assert!(tool.bundled);
+        assert_eq!(tool.path.as_deref(), Some(exe.to_str().unwrap()));
+        assert!(tool.version.unwrap().contains("3.12.16"));
+
+        let override_path = dir.path().join("override-python");
+        std::fs::write(
+            &override_path,
+            b"#!/bin/sh\nprintf 'Python 3.11.0\\n'\nexit 0\n",
+        )
+        .unwrap();
+        let mut perms = std::fs::metadata(&override_path).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&override_path, perms).unwrap();
+        let chosen = detect_python_with(Some(&override_path), Some(&root));
+        assert!(!chosen.bundled, "an explicit path still wins");
+        assert!(chosen.version.unwrap().contains("3.11.0"));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_silent_included_python_does_not_count_as_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("runtime");
+        let exe = root
+            .join("python")
+            .join(crate::platform::runtime::host_triple())
+            .join("bin")
+            .join("python3");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::write(&exe, b"").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = std::fs::metadata(&exe).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&exe, perms).unwrap();
+        let tool = detect_python_with(None, Some(&root));
+        if tool.found {
+            assert!(!tool.bundled);
+            let path = tool.path.unwrap();
+            assert_ne!(Path::new(&path), exe.as_path());
         }
     }
 }

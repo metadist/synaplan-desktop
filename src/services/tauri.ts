@@ -285,6 +285,8 @@ export interface Tool {
   path: string | null
   version: string | null
   hint: string
+  /** True when this is the Python shipped inside the app. */
+  bundled: boolean
 }
 
 export function runDoctor(): Promise<Tool[]> {

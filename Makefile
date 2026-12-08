@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
-.PHONY: help setup dev lint format type-check test guard-no-shell rust-fmt rust-lint rust-test build icons ci-local mock-server
+.PHONY: help setup dev lint format type-check test guard-no-shell rust-fmt rust-lint rust-test build icons ci-local mock-server runtime
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-16s\033[0m %s\n",$$1,$$2}'
@@ -14,6 +14,9 @@ setup: ## Install toolchains + dependencies (Linux/macOS; use scripts/setup-wind
 
 dev: ## Run the app in development mode
 	npm run tauri dev
+
+runtime: ## Download the Python that ships inside the app
+	node scripts/python-runtime.mjs fetch
 
 lint: ## ESLint + Prettier (JS/TS/Vue)
 	npm run lint

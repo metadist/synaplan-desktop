@@ -197,9 +197,18 @@ defineExpose({ scrollToBottom })
           v-for="(a, ai) in m.artifacts"
           :key="ai"
           class="artifact-card"
+          :class="{ 'artifact-page-card': a.kind === 'page' }"
           :title="t('chat.open')"
           @click="openArtifact(a)"
         >
+          <iframe
+            v-if="a.kind === 'page' && previewSrc(a)"
+            class="artifact-page"
+            :src="previewSrc(a)"
+            sandbox="allow-scripts"
+            :title="a.name"
+            @click.stop
+          />
           <img
             v-if="a.kind === 'image' && previewSrc(a)"
             :src="previewSrc(a)"
@@ -491,6 +500,20 @@ defineExpose({ scrollToBottom })
 .artifact-card:has(.artifact-video),
 .artifact-card:has(.artifact-audio) {
   flex-wrap: wrap;
+}
+
+.artifact-page-card {
+  flex-direction: column;
+  align-items: stretch;
+  width: min(640px, 100%);
+}
+
+.artifact-page {
+  width: 100%;
+  height: 360px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--bg);
 }
 
 .artifact-name {

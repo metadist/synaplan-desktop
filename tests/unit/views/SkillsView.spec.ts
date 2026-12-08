@@ -68,6 +68,7 @@ describe('SkillsView', () => {
         path: '/usr/bin/python3',
         version: '3',
         hint: '',
+        bundled: true,
       },
     ])
   })
