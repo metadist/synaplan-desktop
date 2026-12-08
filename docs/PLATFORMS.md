@@ -86,26 +86,37 @@ login item until signing (B6) lands.
 
 ## Signing & distribution (Sprint B6 — GA blocker)
 
-Not built yet; recorded here so it is not discovered late:
+The release workflow still publishes **unsigned** installers. No download link
+goes on the website until a signed one exists. An unsigned Windows installer
+stops at SmartScreen, and an unnotarized Mac app does not open.
 
-- **Windows:** Authenticode (OV or EV) — unsigned means a SmartScreen wall.
-- **macOS:** Developer ID + hardened runtime + **notarization + stapling** —
-  unnotarized means Gatekeeper refuses to launch. Dictation opens the
-  microphone from the webview: `src-tauri/Info.plist` already carries
-  `NSMicrophoneUsageDescription`; the hardened-runtime build additionally needs
-  the `com.apple.security.device.audio-input` entitlement.
+Signing is done on the machine that holds the certificates, never in the
+public repository:
+
+- **Windows:** `scripts/sign-windows.ps1` signs the program and then the
+  installer with Azure Artifact Signing. Run it with
+  `powershell -ExecutionPolicy Bypass -File scripts\sign-windows.ps1`.
+  The private key stays at Microsoft.
+  The script refuses to create a self-signed certificate, because that still
+  shows "Unknown publisher" and does not get past SmartScreen.
+- **macOS:** `scripts/sign-macos.sh` runs on a Mac. It signs with the
+  Developer ID, notarizes, and staples a `.dmg`. The hardened runtime uses
+  `src-tauri/Entitlements.plist`, which includes the microphone entitlement
+  dictation needs (`NSMicrophoneUsageDescription` is already in
+  `src-tauri/Info.plist`).
+- **Linux:** a detached signature needs a publishing GPG key this repository
+  does not hold. Publish a SHA-256 checksum with the `.deb` and the AppImage.
 
 ### Microphone (dictation) per platform
 
 | Platform | Who asks the user | Where it is wired |
 | -------- | ----------------- | ----------------- |
 | Windows | WebView2's own prompt on the first take | nothing to do |
-| macOS | The system prompt (TCC) | `src-tauri/Info.plist` usage string; entitlement at signing time |
+| macOS | The system prompt (TCC) | `src-tauri/Info.plist` usage string; `src-tauri/Entitlements.plist` at signing time |
 | Linux | Nobody — WebKitGTK denies an unhandled request | `src-tauri/src/microphone.rs` grants audio-only requests; the mic-button click is the consent |
 
 A denied microphone surfaces as the `microphone_denied` error in the UI, never a
 crash.
-- **Linux:** detached GPG signature + published checksums.
 
 Certificate procurement has weeks of lead time and is a Phase A-era task
 (`P0`). No download link goes near the Synaplan UI/docs until an installer is
