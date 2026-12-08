@@ -46,32 +46,46 @@ below).
 ## Run without a server (mock)
 
 ```bash
-npm run mock-server   # http://localhost:8788: pair, models, streamed chat, research, 403 /admin
+npm run mock-server   # http://localhost:8788: connect page, pair, models, streamed chat, research, 403 /admin
 ```
 
-Pair the app against `http://localhost:8788` with any code. This is the same
-idea as the server repo's `_devextras/testing/messages-gateway/`. The mock also
-serves `/v1/research*`. Set `RESEARCH_OFF=1` and the capabilities route answers
-404, which hides the research control.
+In the app choose *Use another server*, enter `http://localhost:8788` and press
+*Connect this computer*: the mock serves a stand-in for the web app's
+`/connect/desktop` page whose button hands a code back to the app. *Enter a
+pairing code instead* works with any code. `PAIR_REFUSE=plan` or
+`PAIR_REFUSE=email` makes pairing answer the `403` of an account without a
+plan or a confirmed address. This is the same idea as the server repo's
+`_devextras/testing/messages-gateway/`. The mock also serves `/v1/research*`.
+Set `RESEARCH_OFF=1` and the capabilities route answers 404, which hides the
+research control.
 
 ## Run against a real Synaplan
 
 1. On the Synaplan instance, enable `DESKTOP_AGENT.ENABLED` (see the server
    repo's `docs/DESKTOP.md`).
-2. In Synaplan: **Channels → Desktop → Pair this computer** → get a code.
-3. In the app: enter the instance address + code.
+2. In the app: *Use another server*, enter the address you open Synaplan at in
+   the browser, and press *Connect this computer*. Sign in on the page that
+   opens and press the button there.
 
 For quick iteration, set `VITE_SYNAPLAN_DEV_URL` in a local `.env.local` to
-pre-fill the address field (dev-only; the runtime address always comes from
-pairing):
+pre-fill the server (dev-only; the address the app works with afterwards
+always comes from pairing):
 
 ```
-VITE_SYNAPLAN_DEV_URL=http://localhost:8000
+VITE_SYNAPLAN_DEV_URL=http://localhost:5173
 ```
 
-Pair against the **backend** URL (`http://localhost:8000` for the dev stack),
-not the Vite web UI on `:5173`. The instance needs `DESKTOP_AGENT.ENABLED` on;
-enable it in dev with:
+*Connect this computer* needs the **web** address, because the connect page
+is part of the web app: `http://localhost:5173` for the dev stack. Its dev
+server passes `/api` on to the backend, and pairing answers with the backend
+address the app uses from then on. A **pairing code** (*Apps → Synaplan
+Desktop → Pair this computer*) or a pasted key is entered with the **backend**
+address instead (`http://localhost:8000` for the dev stack).
+
+How the hand-over works and what protects it is described at the top of
+`src-tauri/synaplan-core/src/connect.rs`.
+
+The instance needs `DESKTOP_AGENT.ENABLED` on; enable it in dev with:
 
 ```sql
 INSERT INTO BCONFIG (BOWNERID, BGROUP, BSETTING, BVALUE)

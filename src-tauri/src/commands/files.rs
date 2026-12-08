@@ -66,8 +66,9 @@ impl AppState {
             .map_err(confinement_error)
     }
 
-    /// Wipe credentials only when the key itself is rejected (401/403).
-    /// Network or "feature disabled" from `/v1/models` must not unpair.
+    /// Wipe credentials only when the key itself is rejected (401). A network
+    /// failure, "feature disabled" or a refused account (403, for example a
+    /// plan that ended) from `/v1/models` must not unpair.
     pub(crate) async fn wipe_if_key_revoked(&self, app: &AppHandle, base: &str, key: &str) -> bool {
         if matches!(
             pairing::verify_key(base, key).await,

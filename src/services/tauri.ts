@@ -11,6 +11,12 @@ export interface Status {
   apiBaseUrl: string | null
   /** Last server address, kept after disconnect so pairing can pre-fill it. */
   lastApiBaseUrl?: string | null
+  /**
+   * The address the browser was last sent to for "Connect this computer".
+   * It differs from the server address where the web app and the API have
+   * addresses of their own.
+   */
+  lastConnectUrl?: string | null
   deviceId: number | null
   /** Email of the account that created the pairing code, when the server sends it. */
   account?: string | null
@@ -52,6 +58,65 @@ export function pair(baseUrl: string, code: string, deviceName: string): Promise
 
 export function pairWithKey(baseUrl: string, key: string): Promise<Status> {
   return invoke<Status>('pair_with_key', { baseUrl, key })
+}
+
+/** The page the browser shows after the hand-over, in the window's language. */
+export interface ConnectPages {
+  title: string
+  connected: string
+  failed: string
+}
+
+export interface BrowserConnect {
+  /** The address that was opened, to open again or to copy. */
+  url: string
+  /** False when this computer has nothing that opens a web address. */
+  opened: boolean
+}
+
+/**
+ * Open the connect page of `baseUrl` in the browser and wait for it to hand a
+ * pairing code back to this computer. `nonce` is what this attempt is
+ * recognised by (see `newConnectState`). The result arrives through
+ * `onConnectDone` or `onConnectFailed`; the key itself stays on the Rust side.
+ */
+export function startBrowserConnect(
+  baseUrl: string,
+  deviceName: string,
+  nonce: string,
+  pages: ConnectPages,
+): Promise<BrowserConnect> {
+  return invoke<BrowserConnect>('start_browser_connect', { baseUrl, deviceName, nonce, pages })
+}
+
+/**
+ * Stop waiting for the browser. With `nonce` only that attempt is stopped, so
+ * an attempt this screen already gave up on cannot stop the one after it.
+ * Answers with where things stand: a cancel can land just after the exchange
+ * kept its key, and then the status says `paired`.
+ */
+export function cancelBrowserConnect(nonce?: string): Promise<Status> {
+  return invoke<Status>('cancel_browser_connect', { nonce: nonce ?? null })
+}
+
+/** A connect result, with the attempt it belongs to. */
+export interface ConnectDone {
+  nonce: string
+  status: Status
+}
+
+export interface ConnectFailed {
+  nonce: string
+  error: CommandError
+}
+
+export function onConnectDone(cb: (done: ConnectDone) => void): Promise<UnlistenFn> {
+  return listen<ConnectDone>('connect://done', (event) => cb(event.payload))
+}
+
+/** The exchange was refused; the page in the browser can be used again. */
+export function onConnectFailed(cb: (failed: ConnectFailed) => void): Promise<UnlistenFn> {
+  return listen<ConnectFailed>('connect://failed', (event) => cb(event.payload))
 }
 
 export function signOut(): Promise<void> {
