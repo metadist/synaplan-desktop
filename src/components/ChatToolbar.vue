@@ -267,6 +267,7 @@ function onPickAssistant(event: Event): void {
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+  flex-shrink: 0;
   transition:
     border-color 0.12s ease,
     background 0.12s ease;

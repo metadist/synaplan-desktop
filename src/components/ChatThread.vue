@@ -322,10 +322,10 @@ defineExpose({ scrollToBottom })
 }
 
 .messages {
-  flex: 1;
+  flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding: 1.1rem 1.2rem;
+  padding: 1.1rem 1.2rem 0.6rem;
   display: flex;
   flex-direction: column;
   gap: 1rem;
