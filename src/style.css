@@ -6,10 +6,15 @@
   --txt-secondary: #5c6675;
   --border: #e0e5ec;
   --border-strong: #c9d1dc;
-  --accent: #2f6bff;
-  --accent-hover: #2559da;
+  --accent: #1e3a8a;
+  --accent-hover: #1e40af;
   --accent-contrast: #ffffff;
-  --accent-soft: #e9f0ff;
+  --accent-soft: #e7eefc;
+  --btn-solid: #1e3a8a;
+  --btn-solid-text: #ffffff;
+  --btn-solid-hover: #172554;
+  --btn-disabled: #e2e8f0;
+  --btn-disabled-text: #334155;
   --danger: #c23b3b;
   --danger-bg: #fdeceb;
   --ok: #227a4b;
@@ -35,10 +40,15 @@
     --txt-secondary: #9aa4b2;
     --border: #29313d;
     --border-strong: #3a4552;
-    --accent: #5b8bff;
-    --accent-hover: #6f9bff;
-    --accent-contrast: #0b0e13;
-    --accent-soft: #1d2735;
+    --accent: #dbe7ff;
+    --accent-hover: #ffffff;
+    --accent-contrast: #0f172a;
+    --accent-soft: #243044;
+    --btn-solid: #e8eefc;
+    --btn-solid-text: #0f172a;
+    --btn-solid-hover: #ffffff;
+    --btn-disabled: #243041;
+    --btn-disabled-text: #cbd5e1;
     --danger: #f2807a;
     --danger-bg: #2a1a1a;
     --ok: #6cc999;
@@ -124,17 +134,23 @@ a {
 }
 
 .btn-primary {
-  background: var(--accent);
-  color: var(--accent-contrast);
+  background: var(--btn-solid);
+  color: var(--btn-solid-text);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: var(--accent-hover);
+  background: var(--btn-solid-hover);
+}
+
+.btn-primary:disabled {
+  opacity: 1;
+  background: var(--btn-disabled);
+  color: var(--btn-disabled-text);
 }
 
 .btn-ghost {
-  background: transparent;
-  color: var(--txt-secondary);
+  background: var(--bg-card);
+  color: var(--txt);
   border-color: var(--border-strong);
 }
 

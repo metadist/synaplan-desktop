@@ -178,8 +178,9 @@ function cardTitleKey(card: TaskCard): string {
 
 .studio-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 0.7rem;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 220px));
+  gap: 0.55rem;
+  justify-content: start;
 }
 
 .studio-card {
@@ -191,11 +192,11 @@ function cardTitleKey(card: TaskCard): string {
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 1rem 1rem 1.05rem;
+  padding: 0.75rem 0.85rem;
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
-  min-height: 8.2rem;
+  gap: 0.3rem;
+  min-height: 0;
   box-shadow:
     var(--shadow),
     inset 4px 0 0 var(--studio-stripe);

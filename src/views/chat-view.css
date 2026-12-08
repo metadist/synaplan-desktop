@@ -11,7 +11,20 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
   container-type: inline-size;
+}
+
+/* The thread scrolls on its own. The research form, when open, keeps a
+   bounded slice under it and scrolls inside that slice. The composer is a
+   sibling below this region, so WebKit on a short window cannot paint the
+   message box over the research button. */
+.chat-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
 .no-model {
@@ -49,11 +62,12 @@
 }
 
 .chat-error-row {
+  flex-shrink: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
-  margin: 0 1.2rem;
+  margin: 0 1rem 0.4rem;
 }
 
 .chat-error {

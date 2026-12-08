@@ -432,42 +432,44 @@ function onDictationError(failure: unknown): void {
         </button>
       </p>
 
-      <ChatThread
-        ref="threadRef"
-        :messages="messages"
-        :show-studio="showStudio"
-        :studio-cards="studioCards"
-        :project-skills="projectSkills"
-        :show-welcome="showWelcome"
-        :project-label="projectName(projects.active)"
-        :agent-mode="agentMode"
-        :show-activity="showActivity"
-        :activity-phase="activityPhase"
-        :streaming-reply="streamingReply"
-        @pick="applyTaskPrompt"
-        @save="saveStudioTiles"
-        @focus-composer="focusComposer"
-        @add-files="addFiles"
-        @new-note="newNote"
-        @keep="keepMessage"
-        @open-note="openKeptNote"
-        @failed="onCommandFailed"
-        @research="researchOn = true"
-      />
+      <div class="chat-scroll">
+        <ChatThread
+          ref="threadRef"
+          :messages="messages"
+          :show-studio="showStudio"
+          :studio-cards="studioCards"
+          :project-skills="projectSkills"
+          :show-welcome="showWelcome"
+          :project-label="projectName(projects.active)"
+          :agent-mode="agentMode"
+          :show-activity="showActivity"
+          :activity-phase="activityPhase"
+          :streaming-reply="streamingReply"
+          @pick="applyTaskPrompt"
+          @save="saveStudioTiles"
+          @focus-composer="focusComposer"
+          @add-files="addFiles"
+          @new-note="newNote"
+          @keep="keepMessage"
+          @open-note="openKeptNote"
+          @failed="onCommandFailed"
+          @research="researchOn = true"
+        />
 
-      <ResearchHost
-        :open="researchOn"
-        :project-id="projectId"
-        :chat-id="threads.current.value?.id ?? ''"
-        :web-on="webSearchOn"
-        :file-count="fileCount"
-        :skills="projectSkills"
-        :saved="threads.current.value?.research ?? null"
-        @available="researchAvailable = $event"
-        @export="onResearchExport"
-        @remember="threads.rememberResearch($event)"
-        @doctor="ui.setView('doctor')"
-      />
+        <ResearchHost
+          :open="researchOn"
+          :project-id="projectId"
+          :chat-id="threads.current.value?.id ?? ''"
+          :web-on="webSearchOn"
+          :file-count="fileCount"
+          :skills="projectSkills"
+          :saved="threads.current.value?.research ?? null"
+          @available="researchAvailable = $event"
+          @export="onResearchExport"
+          @remember="threads.rememberResearch($event)"
+          @doctor="ui.setView('doctor')"
+        />
+      </div>
 
       <div v-if="error || retryAttempt" class="chat-error-row">
         <p v-if="error" class="banner banner-error chat-error" role="alert">{{ error }}</p>

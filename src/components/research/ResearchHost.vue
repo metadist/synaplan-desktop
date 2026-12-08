@@ -434,7 +434,7 @@ defineExpose({ probe })
 </script>
 
 <template>
-  <div v-if="caps">
+  <div v-if="caps" class="research-slot">
     <p v-if="error" class="banner banner-error research-error" role="alert">{{ error }}</p>
     <ResearchComposer
       v-if="open && !ui.runId"
@@ -534,7 +534,18 @@ defineExpose({ probe })
 </template>
 
 <style scoped>
+.research-slot {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: min(22rem, 48%);
+  overflow: auto;
+}
+
+.research-slot:not(:has(.research-composer, .card, .research-error)) {
+  display: none;
+}
+
 .research-error {
-  margin: 0.8rem 1.2rem 0;
+  margin: 0.8rem 1rem 0;
 }
 </style>

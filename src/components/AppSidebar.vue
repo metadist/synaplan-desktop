@@ -180,7 +180,7 @@ const connectionState = computed(() => {
 
 <style scoped>
 .sidebar {
-  width: 224px;
+  width: 248px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -288,7 +288,7 @@ const connectionState = computed(() => {
 
 .nav-item {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 0.6rem;
   padding: 0.55rem 0.6rem;
   border: none;
@@ -314,6 +314,7 @@ const connectionState = computed(() => {
 .collapsed .nav-item {
   width: 40px;
   height: 40px;
+  align-items: center;
   justify-content: center;
   padding: 0;
 }
@@ -333,10 +334,16 @@ const connectionState = computed(() => {
   color: var(--accent);
 }
 
+.nav-label {
+  line-height: 1.3;
+  min-width: 0;
+}
+
 .nav-icon {
   width: 18px;
   height: 18px;
   flex-shrink: 0;
+  margin-top: 1px;
   background-color: currentColor;
   -webkit-mask-repeat: no-repeat;
   mask-repeat: no-repeat;

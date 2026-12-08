@@ -104,17 +104,41 @@ const block = computed(() =>
 .research-composer {
   display: flex;
   flex-direction: column;
-  gap: 0.45rem;
-  padding: 0.8rem 1.2rem 0;
+  align-items: stretch;
+  gap: 0.55rem;
+  margin: 0.35rem 1rem 0.85rem;
+  padding: 0.9rem 1rem 1rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-card);
 }
-.depths,
+.depth-label,
+.sources {
+  margin: 0.15rem 0 0;
+  font-size: 0.78rem;
+  font-weight: 650;
+  color: var(--txt-secondary);
+}
+.depths {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+}
+.depth,
 .source {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.8rem;
+  align-items: flex-start;
+  gap: 0.45rem;
+  line-height: 1.4;
+  max-width: 40rem;
+}
+.research-composer .btn {
+  align-self: flex-start;
+  margin-top: 0.2rem;
 }
 .hint {
   margin: 0;
-  color: var(--muted);
+  color: var(--txt-secondary);
 }
 </style>

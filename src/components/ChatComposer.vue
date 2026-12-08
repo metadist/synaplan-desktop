@@ -142,7 +142,7 @@ defineExpose({ focus, cancelTake })
       </button>
       <button
         v-if="researchAvailable"
-        class="tool-btn"
+        class="tool-btn labeled"
         :class="{ on: researchOn }"
         type="button"
         :aria-pressed="!!researchOn"
@@ -152,51 +152,56 @@ defineExpose({ focus, cancelTake })
         <span class="tool-label">{{ t('research.chip') }}</span>
       </button>
     </div>
-    <textarea
-      ref="composerInput"
-      v-model="draft"
-      class="input composer-input"
-      rows="1"
-      :placeholder="agentMode ? t('chat.placeholderSkills') : t('chat.placeholder')"
-      :disabled="!hasChatModel"
-      @keydown="onKeydown"
-    ></textarea>
-    <DictationButton
-      v-if="hasVoiceModel"
-      ref="dictationButton"
-      :project-id="projectId"
-      :language="dictationLanguage"
-      :disabled="sending || !hasChatModel"
-      @start="onDictationStart"
-      @interim="writeTake"
-      @done="onDictationDone"
-      @error="onDictationError"
-      @update:language="emit('update:language', $event)"
-    />
-    <button v-if="sending" class="btn btn-ghost" type="button" @click="emit('stop')">
-      {{ t('chat.stop') }}
-    </button>
-    <button
-      v-else
-      class="btn btn-primary"
-      type="button"
-      :disabled="!hasChatModel || dictating || modelValue.trim().length === 0"
-      @click="emit('send')"
-    >
-      {{ t('chat.send') }}
-    </button>
+    <div class="composer-row">
+      <textarea
+        ref="composerInput"
+        v-model="draft"
+        class="input composer-input"
+        rows="1"
+        :placeholder="agentMode ? t('chat.placeholderSkills') : t('chat.placeholder')"
+        :disabled="!hasChatModel"
+        @keydown="onKeydown"
+      ></textarea>
+      <DictationButton
+        v-if="hasVoiceModel"
+        ref="dictationButton"
+        :project-id="projectId"
+        :language="dictationLanguage"
+        :disabled="sending || !hasChatModel"
+        @start="onDictationStart"
+        @interim="writeTake"
+        @done="onDictationDone"
+        @error="onDictationError"
+        @update:language="emit('update:language', $event)"
+      />
+      <button v-if="sending" class="btn btn-ghost" type="button" @click="emit('stop')">
+        {{ t('chat.stop') }}
+      </button>
+      <button
+        v-else
+        class="btn btn-primary"
+        type="button"
+        :disabled="!hasChatModel || dictating || modelValue.trim().length === 0"
+        @click="emit('send')"
+      >
+        {{ t('chat.send') }}
+      </button>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .composer {
+  flex-shrink: 0;
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-  align-items: flex-end;
-  padding: 0.8rem 1.2rem;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.55rem;
+  padding: 0.7rem 1rem 0.85rem;
   border-top: 1px solid var(--border);
   background: var(--bg-card);
+  position: relative;
+  z-index: 2;
 }
 
 .composer.studio-open {
@@ -206,25 +211,36 @@ defineExpose({ focus, cancelTake })
 }
 
 .composer-tools {
-  display: inline-flex;
+  display: flex;
   flex-wrap: wrap;
-  gap: 0.2rem;
-  align-self: flex-end;
-  flex-shrink: 1;
-  max-width: 100%;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.composer-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: flex-end;
 }
 
 .tool-btn {
-  width: 40px;
-  height: 40px;
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--border);
+  min-width: 40px;
+  min-height: 36px;
+  height: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  background: var(--bg);
+  background: var(--bg-card);
+  color: var(--txt);
   font-size: 1.05rem;
   cursor: pointer;
-  transition: border-color 0.12s ease;
+  transition:
+    border-color 0.12s ease,
+    background 0.12s ease,
+    color 0.12s ease;
 }
 
 .tool-btn:hover {
@@ -247,39 +263,37 @@ defineExpose({ focus, cancelTake })
 
 .tool-label {
   font-size: 0.8rem;
-  font-weight: 600;
-  color: var(--accent);
+  font-weight: 650;
+  color: var(--txt);
 }
 
+.tool-btn.labeled,
 .tool-btn.web {
   width: auto;
-  padding: 0 0.7rem 0 0.55rem;
-  grid-auto-flow: column;
+  padding: 0.35rem 0.75rem;
   gap: 0.35rem;
+  white-space: nowrap;
 }
 
-.tool-btn.web .tool-label {
-  color: var(--txt-secondary);
+.tool-btn.on {
+  border-color: transparent;
+  background: var(--btn-solid);
+  color: var(--btn-solid-text);
 }
 
-.tool-btn.web.on {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.tool-btn.web.on .tool-label {
-  color: var(--accent);
+.tool-btn.on .tool-label {
+  color: var(--btn-solid-text);
 }
 
 .composer-input {
-  flex: 1 1 12rem;
-  min-width: 8rem;
+  flex: 1 1 14rem;
+  min-width: min(100%, 12rem);
   resize: none;
   max-height: 140px;
   min-height: 40px;
 }
 
-.composer > .btn {
+.composer-row > .btn {
   flex-shrink: 0;
   white-space: nowrap;
 }
