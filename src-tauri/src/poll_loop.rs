@@ -14,7 +14,6 @@ use synaplan_core::contract::{DeviceJob, ReportRequest};
 use synaplan_core::files;
 use synaplan_core::mcp::{McpClient, McpError};
 use synaplan_core::messages::ChatError;
-use synaplan_core::pairing;
 use synaplan_core::platform::doctor;
 use synaplan_core::poll::{self, PollStatus};
 use synaplan_core::skills::Skill;
@@ -406,10 +405,10 @@ async fn report(client: &mut McpClient, body: &ReportRequest) -> Result<Value, M
 
 async fn handle_unauthorized(app: &AppHandle, base: &str, key: &str) -> Tick {
     let state = app.state::<AppState>();
-    if pairing::verify_key(base, key).await.is_err() {
-        let _ = state.secret.delete();
-        let _ = DesktopConfig::forget_pairing(&state.app_dirs.config_file());
-        notify_revoked(app);
+    // Only a key the server no longer knows ends the pairing. A refused
+    // account (a plan that ended), a server that is down or a network that
+    // dropped keep the key, and the loop tries again later.
+    if state.wipe_if_key_revoked(app, base, key).await {
         Tick::Stop
     } else {
         Tick::Backoff {

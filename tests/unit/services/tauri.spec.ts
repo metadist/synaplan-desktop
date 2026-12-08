@@ -29,6 +29,42 @@ describe('tauri service wrappers', () => {
     })
   })
 
+  it('startBrowserConnect hands over the address, the computer, the state and the page words', async () => {
+    invokeMock.mockResolvedValue({ url: 'https://web.synaplan.com/connect/desktop', opened: true })
+    const pages = { title: 'Synaplan Desktop', connected: 'Connected.', failed: 'Failed.' }
+    await api.startBrowserConnect('https://web.synaplan.com', "Jan's laptop", 'a'.repeat(64), pages)
+    expect(invokeMock).toHaveBeenCalledWith('start_browser_connect', {
+      baseUrl: 'https://web.synaplan.com',
+      deviceName: "Jan's laptop",
+      nonce: 'a'.repeat(64),
+      pages,
+    })
+
+    invokeMock.mockResolvedValue({ paired: false })
+    await api.cancelBrowserConnect()
+    expect(invokeMock).toHaveBeenLastCalledWith('cancel_browser_connect', { nonce: null })
+    expect(await api.cancelBrowserConnect('a'.repeat(64))).toEqual({ paired: false })
+    expect(invokeMock).toHaveBeenLastCalledWith('cancel_browser_connect', {
+      nonce: 'a'.repeat(64),
+    })
+  })
+
+  it('the connect result arrives as an event', async () => {
+    listenMock.mockResolvedValue(() => {})
+    const done = vi.fn()
+    const failed = vi.fn()
+    await api.onConnectDone(done)
+    await api.onConnectFailed(failed)
+
+    const handlers = new Map(listenMock.mock.calls.map(([event, cb]) => [event, cb]))
+    const refusal = { nonce: 'n1', error: { code: 'plan_required', message: 'x' } }
+    handlers.get('connect://done')({ payload: { nonce: 'n1', status: { paired: true } } })
+    handlers.get('connect://failed')({ payload: refusal })
+
+    expect(done).toHaveBeenCalledWith({ nonce: 'n1', status: { paired: true } })
+    expect(failed).toHaveBeenCalledWith(refusal)
+  })
+
   it('validateBaseUrl passes the url argument', async () => {
     invokeMock.mockResolvedValue('https://web.synaplan.com')
     await api.validateBaseUrl('web.synaplan.com')

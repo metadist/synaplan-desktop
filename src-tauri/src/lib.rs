@@ -61,6 +61,7 @@ pub fn run() {
             poll_running: Arc::new(AtomicBool::new(false)),
             poll_status: Arc::new(Mutex::new(PollStatus::default())),
             debug_log,
+            connect: synaplan_core::connect::Attempts::new(),
         })
         .setup(|app| {
             tray::setup(app)?;
@@ -103,6 +104,8 @@ pub fn run() {
             commands::validate_base_url,
             commands::pair,
             commands::pair_with_key,
+            commands::connect::start_browser_connect,
+            commands::connect::cancel_browser_connect,
             commands::sign_out,
             commands::list_models,
             commands::send_chat,
