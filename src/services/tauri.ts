@@ -717,7 +717,8 @@ export interface ParrotAdvice {
  */
 export interface ParrotShown {
   picks: Partial<Record<ModelSlot, string>>
-  effort: string | null
+  /** The level on screen; `''` for a team that is shown without one. */
+  effort: string
 }
 
 /** The team the rules give for these answers. No model is asked, nothing is changed. */

@@ -443,6 +443,16 @@ this. It now tells the workspace to add nothing of its own
 (`x-synaplan-context: off`, `consultant::question_turn`). The workspace
 reads that word before it searches, and then adds nothing.
 
+A fifth look, from the review of the step after this one, was at the
+thinking level in an answer. The model is told to leave the level empty
+when none should be set, and the app read an empty level as no word at all:
+the level of the rules came back. An empty level now takes the team's
+level away. A team shown without a level says so with the next question,
+so the rules do not bring it in again behind the person. A reply that says
+nothing about the level, or names one the Chat model does not take, leaves
+the level that was there, as before. `cargo test -p synaplan-core` is at
+369 tests with this.
+
 Not walked in the window: nothing on screen changes. Held by tests against
 a scripted workspace: the key alone when it is known; the id after a
 refusal when one provider lists it; the refusal when two do, when the model
