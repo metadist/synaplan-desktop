@@ -675,6 +675,27 @@ A fourth look, from the last review of #64, was at the name of a new site:
   leads nowhere counts as taken too, where it used to look free. Core is
   at 412 tests.
 
+A fifth look, from the reviews of #65, #66 and #67, was at which message
+is a site turn at all:
+
+- **A sentence that says not to.** "Do not create a website; summarize
+  notes.md instead" was read as a request for a site: a verb of making and
+  a website were enough. A word of saying no at the verb or at the website
+  now takes the request back, in the five languages; the table is in
+  `02_contracts.md`. A comma parts a "no" from the verb after it, so "No,
+  create a website" still asks for one, and "a not too loud website" and
+  "a no-frills website" are websites. Where the rule is unsure it does not
+  build: the next message can ask again, and a site built by mistake opens
+  a browser.
+- **A program or a data file in a chat that built a site.** Every later
+  message of such a chat is a turn about its site, unless it names a file
+  that is no page. Only documents counted as such files, so "Run
+  analyze.py" went to the site turn, which offers neither skills nor
+  programs. Programs and data files count now too. They do not switch the
+  file tools on by themselves: those read documents.
+
+Core is at 415 tests, `npx vitest run` at 473 in 54 files.
+
 Limits, said plainly, where they changed:
 
 - A site has no script. A menu that needs it is built with `details`,
@@ -828,6 +849,16 @@ of the walk pass unchanged.
 Only messages are watched. The welcome of an empty chat and the task
 cards stand in the same list; a card that joins them late would otherwise
 have moved an empty chat to its end and cut the top of the welcome.
+
+A third review, of #66 and #67, found one more thing on the way of a
+message. A message from the composer is read first in a project with
+skills, and the person's yes to programs is written down before the turn
+starts. In both waits the composer can be typed in. The turn then emptied
+it, and what the person had written meanwhile was gone. It now gets back
+what stood in it, unless that is the message that went out. Four tests
+hold it: written on while the message is read, written on while the yes
+is kept, emptied on the way, and sent as it stood. `npx vitest run` is at
+548 tests in 60 files with the three the site rules gained.
 
 Commands: `npx vitest run` 541 tests in 60 files; `npm run lint`; `npm run
 type-check`.

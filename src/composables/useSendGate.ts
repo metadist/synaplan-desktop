@@ -17,8 +17,9 @@ interface Outgoing {
  * The way of a message to its turn, from the composer or from the row under
  * an answer. The app may first read what it asks, and may first ask the
  * person about programs. Whatever comes up on the way, the message goes out
- * only into the chat it was written in, and a message that does not come from
- * the composer never changes what is typed there.
+ * only into the chat it was written in, a message that does not come from
+ * the composer never changes what is typed there, and what the person types
+ * while a message is on its way stays theirs.
  */
 export function useSendGate(deps: {
   projectId: Readonly<Ref<string>>
@@ -80,7 +81,10 @@ export function useSendGate(deps: {
       list.splice(list.length - 2, 2)
     }
     const turn = deps.dispatch(out.text, useAgent, allowExec)
-    if (out.aside) {
+    // The turn empties the composer. What stood there comes back where it is
+    // not the message that went out: the message came from the row under an
+    // answer, or the person wrote on while it was read or the yes was kept.
+    if (out.aside || typed.trim() !== out.text) {
       deps.input.value = typed
     }
     return turn

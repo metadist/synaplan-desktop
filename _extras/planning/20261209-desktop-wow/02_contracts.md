@@ -322,11 +322,29 @@ new site, a pointing word (the, my, this, die, unsere, el, mi, le, mon, bu,
 words leave it open it is a new one: a second folder loses nothing, and a
 site changed by mistake does.
 
+A sentence that says not to asks for no site (`site_request.rs`). The word
+of saying no has to stand at the verb or at the website:
+
+| Where | Examples | Not meant |
+| ----- | -------- | --------- |
+| One or two words before the verb, no comma in between | "do **not** create", "do**n't** just build", "**never** make", "**no** crear", "**ne pas** créer", "**ne** crée pas" | "**No,** create a website", "If **not,** create a website" |
+| Right after the verb | "erstelle **nicht** noch eine", "erstelle bitte **nicht**" | "make a **not** too loud website" |
+| Before the website, with the website or its article next | "**no** website", "**keine** neue Webseite", "a logo, **not** a website", "**ohne** eine Webseite" | "a **no**-frills website" |
+| German, right after the website | "mach die Webseite **nicht** blau" | "un site web **pas** trop chargé" |
+| Between the website and the verb at the end | "die Webseite bitte **nicht** erstellen", "web sitesi **yapma**, bir logo yap", "web sitesi **değil**" | |
+
+The verb next to the website decides: where that one is taken back, no
+verb further away makes the site instead.
+
 It is a rule of words and has the limits of one: "make my website faster"
-in a new chat builds a site. Any other message in a chat that built a site
-is a change of that site too (`siteTurnFor` in `src/lib/turnRouting.ts`),
-unless the message is another kind of request, names a file that is not a
-page, or speaks of the project's folder.
+in a new chat builds a site, and "do not, under any circumstances, create
+a website" does too, because the "not" is too far from its verb. Any other
+message in a chat that built a site is a change of that site too
+(`siteTurnFor` in `src/lib/turnRouting.ts`), unless the message is another
+kind of request, names a file that is no part of a site (a document, a
+program such as `analyze.py`, a data file such as `data.parquet`), or
+speaks of the project's folder. Such a message is a turn like in any
+other chat, with the project's skills where it has them.
 
 - Folder: `<project>/out/sites/<slug>/`, slug from the first words of the
   request, made unique with `-2`, `-3`, up to `-999`. A name held by
@@ -515,7 +533,7 @@ Nothing here changes what the app tells the window. It is the window's own.
 | The end of a turn | What a turn leaves when it ends (the receipt, the sources, the next steps) is followed like its words: only while the person is at the end |
 | The row under the last answer | Only under the last message, when it is an answer with words to a question, and no turn runs. "Ask again" sends the same question; the old exchange leaves the chat in the moment that turn starts, not before, so a question that does not go out leaves everything as it was. After a turn that was stopped or failed the row offers only that |
 | A next step | "Shorter", "More detail", "As a table", and "Check the sources" where the project searches the web. Each sends one sentence as the person's next message, in the language of the window |
-| The composer is the person's | A message from the row does not go through the composer (`useSendGate.sendAside`). What is typed there stays, whether the message goes out at once, waits for the question about programs, or does not go out at all |
+| The composer is the person's | A message from the row does not go through the composer (`useSendGate.sendAside`). What is typed there stays, whether the message goes out at once, waits for the question about programs, or does not go out at all. A message from the composer empties it only of itself: what the person writes while the message is read, or while their yes is kept, stays (`goOut`) |
 | The way of a message | One place, `useSendGate`: from the composer or from the row; in a project with skills the message is read first (`02` §6) and a second send waits for that; the question about programs is asked once before a skill turn that is no site turn, and while a yes to it is written down no other message passes. A message goes out only into the project and the chat it was written in: when another one is on screen after the reading, or after the answer to the question was kept, it is dropped. One pick of the row runs at a time (`useFollowUps`) |
 
 Not in this part: the purpose and its starters, edit and resend, Continue
