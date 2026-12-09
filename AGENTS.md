@@ -121,15 +121,19 @@ the change so CI passes the first time, check what you changed, and push once:
 code, tests, and docs together. Every push starts CI and the Copilot review
 again.
 
-Before the push, run only what takes seconds and is aimed at what you changed:
+Before the push, run only what takes seconds and is aimed at what you changed.
+The npm and `make` commands run in the repository root. The Rust workspace is
+in `src-tauri/`: a `cargo` command runs there (`cd src-tauri && cargo …`), or
+through its `make` target from the root.
 
 - Formatting and lints of the touched files: `npx prettier --check <files>`
-  and `npx eslint <files>`; for Rust `cargo fmt --all --check` and
+  and `npx eslint <files>`; for Rust `make rust-fmt`
+  (`cargo fmt --all --check`) and, in `src-tauri/`,
   `cargo clippy --workspace --all-targets -- -D warnings`.
 - Types when a `.ts` or `.vue` file changed: `npm run type-check`.
 - The tests of the touched code: `npx vitest run <spec files>`, or the whole
-  Vitest suite, which takes seconds; `cargo test -p synaplan-core` when the
-  core changed.
+  Vitest suite, which takes seconds; `make rust-test`
+  (`cargo test -p synaplan-core`) when the core changed.
 - `make guard-no-shell` when Rust or a script changed.
 - A new or changed text: all five locale files, in the same commit. Grep the
   unit tests and the demo scenarios for every text, test id, and event name
@@ -142,7 +146,8 @@ A red check on GitHub is reproduced with the narrowest command that shows it,
 fixed on the same branch, and pushed once.
 
 `make ci-local` stays for a wide run before a risky push, such as a refactor
-across many files or a change to the build. It mirrors CI and runs:
+across many files or a change to the build. It mirrors CI and runs, with the
+`cargo` steps in `src-tauri/`:
 
 | Step | Checks |
 | ---- | ------ |
