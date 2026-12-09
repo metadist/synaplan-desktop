@@ -325,10 +325,13 @@ function send(): void {
 /** A website is written, not run: its turn goes out without the question about programs. */
 async function askUnlessSite(text: string): Promise<void> {
   const sendProject = projectId.value
+  // The chat the message was written in. A new chat, or another one opened
+  // meanwhile, holds a list of its own: the message is not sent into it.
+  const chat = messages.value
   routing.value = true
   const site = await stream.isSiteTurn(text)
   routing.value = false
-  if (projectId.value !== sendProject || sending.value) {
+  if (projectId.value !== sendProject || messages.value !== chat || sending.value) {
     return
   }
   if (site) {

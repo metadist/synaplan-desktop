@@ -369,7 +369,12 @@ and the second does not rely on the first being complete.
    - `<meta http-equiv="refresh">` with an address, and an `http-equiv`
      written where the reader of the scan does not find it as an attribute
      of a tag (see the seal);
-   - the style sheet a drawing asks for (`<?xml-stylesheet href>`).
+   - the style sheet a drawing asks for (`<?xml-stylesheet href>`);
+   - an animation of a drawing (`<set>`, `<animate>` and the like) that
+     changes an attribute holding an address (`href`, `xlink:href`, `src`,
+     …). Animations run with script turned off, and the address one sets is
+     read by no check: a link written as `href="#"` could be pointed at a
+     drawing that runs its script as a document of its own.
 
    An `<a href="https://…">` is not on the list. It loads nothing. The person
    follows it, and the references are made of such links.
@@ -413,6 +418,9 @@ and the second does not rely on the first being complete.
      the line from the browser: no comment, no `<template>`, no `<svg>`, no
      unclosed attribute opens before it. A browser puts the two elements
      into the head it makes for them, and the page stays in standards mode.
+     A doctype ends at its first `>`, also inside a quoted identifier
+     (`<!DOCTYPE html SYSTEM 'x>y'>`): a browser ends it there too and reads
+     the rest as text, so the line after that `>` is the policy of the page.
    - **What it does.** `script-src 'none'` runs no script at all: no
      `<script>`, no handler, no `javascript:` address. With that, nothing
      on a page can send the browser on. `connect-src`, `form-action`,
@@ -464,6 +472,7 @@ As built:
 | ----- | ---- |
 | Commands | `send_site_chat(projectId, messages, assistantId, localDay, site)` runs the turn; `site` is the path of the card of the site this chat built, or nothing for a new one. `read_site(path)` reads a site and changes nothing. `read_site_preview(path)` gives the first page with the site's own style sheets written into it. `open_site(path)` seals, reads again and opens only when `may_open` holds; its answer says whether it did |
 | A path | Only a path inside a project's `out/sites` names a site (`site::site_folder`), whatever the window sends. Anything else is `site_missing` |
+| The sites folder | `out/sites` must be the project's own (`site::sites_root`): not there yet, or a folder that lies in `out` once every link is resolved. Where it is a link or a junction to another place, it holds no site: nothing is read, sealed or opened through it, and a site turn ends with `site_folder_elsewhere` before anything is written. The folder of a turn is checked the same way after it is made |
 | What the window gets | `SiteView`: the folder, `mayOpen`, and the report. `mayOpen` is worked out in Rust only; the card and the turn read it and never work it out again |
 | Events | A site turn emits what a skill turn emits, and `turn://site` with the checked site before `agent://done`, only when the turn wrote into the folder and the folder holds a page. The files of the site get no card of their own |
 | The tools | List, read and write a file, and the web tools when the project has web search on. No program |

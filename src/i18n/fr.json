@@ -779,7 +779,8 @@
     "parrot_no_question": "Saisissez d'abord une question.",
     "parrot_timeout": "Le modèle a mis trop de temps à répondre. Réessayez.",
     "parrot_no_answer": "Le modèle n'a donné aucune réponse. Réessayez ou posez la question autrement.",
-    "site_missing": "Ce site web n’est plus dans le dossier du projet."
+    "site_missing": "Ce site web n’est plus dans le dossier du projet.",
+    "site_folder_elsewhere": "Le dossier des sites web de ce projet mène à un autre endroit de cet ordinateur. L’application ne crée un site que dans le dossier du projet lui-même."
   },
   "assistants": {
     "title": "Assistants",

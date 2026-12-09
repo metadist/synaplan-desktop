@@ -779,7 +779,8 @@
     "parrot_no_question": "Type a question first.",
     "parrot_timeout": "The model took too long to answer. Try again.",
     "parrot_no_answer": "The model gave no answer. Try again, or ask in other words.",
-    "site_missing": "That website is no longer in the project's folder."
+    "site_missing": "That website is no longer in the project's folder.",
+    "site_folder_elsewhere": "The websites folder of this project leads to another place on this computer. The app builds a site only inside the project's own folder."
   },
   "assistants": {
     "title": "Assistants",
