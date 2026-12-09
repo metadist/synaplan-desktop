@@ -106,19 +106,28 @@ interface TurnStepEvent {
 - How a turn ends: a step still running when the turn fails becomes `error`,
   and one still running when the person presses Stop becomes `stopped`. The
   answer remembers `outcome: 'failed' | 'stopped'`; a turn that ran to its
-  end has no outcome. A stopped turn ends on the wire the way a finished one
-  does, so the click is what sets `stopped`.
+  end has no outcome.
+- Stop: from the click the app reports nothing more of that turn, not even
+  its end, so that nothing of it reaches the next turn. The send command
+  still returns, and the window ends a stopped turn there. The app does not
+  wait for the next byte to notice the click: a waiting read looks at the
+  Stop flag every 150 ms.
+- A send the app refuses reports no failure event. The window ends that turn
+  as `failed` and saves it.
 - Stored with the message: `steps` (kind, detail, status, milliseconds),
   `elapsedMs` and `outcome`. `StoredChatMessage` gains all three as optional
   fields; kind, status and outcome are kept as text, so a thread written by
   a newer app still opens. Thinking text is not stored.
-- The receipt under an answer: model name, total time, and the steps in
-  short ("Searched the web ×2 · Read a web page"), then "Stopped" or "Did
-  not finish" when the turn has an outcome. A click opens the list. Only a
-  step that worked is worded as done ("Searched the web"); a step that
-  failed or was stopped names the attempt ("Searching the web · did not
-  work").
-- When the model writes again after a step, the text starts a new paragraph.
+- The receipt under an answer: model name, total time, and the work that
+  was done in short ("Searched the web ×2 · Read a web page"), then "Did not
+  work: 2" when steps failed, then "Stopped" or "Did not finish" when the
+  turn has an outcome. A step that failed is not counted with the ones that
+  worked, and a stopped step is not counted at all. A click opens the list.
+  There, too, only a step that worked is worded as done ("Searched the
+  web"); one that failed or was stopped names the attempt ("Searching the
+  web · did not work").
+- When the model writes again after a step, the text starts a new paragraph:
+  the answer gets the blank line it lacks, also after a single line break.
 
 ## 4. W2 — the project and the turn
 

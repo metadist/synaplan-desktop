@@ -7,7 +7,7 @@ dated entry, not a chat message.
 | ---- | ----- | ------------ | ---- |
 | W0 | in review | [#58](https://github.com/metadist/synaplan-desktop/pull/58) | This plan |
 | SV1 | in review | [synaplan#3620](https://github.com/metadist/synaplan/pull/3620) | Model facts in the desktop catalog (synaplan) |
-| SV2 | planned | — | Opt-in activity events (synaplan) |
+| SV2 | in review | [synaplan#3629](https://github.com/metadist/synaplan/pull/3629) | Opt-in activity events (synaplan) |
 | W1 | in review | [#60](https://github.com/metadist/synaplan-desktop/pull/60) | Steps of a turn and the receipt |
 | W2 | planned | — | Model facts, picker, thinking level, measured speed |
 | W3 | planned | — | The parrot |
@@ -104,3 +104,33 @@ Not in this step: the server does not send activity events yet (SV2). Until
 it does, a search by the workspace is listed once the answer names it, and
 is not seen while it runs. The app already asks for the events and shows
 them when they come.
+
+## 2026-12-09 — W1 after its review, and SV2 opened
+
+Four points of the review of #60, all repaired in `7ce5352`:
+
+- Stop. The app drops every event of a turn from the click on Stop, its end
+  included (`cancel_chat` moves the turn counter, and has done so since
+  #22). The window waited for an end that never came. The walk above had
+  not seen it, because the stand-in sent the end anyway. The window now
+  ends a stopped turn when its send command returns, the app notices the
+  click within 150 ms also while no byte arrives, and the stand-in behaves
+  like the app. Walked again in Chromium: Stop during a 30 s search, the
+  line says "Stopped" 0.1 s after the click, the composer is free, and the
+  next question runs to its end.
+- The receipt counted a step that failed as done ("Searched the web ×2" for
+  one search that worked and one that did not; "Wrote a file" for a write
+  that failed). It now names only work that was done and adds "Did not
+  work: n".
+- One line break before a step did not make a paragraph. The answer gets
+  the blank line it lacks.
+- A send the app refused was closed on screen and not saved. It is saved.
+
+Commands at `7ce5352`: `npx vitest run` 326 tests in 45 files;
+`cargo test -p synaplan-core` 315 tests; `cargo clippy --workspace
+--all-targets -- -D warnings`; `make guard-no-shell`.
+
+SV2 is [synaplan#3629](https://github.com/metadist/synaplan/pull/3629). The
+event of `read_document` carries no detail: the call names a file by its
+number (`02` §2). Once the workspace runs it, a search or a page read by the
+workspace is listed while it runs; nothing in the app changes for that.
