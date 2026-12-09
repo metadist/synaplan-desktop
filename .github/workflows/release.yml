@@ -159,12 +159,17 @@ jobs:
       # (and fail) codesign, so we build UNSIGNED until the certs land. When
       # ready, re-add the APPLE_* env block here (see docs/PLATFORMS.md /
       # .signing/README.md).
+      # Build, then run the interpreter inside the bundle. The action uploads
+      # only after that command exits 0, so a Python that cannot import the
+      # standard library is never published. `cargo build` in CI does not
+      # package resources, so this is the check that does.
       - name: Build + release (Tauri)
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SYNAPLAN_PYTHON_TRIPLES: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
         with:
+          tauriScript: node scripts/release-build.mjs
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', github.run_number) }}
           releaseName: 'Synaplan Desktop ${{ github.ref_name }}'
           releaseBody: 'Automated build. Unsigned artifacts are for internal testing until code-signing lands (see docs/PLATFORMS.md).'

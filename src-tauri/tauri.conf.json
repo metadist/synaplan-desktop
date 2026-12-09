@@ -7,7 +7,7 @@
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
     "beforeBuildCommand": "npm run build",
-    "beforeBundleCommand": "node ../scripts/python-runtime.mjs check",
+    "beforeBundleCommand": "node scripts/python-runtime.mjs check",
     "frontendDist": "../dist"
   },
   "app": {

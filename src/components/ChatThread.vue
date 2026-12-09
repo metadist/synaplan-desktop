@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import * as api from '@/services/tauri'
 import ChatActivity, { type ActivityPhase } from '@/components/ChatActivity.vue'
 import MessageText from '@/components/MessageText.vue'
+import PagePreview from '@/components/PagePreview.vue'
 import TaskStudio from '@/components/TaskStudio.vue'
 import type { TaskCard } from '@/composables/useTaskStudio'
 import type { UiMessage } from '@/composables/useChatActivity'
@@ -201,14 +202,7 @@ defineExpose({ scrollToBottom })
           :title="t('chat.open')"
           @click="openArtifact(a)"
         >
-          <iframe
-            v-if="a.kind === 'page' && previewSrc(a)"
-            class="artifact-page"
-            :src="previewSrc(a)"
-            sandbox="allow-scripts"
-            :title="a.name"
-            @click.stop
-          />
+          <PagePreview v-if="a.kind === 'page'" :path="a.path" :name="a.name" />
           <img
             v-if="a.kind === 'image' && previewSrc(a)"
             :src="previewSrc(a)"
@@ -231,6 +225,15 @@ defineExpose({ scrollToBottom })
           />
           <span v-else class="artifact-icon" aria-hidden="true">📄</span>
           <span class="artifact-name">{{ a.name }}</span>
+          <button
+            v-if="a.kind === 'page'"
+            class="btn-link artifact-reveal"
+            type="button"
+            :data-testid="`artifact-open-${ai}`"
+            @click.stop="openArtifact(a)"
+          >
+            {{ t('chat.open') }}
+          </button>
           <button class="btn-link artifact-reveal" type="button" @click.stop="revealFolder(a.path)">
             {{ t('chat.reveal') }}
           </button>

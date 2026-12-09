@@ -57,9 +57,15 @@ Per-OS discovery (details in `docs/PLATFORMS.md` and the plan's
 
 `PATH` is attacker-influenced, so the **binary allowlist stores absolute real
 paths**, never bare names. Discovery order for Python: an explicit path in
-`config.toml` → the CPython tree shipped with the app → known install
-locations → `PATH` (honouring `PATHEXT` on Windows). Node and LibreOffice are
-still discovered on the machine; no included skill needs them.
+`config.toml` (`tools.python`) → the CPython tree shipped with the app → known
+install locations → `PATH` (honouring `PATHEXT` on Windows). The machine is
+searched only when the explicit path and the included tree both fail, so a
+Windows `py` launcher is not started when the included copy already works.
+The included tree is used only when it can import `zipfile` and `html`; a
+`--version` answer with a missing standard library does not count. A skill
+whose package is missing is blocked with that interpreter's path. Set
+`tools.python` to the interpreter that already has the package. Node and
+LibreOffice are still discovered on the machine; no included skill needs them.
 
 ## Included Python
 
@@ -72,10 +78,13 @@ build carries both Apple silicon and Intel. The pin, including SHA-256, is
 node scripts/python-runtime.mjs fetch
 ```
 
-`npm run tauri build` runs `check` first and stops if this machine's tree is
-missing. A Mac release sets
-`SYNAPLAN_PYTHON_TRIPLES=aarch64-apple-darwin,x86_64-apple-darwin` so both
-slices are required. Linux builds need glibc 2.17 or newer.
+`npm run tauri build` runs `check` first. The hook reads
+`TAURI_ENV_TARGET_TRIPLE` (a universal Mac build requires both slices), not
+the architecture of the Node process. A Mac release also sets
+`SYNAPLAN_PYTHON_TRIPLES=aarch64-apple-darwin,x86_64-apple-darwin`. Before a
+release is published, the interpreter inside the finished bundle is started
+and must import `zipfile` and `html` without using a Python already on the
+machine. Linux builds need glibc 2.17 or newer.
 
 ## Execution model — `DC9` / `DC17`
 

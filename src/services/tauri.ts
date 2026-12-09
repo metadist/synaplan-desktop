@@ -761,6 +761,11 @@ export interface ChatArtifact {
   fileId?: number | null
 }
 
+/** HTML from a project's out folder, for the offline page preview. */
+export function readOutHtml(path: string): Promise<string> {
+  return invoke<string>('read_out_html', { path })
+}
+
 /** Webview URL for a file this app wrote (project out folder). */
 export function localFileUrl(path: string): string {
   try {

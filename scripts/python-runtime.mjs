@@ -13,6 +13,7 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   readlinkSync,
@@ -50,27 +51,46 @@ function hostTriple() {
   fail(`This computer (${process.platform} ${process.arch}) has no included Python.`)
 }
 
-/** Triples a bundle must contain. A Mac release lists both slices. */
-function requiredTriples() {
+/** `SYNAPLAN_PYTHON_TRIPLES=a,b` when the caller names the slices. */
+function explicitTriples() {
   const fromEnv = (process.env.SYNAPLAN_PYTHON_TRIPLES ?? '').trim()
-  if (fromEnv) {
-    return fromEnv
-      .split(',')
-      .map((item) => item.trim())
-      .filter(Boolean)
-  }
-  return [hostTriple()]
+  if (!fromEnv) return null
+  return fromEnv
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean)
 }
 
 /**
- * Triples to download. A Mac checkout gets both slices so a universal
- * installer is not missing Intel or Apple silicon.
+ * The triple Tauri's bundle hook puts in `TAURI_ENV_TARGET_TRIPLE`.
+ * `universal-apple-darwin` is one installer that contains both Mac slices.
  */
-function fetchTriples() {
-  const fromEnv = (process.env.SYNAPLAN_PYTHON_TRIPLES ?? '').trim()
-  if (fromEnv) return requiredTriples()
-  if (process.platform === 'darwin') return ['aarch64-apple-darwin', 'x86_64-apple-darwin']
-  return [hostTriple()]
+function tauriTriples() {
+  const target = (process.env.TAURI_ENV_TARGET_TRIPLE ?? '').trim()
+  if (!target) return null
+  if (target === 'universal-apple-darwin') {
+    return ['aarch64-apple-darwin', 'x86_64-apple-darwin']
+  }
+  return [target]
+}
+
+/** Triples a bundle must contain. */
+export function requiredTriples() {
+  return explicitTriples() ?? tauriTriples() ?? [hostTriple()]
+}
+
+/**
+ * Triples to download. Outside a Tauri build, a Mac checkout gets both slices
+ * so a later universal installer is not missing Intel or Apple silicon.
+ */
+export function fetchTriples() {
+  return (
+    explicitTriples() ??
+    tauriTriples() ??
+    (process.platform === 'darwin'
+      ? ['aarch64-apple-darwin', 'x86_64-apple-darwin']
+      : [hostTriple()])
+  )
 }
 
 function pythonBinary(triple) {
@@ -181,7 +201,7 @@ function copyTree(src, dest) {
 async function download(url, dest) {
   const response = await fetch(url)
   if (!response.ok || !response.body) {
-    fail(`Download failed (${response.status}) for ${url}`)
+    throw new Error(`Download failed (${response.status}) for ${url}`)
   }
   await pipeline(Readable.fromWeb(response.body), createWriteStream(dest))
 }
@@ -192,41 +212,46 @@ async function fetchOne(pinned, triple) {
     console.log(`included Python ${triple} is already present`)
     return
   }
-  const url = `https://github.com/astral-sh/python-build-standalone/releases/download/${pinned.release}/${encodeURIComponent(target.file)}`
-  const archive = join(tmpdir(), target.file)
-  const extract = join(tmpdir(), `synaplan-python-${triple}`)
-  console.log(`downloading included Python ${triple}`)
-  await download(url, archive)
-  const got = await sha256File(archive)
-  if (got !== target.sha256) {
-    rmSync(archive, { force: true })
-    fail(`SHA-256 mismatch for ${target.file}.\nexpected ${target.sha256}\ngot      ${got}`)
+  // A private directory, not a shared name in the temp folder. Two builds of
+  // the same target must not overwrite each other's archive after the checksum.
+  const work = mkdtempSync(join(tmpdir(), 'synaplan-python-'))
+  try {
+    const url = `https://github.com/astral-sh/python-build-standalone/releases/download/${pinned.release}/${encodeURIComponent(target.file)}`
+    const archive = join(work, target.file)
+    const extract = join(work, 'extract')
+    console.log(`downloading included Python ${triple}`)
+    await download(url, archive)
+    const got = await sha256File(archive)
+    if (got !== target.sha256) {
+      throw new Error(
+        `SHA-256 mismatch for ${target.file}.\nexpected ${target.sha256}\ngot      ${got}`,
+      )
+    }
+    mkdirSync(extract)
+    await run('tar', ['-xf', archive, '-C', extract])
+    const unpacked = join(extract, 'python')
+    const binary = triple.includes('windows')
+      ? join(unpacked, 'python.exe')
+      : join(unpacked, 'bin', 'python3')
+    if (!existsSync(binary)) {
+      const top = existsSync(extract) ? readdirSync(extract).join(', ') : '(empty)'
+      throw new Error(
+        `The Python archive for ${triple} did not contain the expected interpreter. Top entries: ${top}`,
+      )
+    }
+    rewriteSymlinks(unpacked)
+    const dest = join(ROOT, 'python', triple)
+    rmSync(dest, { recursive: true, force: true })
+    mkdirSync(join(ROOT, 'python'), { recursive: true })
+    // Node's cp turns a relative symlink into an absolute one, which breaks
+    // as soon as the temp folder is removed.
+    copyTree(unpacked, dest)
+    if (!triple.includes('windows')) chmodSync(realpathSync(pythonBinary(triple)), 0o755)
+    writeFileSync(stampPath(triple), `${target.sha256}\n`)
+    console.log(`included Python ${triple} ready`)
+  } finally {
+    rmSync(work, { recursive: true, force: true })
   }
-  rmSync(extract, { recursive: true, force: true })
-  mkdirSync(extract, { recursive: true })
-  await run('tar', ['-xf', archive, '-C', extract])
-  rmSync(archive, { force: true })
-  const unpacked = join(extract, 'python')
-  const binary = triple.includes('windows')
-    ? join(unpacked, 'python.exe')
-    : join(unpacked, 'bin', 'python3')
-  if (!existsSync(binary)) {
-    const top = existsSync(extract) ? readdirSync(extract).join(', ') : '(empty)'
-    fail(
-      `The Python archive for ${triple} did not contain the expected interpreter. Top entries: ${top}`,
-    )
-  }
-  rewriteSymlinks(unpacked)
-  const dest = join(ROOT, 'python', triple)
-  rmSync(dest, { recursive: true, force: true })
-  mkdirSync(join(ROOT, 'python'), { recursive: true })
-  // Node's cp turns a relative symlink into an absolute one, which breaks
-  // as soon as the temp folder is removed.
-  copyTree(unpacked, dest)
-  rmSync(extract, { recursive: true, force: true })
-  if (!triple.includes('windows')) chmodSync(realpathSync(pythonBinary(triple)), 0o755)
-  writeFileSync(stampPath(triple), `${target.sha256}\n`)
-  console.log(`included Python ${triple} ready`)
 }
 
 function check() {
@@ -241,24 +266,41 @@ function check() {
   }
   fail(
     `The installer has no included Python for ${missing.join(', ')}.\n` +
-      'Run: node scripts/python-runtime.mjs fetch',
+      'Run: node scripts/python-runtime.mjs fetch\n' +
+      'For a cross-build, set SYNAPLAN_PYTHON_TRIPLES to those targets first.',
   )
 }
 
 async function main() {
-  const command = process.argv[2] ?? 'fetch'
-  if (command === 'check') {
-    check()
-    return
-  }
-  if (command !== 'fetch') {
-    fail('Use: node scripts/python-runtime.mjs fetch|check')
-  }
-  const pinned = lock()
-  mkdirSync(ROOT, { recursive: true })
-  for (const triple of fetchTriples()) {
-    await fetchOne(pinned, triple)
+  try {
+    const command = process.argv[2] ?? 'fetch'
+    if (command === 'check') {
+      check()
+      return
+    }
+    if (command !== 'fetch') {
+      fail('Use: node scripts/python-runtime.mjs fetch|check')
+    }
+    const pinned = lock()
+    mkdirSync(ROOT, { recursive: true })
+    for (const triple of fetchTriples()) {
+      await fetchOne(pinned, triple)
+    }
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error))
   }
 }
 
-await main()
+function isDirectRun() {
+  const entry = process.argv[1]
+  if (!entry) return false
+  try {
+    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url))
+  } catch {
+    return false
+  }
+}
+
+if (isDirectRun()) {
+  await main()
+}

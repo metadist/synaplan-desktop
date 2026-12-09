@@ -23,10 +23,11 @@ one that matches its own architecture.
 node scripts/python-runtime.mjs fetch
 ```
 
-`npm run tauri build` refuses to package an installer until the tree for this
-machine is present. On a Mac release build, set
-`SYNAPLAN_PYTHON_TRIPLES=aarch64-apple-darwin,x86_64-apple-darwin` so both
-slices are required.
+`npm run tauri build` refuses to package an installer until the tree for the
+Tauri target is present. The bundle hook passes that target as
+`TAURI_ENV_TARGET_TRIPLE`; `universal-apple-darwin` requires both Mac slices.
+On a Mac release build, set
+`SYNAPLAN_PYTHON_TRIPLES=aarch64-apple-darwin,x86_64-apple-darwin` as well.
 
 The builds are the `install_only_stripped` archives from
 [python-build-standalone](https://github.com/astral-sh/python-build-standalone),

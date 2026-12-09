@@ -599,6 +599,15 @@ pub fn list_out_files(
     Ok(state.project_store().list_out_files(&project_id)?)
 }
 
+/// HTML from a project's out folder for the offline chat preview.
+/// The original file is what Open launches.
+#[tauri::command]
+pub fn read_out_html(state: State<'_, AppState>, path: String) -> Result<String, CommandError> {
+    Ok(state
+        .project_store()
+        .read_out_html(std::path::Path::new(path.trim()))?)
+}
+
 // ---- notes ------------------------------------------------------------------
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
