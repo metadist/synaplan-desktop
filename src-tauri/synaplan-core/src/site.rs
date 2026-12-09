@@ -121,8 +121,9 @@ with two sentences. Do not explain the fixes.\n",
         for link in &self.broken {
             text.push_str(&format!(
                 "- {} points to \"{}\". That is no file the site can link to: it is missing, \
-hidden, or of a kind that cannot be checked. A page is an .html file, and a drawing is shown \
-with <img>, not linked. Write that file, or change the address to one that exists.\n",
+hidden, or of a kind that cannot be checked. A page is an .html file, and a drawing is drawn \
+in its page as inline <svg>, not linked. Write that file, or change the address to one that \
+exists.\n",
                 link.page, link.target
             ));
         }
@@ -928,11 +929,16 @@ impl Scan<'_> {
             self.resource("<?xml-stylesheet href>", &sheet);
         }
         for tag in tags(doc) {
-            let name = tag.name.as_str();
+            // Read without the prefix, see `local`.
+            let name = local(&tag.name);
             for (attr, value) in &tag.attrs {
-                let what = format!("<{name} {attr}>");
-                match attr.as_str() {
-                    "href" | "xlink:href" => match name {
+                // A prefix that is declared here is no attribute of that name.
+                if attr.starts_with("xmlns:") {
+                    continue;
+                }
+                let what = format!("<{} {attr}>", tag.name);
+                match local(attr) {
+                    "href" => match name {
                         "a" | "area" => self.link(value),
                         // Every relative address of the page would follow it.
                         "base" => self.note_remote(format!("{what}: {}", short(value))),
@@ -964,13 +970,26 @@ impl Scan<'_> {
             }
             if let Some(attribute) = animated_address(&tag) {
                 self.note_remote(format!(
-                    "<{name} attributeName=\"{}\">: an animation that changes an address",
+                    "<{} attributeName=\"{}\">: an animation that changes an address",
+                    tag.name,
                     short(&attribute)
                 ));
             }
             if let Some(raw) = tag.raw.as_deref().filter(|_| name == "style") {
                 self.css(raw);
             }
+        }
+    }
+
+    /// A drawing: read like a page, and a document inside it counts as script.
+    fn drawing(&mut self, doc: &str) {
+        self.markup(doc);
+        let embeds = tags(doc).iter().any(|tag| {
+            EMBEDS.contains(&local(&tag.name))
+                || tag.attrs.iter().any(|(attr, _)| local(attr) == "srcdoc")
+        });
+        if embeds {
+            self.note_script();
         }
     }
 
@@ -1010,6 +1029,20 @@ impl Scan<'_> {
     }
 }
 
+/// A name without its prefix. In a drawing a prefix is a way of writing and
+/// nothing more: `s:script`, with `s` bound to the namespace of drawings, is
+/// `script` to the browser, and `x:href`, with `x` bound to that of links, is
+/// `href`. This reader does not follow what a prefix is bound to, so it takes
+/// every prefix for one that counts. In a page, where a prefix means nothing,
+/// that names more than the browser would follow, and never less.
+fn local(name: &str) -> &str {
+    name.rsplit(':').next().unwrap_or(name)
+}
+
+/// What puts a document of its own into a drawing. Such a document is read by
+/// no check: script in it runs when the drawing is opened by itself.
+const EMBEDS: &[&str] = &["foreignobject", "iframe", "object", "embed"];
+
 /// Elements of a drawing that change an attribute of another one over time.
 /// They run with script turned off.
 const ANIMATIONS: &[&str] = &[
@@ -1039,7 +1072,7 @@ const ADDRESSES: &[&str] = &[
 /// The attribute an animation changes, without a prefix (`xlink:href`), when
 /// it is one that holds an address.
 fn animated_address(tag: &Tag) -> Option<String> {
-    if !ANIMATIONS.contains(&tag.name.as_str()) {
+    if !ANIMATIONS.contains(&local(&tag.name)) {
         return None;
     }
     let named = tag.attr("attributename")?.trim().to_ascii_lowercase();
@@ -1146,7 +1179,7 @@ send the browser to another address"
                     file,
                 });
             }
-            Kind::Markup => scan.markup(&text),
+            Kind::Markup => scan.drawing(&text),
             Kind::Style => scan.css(&text),
             // Script runs nowhere in a site; a page that asks for it is named.
             Kind::Script => {}
@@ -1319,10 +1352,13 @@ pub fn seal_site(folder: &Path) -> std::io::Result<usize> {
 /// - A page goes to disk with the app's line at its top. A page that cannot
 ///   be sealed, because something else in it names `http-equiv`, is not
 ///   written.
-/// - A drawing has no place for the line and can be opened as a document of
-///   its own. It is written only when it holds no script and loads nothing.
-/// - A style sheet, a script file and a file that loads nothing are written
-///   as they are: the line of the page decides what they may do.
+/// - A style sheet, a script file and plain text are written as they are. A
+///   browser shows them as text when they are opened by themselves, and in a
+///   page the line of the page decides what they may do.
+/// - A drawing is not written as a file of its own. It has no place for the
+///   line, and opened by itself it is a document that can run script and
+///   load from anywhere, in more ways than a reader of text can rule out. A
+///   drawing stands in its page, as inline `<svg>`, where the line holds it.
 /// - A file of any other kind is not written. Opened by hand or by a link it
 ///   could be a page nobody read.
 pub fn for_disk(file: &str, content: &str) -> Result<String, String> {
@@ -1335,48 +1371,32 @@ pub fn for_disk(file: &str, content: &str) -> Result<String, String> {
                 Ok(sealed)
             } else {
                 Err(format!(
-                    "{name} was not written. It names `http-equiv` outside its first line, which is the app's own: in a <meta> that sends the browser on by itself, or somewhere in its text or source. A browser could follow such a line. Write the page again without it."
-                ))
-            }
-        }
-        Some(Kind::Markup) => {
-            let found = drawing_faults(&file, content);
-            if found.is_empty() {
-                Ok(content.to_string())
-            } else {
-                Err(format!(
-                    "{name} was not written. A drawing can be opened as a page of its own, where nothing holds it back, so it holds no script and loads nothing. Found: {}. Write it again without that.",
-                    found.join("; ")
+                    "{name} was not written. It names `http-equiv` outside its first line, \
+which is the app's own: in a <meta> that sends the browser on by itself, or somewhere in its \
+text or source. A browser could follow such a line. Write the page again without it."
                 ))
             }
         }
         Some(Kind::Style | Kind::Script) => Ok(content.to_string()),
-        None if usable(&file) => Ok(content.to_string()),
+        Some(Kind::Markup) => Err(format!(
+            "{name} was not written. In a site a drawing is part of its page: write it into \
+the page as inline <svg>. A drawing in a file of its own can be opened by itself, where \
+nothing holds back what it runs or loads."
+        )),
+        None if is_plain_text(&file) => Ok(content.to_string()),
         None => Err(format!(
-            "{name} was not written. A site holds pages (.html), style sheets (.css), drawings (.svg) and plain text (.txt, .md, .json, .csv). A file of another kind could be opened as a page that nobody checked. Write it as one of those."
+            "{name} was not written. A site holds pages (.html), style sheets (.css) and \
+plain text (.txt, .md, .json, .csv). A file of another kind could be opened as a page that \
+nobody checked. Write it as one of those; draw a picture in its page as inline <svg>."
         )),
     }
 }
 
-/// What a drawing holds that a browser must not load when the drawing is
-/// opened by itself: script, and anything from outside the folder. A link to
-/// a file that is not there is left to the check of the whole site.
-fn drawing_faults(file: &str, doc: &str) -> Vec<String> {
-    let no_files = BTreeSet::new();
-    let mut scan = Scan {
-        root: Path::new(""),
-        files: &no_files,
-        file: file.to_string(),
-        broken: BTreeSet::new(),
-        remote: BTreeSet::new(),
-        script: BTreeSet::new(),
-    };
-    scan.markup(doc);
-    let mut found: Vec<String> = scan.remote.into_iter().map(|use_| use_.found).collect();
-    if !scan.script.is_empty() {
-        found.push("script (a <script> element, an on… attribute or a javascript: address)".into());
-    }
-    found
+/// Kinds of file a turn can write and a browser shows as text.
+const PLAIN_TEXT: &[&str] = &["txt", "md", "csv", "json"];
+
+fn is_plain_text(file: &str) -> bool {
+    extension(file).is_some_and(|extension| PLAIN_TEXT.contains(&extension.as_str()))
 }
 
 /// Seal the folder, then read it. A page that could not be sealed shows in
@@ -2121,45 +2141,46 @@ tps://split.example/x.png">
     }
 
     #[test]
-    fn a_drawing_goes_to_disk_only_when_it_runs_and_loads_nothing() {
-        let plain = "<svg xmlns=\"http://www.w3.org/2000/svg\"><circle r=\"4\"/>\
-<image href=\"../photo.png\"/><a href=\"https://example.org\"><text>Source</text></a></svg>";
-        // Inside the folder, and a link the person follows: as it is.
-        assert_eq!(for_disk("img/logo.svg", plain).unwrap(), plain);
-
-        for (drawing, found) in [
-            ("<svg><script>alert(1)</script></svg>", "script"),
-            ("<svg onload=\"alert(1)\"></svg>", "script"),
-            ("<svg><a href=\"javascript:alert(1)\"><text>x</text></a></svg>", "script"),
-            ("<svg><image href=\"https://tracker.example/p.png\"/></svg>", "tracker.example"),
-            ("<svg><image href=\"../../secret.png\"/></svg>", "secret.png"),
-            (
-                "<svg><a href=\"#\"><set attributeName=\"href\" to=\"https://x.example\"/></a></svg>",
-                "animation",
-            ),
+    fn no_drawing_goes_to_disk_as_a_file_of_its_own() {
+        for drawing in [
+            // Nothing wrong with it: still a document that could be opened by itself.
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"><circle r=\"4\"/></svg>",
+            "<svg><script>alert(1)</script></svg>",
+            // Script under a prefix that is bound to the namespace of drawings.
+            "<svg xmlns:s=\"http://www.w3.org/2000/svg\"><s:script>alert(1)</s:script></svg>",
+            // A picture from outside under a prefix that is bound to that of links.
+            "<svg xmlns:asset=\"http://www.w3.org/1999/xlink\">\
+<image asset:href=\"https://tracker.example/p.png\"/></svg>",
+            // A page of its own inside the drawing, with script in its address.
+            "<svg><foreignObject><iframe xmlns=\"http://www.w3.org/1999/xhtml\" \
+src=\"data:text/html,<script>alert(1)</script>\"></iframe></foreignObject></svg>",
         ] {
-            let why = for_disk("img/logo.svg", drawing).unwrap_err();
-            assert!(why.starts_with("logo.svg was not written."), "{why}");
-            assert!(why.contains(found), "{drawing}: {why}");
+            for name in ["logo.svg", "img/LOGO.SVG"] {
+                let why = for_disk(name, drawing).unwrap_err();
+                assert!(why.contains("was not written"), "{why}");
+                assert!(why.contains("inline <svg>"), "{why}");
+            }
         }
     }
 
     #[test]
     fn only_a_file_the_check_covers_goes_to_disk() {
-        // Written as they are: the line of the page decides what they may do.
+        // Written as they are: shown as text by themselves, and held by the line in a page.
         for name in [
             "styles.css",
             "menu.js",
             "notes.txt",
             "data.json",
             "README.md",
+            "list.csv",
         ] {
             assert_eq!(
                 for_disk(name, "anything <script>").unwrap(),
                 "anything <script>"
             );
         }
-        // A page under another name, a name a file system would change, no name at all.
+        // A page under another name, a name a file system would change, no name at all,
+        // and kinds a turn cannot write as text and a browser opens with a reader of its own.
         for name in [
             "page.xhtml",
             "sitemap.xml",
@@ -2171,10 +2192,65 @@ tps://split.example/x.png">
             "LICENSE",
             "sub/",
             "",
+            "leaflet.pdf",
+            "photo.png",
         ] {
             let why = for_disk(name, "<html></html>").unwrap_err();
             assert!(why.contains("was not written"), "{name}: {why}");
         }
+    }
+
+    #[test]
+    fn a_drawing_on_disk_is_read_without_its_prefixes() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(
+            root.join(INDEX),
+            page(
+                "Home",
+                "<img src=\"a.svg\"><img src=\"b.svg\"><img src=\"c.svg\"><img src=\"d.svg\">",
+            ),
+        )
+        .unwrap();
+        for other in ["about.html", "products.html", "contact.html"] {
+            fs::write(root.join(other), page(other, "")).unwrap();
+        }
+        fs::write(root.join("styles.css"), "body{}").unwrap();
+        // Script under a prefix, a picture from outside under a prefix, a page inside.
+        fs::write(
+            root.join("a.svg"),
+            "<svg xmlns:s=\"http://www.w3.org/2000/svg\"><s:script>alert(1)</s:script></svg>",
+        )
+        .unwrap();
+        fs::write(
+            root.join("b.svg"),
+            "<svg xmlns:asset=\"http://www.w3.org/1999/xlink\">\
+<image asset:href=\"https://tracker.example/p.png\"/></svg>",
+        )
+        .unwrap();
+        fs::write(
+            root.join("c.svg"),
+            "<svg><foreignObject><iframe xmlns=\"http://www.w3.org/1999/xhtml\" \
+src=\"data:text/html,<script>alert(1)</script>\"></iframe></foreignObject></svg>",
+        )
+        .unwrap();
+        // A prefix that is only declared names nothing.
+        fs::write(
+            root.join("d.svg"),
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" \
+xmlns:onward=\"https://example.org/ns\"><circle r=\"4\"/></svg>",
+        )
+        .unwrap();
+
+        let report = seal_and_check(root);
+        assert_eq!(
+            report.script,
+            vec!["a.svg".to_string(), "c.svg".to_string()]
+        );
+        let remote: Vec<&str> = report.remote.iter().map(|r| r.file.as_str()).collect();
+        assert_eq!(remote, vec!["b.svg"]);
+        assert!(report.remote[0].found.contains("tracker.example"));
+        assert!(!report.may_open());
     }
 
     #[test]
