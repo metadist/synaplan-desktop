@@ -79,10 +79,13 @@ const WORK_EXTENSIONS = [
   'log',
 ] as const
 
+/** What a file name is quoted in: plain and typographic quotes, and the backtick of code. */
+const QUOTES = '"\'`“”„‘’«»'
+
 /** A file name with one of these endings, as a word of its own in a text. */
 function fileNamePattern(extensions: readonly string[]): RegExp {
   return new RegExp(
-    `(?:^|[\\s"'“”«»(\\[])([^\\s"'()[\\]<>]+)\\.(${extensions.join('|')})(?=$|[\\s"'.,;:!?)\\]])`,
+    `(?:^|[\\s${QUOTES}(\\[])([^\\s${QUOTES}()[\\]<>]+)\\.(${extensions.join('|')})(?=$|[\\s${QUOTES}.,;:!?)\\]])`,
     'gi',
   )
 }
@@ -100,12 +103,63 @@ const INITIALS = /^\p{Lu}(?:\.\p{Lu})*$/u
 const A_NAME_FOLLOWS = /^\.\s+\p{Lu}/u
 
 /**
- * The initials of a person, which end like a file of R: "J.R. Smith",
- * "J.R.R. Tolkien". Only capitals with a name after them are read so:
- * `x.R`, `X.R` at the end of a sentence and `"X.R"` are files.
+ * Words that say what comes next is a program or a file, in the five
+ * languages of the app: "Run X.R. Then plot it" names a file, whatever its
+ * letters look like.
  */
-function areInitials(stem: string, extension: string, after: string): boolean {
-  return extension === 'R' && INITIALS.test(stem) && A_NAME_FOLLOWS.test(after)
+const BEFORE_A_FILE = new Set([
+  'run',
+  'rerun',
+  'execute',
+  'source',
+  'launch',
+  'start',
+  'open',
+  'load',
+  'debug',
+  'script',
+  'file',
+  'rscript',
+  'starte',
+  'führe',
+  'öffne',
+  'lade',
+  'skript',
+  'datei',
+  'ejecuta',
+  'corre',
+  'abre',
+  'carga',
+  'archivo',
+  'lance',
+  'exécute',
+  'ouvre',
+  'charge',
+  'fichier',
+  'çalıştır',
+  'aç',
+  'dosya',
+])
+
+/** The last word of a text, in lower case and without what is not a letter. */
+function lastWord(text: string): string {
+  const words = text.trim().split(/\s+/)
+  return (words[words.length - 1] ?? '').toLocaleLowerCase().replace(/[^\p{L}]/gu, '')
+}
+
+/**
+ * The initials of a person, which end like a file of R: "J.R. Smith",
+ * "J.R.R. Tolkien". Only capitals with a name after them are read so, and
+ * not after a word that asks for a program: `x.R`, `"X.R"`, `X.R` at the end
+ * of a sentence and the `X.R` of "Run X.R. Then plot it" are files.
+ */
+function areInitials(stem: string, extension: string, before: string, after: string): boolean {
+  return (
+    extension === 'R' &&
+    INITIALS.test(stem) &&
+    A_NAME_FOLLOWS.test(after) &&
+    !BEFORE_A_FILE.has(lastWord(before))
+  )
 }
 
 function filesNamed(text: string, pattern: RegExp): string[] {
@@ -116,7 +170,9 @@ function filesNamed(text: string, pattern: RegExp): string[] {
     if (stem.includes('://') || stem.toLowerCase().startsWith('www.')) {
       continue
     }
-    if (areInitials(stem, extension, text.slice(match.index + match[0].length))) {
+    const end = match.index + match[0].length
+    const start = end - extension.length - 1 - stem.length
+    if (areInitials(stem, extension, text.slice(0, start), text.slice(end))) {
       continue
     }
     const name = `${stem}.${extension}`

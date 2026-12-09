@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { latestSite, siteTurnFor, turnNeedsFileTools } from '@/lib/turnRouting'
+import { latestSite, namedFiles, siteTurnFor, turnNeedsFileTools } from '@/lib/turnRouting'
 
 const cases: Array<[string, string, boolean]> = [
   ['en', 'Read notes.md and tell me the title', true],
@@ -132,6 +132,47 @@ describe('siteTurnFor', () => {
     ]) {
       expect(turn({ messages: built, text })).toBeNull()
     }
+  })
+
+  it('takes capitals for a file after a word that asks for a program', () => {
+    for (const text of [
+      'Run X.R. Then show me the plot.',
+      'Please source X.R. Afterwards plot the result.',
+      'Starte X.R. Dann zeig mir das Diagramm.',
+      'Ejecuta el script X.R. Luego muestra el gráfico.',
+      'Lance X.R. Ensuite montre le graphique.',
+    ]) {
+      expect(turn({ messages: built, text })).toBeNull()
+    }
+    // A person is still a person, also at the start of a sentence.
+    for (const text of ['J.R. Smith wrote this. Add it as a quote', 'Add a quote by J.R. Smith']) {
+      expect(turn({ messages: built, text })).toEqual({ site: site.path })
+    }
+  })
+
+  it('sees a file name in the quotes people and code use', () => {
+    for (const text of [
+      'Run `analyze.py`',
+      'Analyse `data.parquet` and tell me what is in it',
+      'Fasse „bericht.pdf“ zusammen',
+      'Résume «rapport.docx»',
+      'Summarise “report.pdf”',
+      "Check 'server.log' for errors",
+    ]) {
+      expect(turn({ messages: built, text })).toBeNull()
+    }
+    // A page in such quotes is still part of the site.
+    expect(turn({ messages: built, text: 'Make `about.html` shorter' })).toEqual({
+      site: site.path,
+    })
+    // And a document in them switches the file tools on, like one without.
+    expect(turnNeedsFileTools('Summarise `report.pdf`')).toBe(true)
+    expect(turnNeedsFileTools('Fasse „bericht.pdf“ zusammen')).toBe(true)
+    expect(namedFiles('Compare `a.csv` with “b.csv” and «c.csv»')).toEqual([
+      'a.csv',
+      'b.csv',
+      'c.csv',
+    ])
   })
 
   it('still takes what belongs to a site as a turn about it', () => {

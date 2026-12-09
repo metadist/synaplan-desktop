@@ -782,6 +782,21 @@ rule:
 - Not covered: a hard link. Two names for one file cannot be told apart
   by their paths. Core is at 426 tests.
 
+A tenth look, at the names of files in a message:
+
+- **A name in backticks.** "Run `analyze.py`" named no file: the backtick
+  of code was no quote to the rule, and neither was a closing typographic
+  quote. In a chat with a site the message went to the site turn. A file
+  name may now stand in plain or typographic quotes or in backticks, for
+  the site rule and for the file tools alike.
+- **Capitals after a word that asks for a program.** "Run X.R. Then show
+  me the plot" was the case the seventh look left open. After a word that
+  asks for a program or a file ("run", "source", "starte", "ejecuta",
+  "lance", "script", …) capitals with a full stop name a file. "A quote
+  by J.R. Smith" is still a person. What stays: a capital file name after
+  another word and before a new sentence ("Use X.R. Then …"). The window
+  is at 476 tests.
+
 Limits, said plainly, where they changed:
 
 - A site has no script. A menu that needs it is built with `details`,
