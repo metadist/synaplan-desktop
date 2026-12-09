@@ -976,12 +976,18 @@ where
         .header("x-api-key", key)
         .header("anthropic-version", "2023-06-01")
         .header("accept", "text/event-stream");
-    let resp = ctx
-        .apply_headers(req)
-        .json(body)
-        .send()
-        .await
-        .map_err(|_| ChatError::Network)?;
+    let mut parser = AgentSseParser::new();
+    // Stop does not wait for a workspace that is slow to answer, or that
+    // never does: the round ends empty, and the turn sees the flag next.
+    let sending = ctx.apply_headers(req).json(body).send();
+    let Some(sent) = http::unless_cancelled(sending, cancel).await else {
+        return Ok(AgentRound {
+            content: parser.content(),
+            stop_reason: parser.stop_reason,
+            server_tools: parser.server_tools,
+        });
+    };
+    let resp = sent.map_err(|_| ChatError::Network)?;
 
     let status = resp.status().as_u16();
     if !(200..300).contains(&status) {
@@ -989,7 +995,6 @@ where
         return Err(error_from_response(status, &text));
     }
 
-    let mut parser = AgentSseParser::new();
     let mut stream = resp.bytes_stream();
     let mut pending: Vec<u8> = Vec::new();
     while let Some(chunk) = http::next_unless_cancelled(&mut stream, cancel).await {
@@ -1257,6 +1262,38 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn stop_ends_a_skill_turn_the_workspace_never_answers() {
+        let (base, _over) = http::silent_server();
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+            flag.store(true, Ordering::Relaxed);
+        });
+        let mut events = Vec::new();
+
+        let ended = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            run_agent_turn(
+                &base,
+                "not-a-key",
+                &TurnContext::model("m"),
+                "sys",
+                vec![json!({ "role": "user", "content": "hi" })],
+                &[],
+                &cancel,
+                |_: &str| false,
+                |_: &str, _: &Value| -> ToolDispatchResult { panic!("nothing runs after Stop") },
+                |event| events.push(event),
+            ),
+        )
+        .await;
+
+        assert_eq!(ended, Ok(Ok(())), "Stop must not wait for the answer");
+        assert!(matches!(events.as_slice(), [AgentEvent::Cancelled]));
+    }
 
     #[test]
     fn agent_stream_emits_text_and_rebuilds_the_tool_call() {

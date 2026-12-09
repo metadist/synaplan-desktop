@@ -111,7 +111,19 @@ interface TurnStepEvent {
   its end, so that nothing of it reaches the next turn. The send command
   still returns, and the window ends a stopped turn there. The app does not
   wait for the next byte to notice the click: a waiting read looks at the
-  Stop flag every 150 ms.
+  Stop flag every 150 ms, and so does the wait for the workspace's first
+  answer (a workspace that takes the connection and says nothing does not
+  hold the turn).
+- Stop before the question went out: the window sends nothing when the click
+  comes while the question is saved and read, and ends the turn as
+  `stopped`. In the app a turn starts before its first wait, so a Stop
+  during its preparation is a Stop of that turn; such a turn asks nothing
+  and runs nothing.
+- Files of a stopped skill turn: what the turn had written keeps its place
+  in the project folder and still gets its copy in the workspace, but the
+  send command does not wait for that copy.
+- Each `think` step starts with no words: the words of the stretch before it
+  are dropped when it starts.
 - A send the app refuses reports no failure event. The window ends that turn
   as `failed` and saves it.
 - Stored with the message: `steps` (kind, detail, status, milliseconds),

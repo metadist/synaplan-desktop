@@ -634,6 +634,9 @@ pub async fn send_chat(
             .collect()
     });
 
+    // The turn starts before the first wait, so a Stop that comes while it is
+    // prepared is a Stop of this turn and is not cleared by its own start.
+    let turn = state.begin_turn();
     // A catalog miss keeps the turn going at the unknown budget (8,192) and
     // without a thinking level: a level is sent only when the catalog lists it.
     let catalog = catalog::fetch_catalog(&base, &key).await.ok();
@@ -644,6 +647,13 @@ pub async fn send_chat(
     ctx.effort = catalog.as_ref().and_then(|catalog| {
         catalog.effort_for(&project.models.chat, project.thinking_effort.as_deref())
     });
+    if !turn.is_live() {
+        state.debug_log.log(
+            "chat",
+            &format!("turn stopped before it was sent project={project_id}"),
+        );
+        return Ok(());
+    }
 
     state.debug_log.log(
         "chat",
@@ -658,7 +668,6 @@ pub async fn send_chat(
         ),
     );
 
-    let turn = state.begin_turn();
     let emitter = app.clone();
     let turn_for_emit = turn.clone();
     let mut tracker = StepTracker::new();
@@ -870,6 +879,11 @@ pub async fn send_agent_chat(
     let store = state.project_store();
     let project = store.get_project(&project_id)?;
     let mut ctx = projects::turn_context_for(&project, assistant_id)?;
+
+    // The turn starts before the first wait, so a Stop that comes while it is
+    // prepared is a Stop of this turn and is not cleared by its own start.
+    let turn = state.begin_turn();
+
     // The catalog is asked only when the project has a level: it alone says
     // whether the Chat model takes it. Without an answer no level is sent.
     if let Some(wanted) = project.thinking_effort.as_deref() {
@@ -878,8 +892,6 @@ pub async fn send_agent_chat(
             .ok()
             .and_then(|catalog| catalog.effort_for(&project.models.chat, Some(wanted)));
     }
-
-    let turn = state.begin_turn();
 
     // The project's `out/` is the write root and artifact folder for this turn
     // (never the computer-level outbox, which web-queued jobs keep using).
@@ -974,6 +986,15 @@ pub async fn send_agent_chat(
         .map(|m| json!({ "role": m.role, "content": m.content }))
         .collect();
 
+    // Stop came while the turn was prepared: nothing is asked, nothing runs.
+    if !turn.is_live() {
+        log.log(
+            "agent",
+            &format!("turn stopped before it was sent project={}", project.id),
+        );
+        return Ok(());
+    }
+
     let emitter = app.clone();
     let outbox_for_dispatch = outbox.clone();
     let turn_for_emit = turn.clone();
@@ -1021,17 +1042,31 @@ pub async fn send_agent_chat(
     if result.is_ok() {
         // New *and* rewritten files: a rerun that overwrites report.docx must
         // reach the workspace copy too.
-        for path in files_written_since(&before_out, &outbox) {
-            let ext = std::path::Path::new(&path)
-                .extension()
-                .and_then(|e| e.to_str())
-                .unwrap_or_default();
-            if !synaplan_core::artifacts::is_supported(ext) {
-                continue;
-            }
-            let _ =
-                generation::publish_out_file(&app, &state, &base, &key, &project, path.as_ref())
-                    .await;
+        let written: Vec<PathBuf> = files_written_since(&before_out, &outbox)
+            .into_iter()
+            .map(PathBuf::from)
+            .filter(|path| {
+                let ext = path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .unwrap_or_default();
+                synaplan_core::artifacts::is_supported(ext)
+            })
+            .collect();
+        if turn.is_live() {
+            publish_out_files(&app, &state, &base, &key, &project, &written).await;
+        } else if !written.is_empty() {
+            // The person pressed Stop: the chat is theirs again at once. What
+            // the turn had written still reaches the workspace, without the
+            // composer waiting for it.
+            let app = app.clone();
+            let base = base.clone();
+            let key = key.clone();
+            let project = project.clone();
+            tauri::async_runtime::spawn(async move {
+                let state = app.state::<AppState>();
+                publish_out_files(&app, &state, &base, &key, &project, &written).await;
+            });
         }
     }
 
@@ -1055,6 +1090,21 @@ pub async fn send_agent_chat(
 
     log.log("agent", &format!("turn done project={}", project.id));
     Ok(())
+}
+
+/// Give the files a skill turn wrote their copy in the workspace. A file that
+/// could not be sent stays in the project folder, where the turn wrote it.
+async fn publish_out_files(
+    app: &AppHandle,
+    state: &AppState,
+    base: &str,
+    key: &str,
+    project: &synaplan_core::projects::Project,
+    written: &[PathBuf],
+) {
+    for path in written {
+        let _ = generation::publish_out_file(app, state, base, key, project, path).await;
+    }
 }
 
 fn emit_agent_event(app: &AppHandle, tracker: &mut StepTracker, event: AgentEvent) {
