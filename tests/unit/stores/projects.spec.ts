@@ -169,6 +169,34 @@ describe('projects store — one save of the models at a time', () => {
     expect(store.savingModels).toBe(false)
   })
 
+  it('counts the defaults of a new project as a save of the models', async () => {
+    vi.mocked(api.listProjects).mockResolvedValue(state('p2', [configured, fresh]))
+    let answer: (filled: Project) => void = () => {}
+    vi.mocked(api.applyDefaultModels).mockReturnValueOnce(
+      new Promise<Project>((resolve) => {
+        answer = resolve
+      }),
+    )
+    const store = useProjectsStore()
+    await store.load()
+
+    // The defaults are on their way: a pick made now would be written over.
+    expect(api.applyDefaultModels).toHaveBeenCalledWith('p2')
+    expect(store.savingModels).toBe(true)
+
+    answer({ ...fresh, models: ready })
+    await flushPromises()
+    expect(store.savingModels).toBe(false)
+    expect(store.active?.models.chat).toBe('openai:gpt-4o-mini:chat')
+
+    // Defaults that could not be fetched end the wait too.
+    store.reset()
+    vi.mocked(api.applyDefaultModels).mockRejectedValueOnce({ code: 'network', message: 'offline' })
+    await store.load()
+    await flushPromises()
+    expect(store.savingModels).toBe(false)
+  })
+
   it('does not count a save that leaves the models alone', async () => {
     vi.mocked(api.listProjects).mockResolvedValue(state('p1', [configured]))
     const store = useProjectsStore()

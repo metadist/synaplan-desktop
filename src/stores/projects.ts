@@ -57,10 +57,15 @@ export const useProjectsStore = defineStore('projects', () => {
       return
     }
     defaultsTried.add(id)
+    // The defaults are a save of the models like any other: a pick or a team
+    // waits until they are in, so neither writes over the other.
+    modelSaves.value += 1
     try {
       replace(await api.applyDefaultModels(id))
     } catch {
       // Offered, not forced: the chat and files panels explain what is missing.
+    } finally {
+      modelSaves.value -= 1
     }
   }
 
@@ -99,9 +104,10 @@ export const useProjectsStore = defineStore('projects', () => {
   }
 
   /**
-   * A save of a project's models is on its way. Such a save writes the whole
-   * set, so two at once would each write over what the other one changed:
-   * whoever is about to write the models waits for this to be false.
+   * A save of a project's models is on its way: a pick, a team, or the
+   * workspace's defaults for a new project. Such a save writes the whole set,
+   * so two at once would each write over what the other one changed: whoever
+   * is about to write the models waits for this to be false.
    */
   const savingModels = computed(() => modelSaves.value > 0)
 

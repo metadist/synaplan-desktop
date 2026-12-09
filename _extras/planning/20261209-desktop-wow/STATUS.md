@@ -398,6 +398,13 @@ Walked again in Chromium, the eleven steps above and these:
 
 No error on the console in any of the six runs.
 
-Commands at the head of this step: `npx vitest run` 435 tests in 52 files;
-`cargo test -p synaplan-core` 357 tests; `cargo clippy --workspace
+A second look at the same point found one writer the guard did not see:
+the workspace's defaults for a new project. The app read the project,
+waited for the model list, and wrote the models it had read; a team put to
+use in between was written over. The defaults now count as a save of the
+models in the store, the app reads the project again once the list is here
+(`catalog::apply_defaults`), and that lookup ends after 30 seconds too.
+
+Commands at the head of this step: `npx vitest run` 436 tests in 52 files;
+`cargo test -p synaplan-core` 358 tests; `cargo clippy --workspace
 --all-targets -- -D warnings`; `make guard-no-shell`.

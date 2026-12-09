@@ -17,7 +17,9 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::http;
-use crate::projects::{is_catalog_key, ModelSlot, ProjectModels};
+use crate::projects::{
+    is_catalog_key, ModelSlot, Project, ProjectError, ProjectModels, ProjectPatch, ProjectStore,
+};
 
 /// The thinking levels a workspace may list for a model, cheapest first.
 pub const EFFORT_LEVELS: [&str; 7] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
@@ -539,6 +541,34 @@ pub fn fill_unset_slots(models: &mut ProjectModels, catalog: &ModelCatalog) -> V
     filled
 }
 
+/// Write the workspace's recommended models into the slots the project has
+/// not set, and bring an older Chat pick up to its catalog key.
+///
+/// The project is read here, with the catalog already in hand. The lookup of
+/// a catalog takes its time, and a model the person picked while it ran is
+/// in the project by now: it is kept, and only what is still unset is filled.
+/// Returns the project as it stands afterwards.
+pub fn apply_defaults(
+    store: &ProjectStore,
+    project_id: &str,
+    catalog: &ModelCatalog,
+) -> Result<Project, ProjectError> {
+    let project = store.get_project(project_id)?;
+    let mut models = project.models.clone();
+    let rebound = rebind_legacy_chat(&mut models, catalog);
+    let filled = fill_unset_slots(&mut models, catalog);
+    if !rebound && filled.is_empty() {
+        return Ok(project);
+    }
+    store.update_project(
+        project_id,
+        ProjectPatch {
+            models: Some(models),
+            ..ProjectPatch::default()
+        },
+    )
+}
+
 async fn get(
     client: &reqwest::Client,
     base_url: &str,
@@ -858,6 +888,57 @@ mod tests {
 
         // Running it again is a no-op.
         assert!(fill_unset_slots(&mut models, &catalog).is_empty());
+    }
+
+    #[test]
+    fn defaults_fill_what_is_unset_when_the_list_arrives_not_what_was_unset_before() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ProjectStore::with_roots(
+            dir.path().join("config").join("projects"),
+            dir.path().join("Synaplan").join("projects"),
+        );
+        let id = store
+            .ensure_personal(&crate::projects::PersonalSeed::default())
+            .unwrap()
+            .personal_id;
+        let mut catalog = ModelCatalog::empty(SlotSource::Catalog);
+        catalog.set(
+            ModelSlot::Chat,
+            vec![ready("ollama:llama3.2:chat", "llama3.2", true)],
+            SlotSource::Catalog,
+        );
+        catalog.set(
+            ModelSlot::Voice,
+            vec![ready("openai:whisper-1:sound2text", "whisper-1", true)],
+            SlotSource::Catalog,
+        );
+
+        // The list is on its way, and the project has no Chat model yet.
+        // Meanwhile the person picks one.
+        let before = store.get_project(&id).unwrap();
+        assert!(!before.models.is_set(ModelSlot::Chat));
+        store
+            .update_project(
+                &id,
+                ProjectPatch {
+                    models: Some(ProjectModels {
+                        chat: "acme:picked:chat".into(),
+                        ..before.models
+                    }),
+                    ..ProjectPatch::default()
+                },
+            )
+            .unwrap();
+
+        // The list is here: the pick stays, and only what is still unset is filled.
+        let after = apply_defaults(&store, &id, &catalog).unwrap();
+        assert_eq!(after.models.chat, "acme:picked:chat");
+        assert_eq!(after.models.voice, "openai:whisper-1:sound2text");
+        assert_eq!(store.get_project(&id).unwrap().models, after.models);
+
+        // With nothing left to fill the project is given back as it is.
+        let again = apply_defaults(&store, &id, &catalog).unwrap();
+        assert_eq!(again, after);
     }
 
     #[test]

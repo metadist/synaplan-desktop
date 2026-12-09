@@ -5,7 +5,8 @@
 use serde::{Deserialize, Serialize};
 use synaplan_core::assistants::{fetch_assistants, Assistant, AssistantsError};
 use synaplan_core::catalog::{
-    fetch_catalog, fill_unset_slots, rebind_legacy_chat, CatalogError, ModelCatalog,
+    apply_defaults, fetch_catalog, fetch_catalog_within, rebind_legacy_chat, CatalogError,
+    ModelCatalog,
 };
 use synaplan_core::config::DesktopConfig;
 use synaplan_core::messages::TurnContext;
@@ -524,10 +525,19 @@ pub async fn get_model_catalog(
     Ok(ModelCatalogDto { catalog, rebound })
 }
 
+/// How long the workspace may take to give its model list for the defaults.
+/// The window holds every other save of the models back until this command
+/// answers, so the wait has an end.
+const DEFAULTS_LIST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// Give a project's unset model slots the workspace's recommended models so
 /// the person can start chatting and adding files without a setup step. Slots
 /// that already hold a pick are never touched, so this is safe to call on every
 /// project load. Returns the (possibly updated) project.
+///
+/// The slots are read again once the model list is here: a pick saved while
+/// the list was on its way is kept, not written over with what was read
+/// before.
 #[tauri::command]
 pub async fn apply_default_models(
     app: AppHandle,
@@ -546,7 +556,7 @@ pub async fn apply_default_models(
     let cfg = DesktopConfig::load(&state.app_dirs.config_file())?;
     let base = cfg.api_base_url.ok_or_else(CommandError::not_paired)?;
     let key = state.secret.get()?.ok_or_else(CommandError::not_paired)?;
-    let catalog = match fetch_catalog(&base, &key).await {
+    let catalog = match fetch_catalog_within(&base, &key, DEFAULTS_LIST_TIMEOUT).await {
         Err(CatalogError::Unauthorized) => {
             state.wipe_if_key_revoked(&app, &base, &key).await;
             return Err(CatalogError::Unauthorized.into());
@@ -554,19 +564,7 @@ pub async fn apply_default_models(
         other => other?,
     };
 
-    let mut models = project.models.clone();
-    let rebound = rebind_legacy_chat(&mut models, &catalog);
-    let filled = fill_unset_slots(&mut models, &catalog);
-    if !rebound && filled.is_empty() {
-        return Ok(project_dto(&store, project));
-    }
-    let updated = store.update_project(
-        &project_id,
-        ProjectPatch {
-            models: Some(models),
-            ..ProjectPatch::default()
-        },
-    )?;
+    let updated = apply_defaults(&store, &project_id, &catalog)?;
     Ok(project_dto(&store, updated))
 }
 
