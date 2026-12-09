@@ -443,6 +443,16 @@ this. It now tells the workspace to add nothing of its own
 (`x-synaplan-context: off`, `consultant::question_turn`). The workspace
 reads that word before it searches, and then adds nothing.
 
+A fifth look, from the review of the step after this one, was at the
+thinking level in an answer. The model is told to leave the level empty
+when none should be set, and the app read an empty level as no word at all:
+the level of the rules came back. An empty level now takes the team's
+level away. A team shown without a level says so with the next question,
+so the rules do not bring it in again behind the person. A reply that says
+nothing about the level, or names one the Chat model does not take, leaves
+the level that was there, as before. `cargo test -p synaplan-core` is at
+369 tests with this.
+
 Not walked in the window: nothing on screen changes. Held by tests against
 a scripted workspace: the key alone when it is known; the id after a
 refusal when one provider lists it; the refusal when two do, when the model
@@ -611,6 +621,37 @@ above and three new ones:
   in the box.
 
 No error on the console.
+
+A second review of the same head found five more points. Four are taken,
+one was tried and stands:
+
+- **A sites folder that leads elsewhere.** Where `out/sites` is a link to
+  another folder, the app took that folder for the project's and would
+  have sealed pages in it. The sites folder must now be the project's own
+  (`site::sites_root`); a link holds no site, and a site turn ends with a
+  plain message before it writes.
+- **An animation that changes a link.** A drawing in a page can point a
+  link at another address over time (`<set attributeName="href">`), with
+  script turned off. Tried in Chromium, Firefox and WebKit: a link written
+  as `href="#"` was moved to a drawing in the folder, a click opened it as
+  a document of its own, and its script reached the counting server. The
+  scan now names an animation of any attribute that holds an address, and
+  such a site stays shut.
+- **A chat switch while a message is read.** In a project with skills the
+  app first reads what a message asks. A new chat started in that moment
+  got the message. It is now dropped when the chat on screen is no longer
+  the one it was written in.
+- **An empty thinking level in an answer** belongs to W3 and is fixed
+  there (#63, `9fd3f0d`); this branch holds it by merge.
+- **A doctype with `>` inside a quoted identifier** (`<!DOCTYPE html SYSTEM
+  'x>y'>`): the review took the line after the first `>` to be inside the
+  doctype. Tried in the same three browsers: each ends the doctype at the
+  first `>`, as the HTML standard says, the line that follows is in the
+  head as the policy of the page, and the page's script does not run.
+  Nothing changed but a test and a sentence in `seal_at` that say so.
+
+`cargo test -p synaplan-core` is at 408 tests with these, `npx vitest run`
+at 470 in 54 files.
 
 Limits, said plainly, where they changed:
 

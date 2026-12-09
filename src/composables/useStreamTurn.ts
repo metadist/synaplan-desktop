@@ -293,13 +293,16 @@ export function useStreamTurn(deps: StreamTurnDeps) {
    * run: the chat view asks this before it asks for leave to run programs.
    */
   async function isSiteTurn(text: string): Promise<boolean> {
+    // The chat as it is now: the answer is about this one, whatever is on
+    // screen when the app has read the message.
+    const chat = deps.messages.value
     let kind: api.RequestKind | null = null
     try {
       kind = await api.classifyGeneration(text)
     } catch {
       kind = null
     }
-    return siteTurnFor({ kind, text, messages: deps.messages.value }) !== null
+    return siteTurnFor({ kind, text, messages: chat }) !== null
   }
 
   async function dispatchSend(text: string, useAgent: boolean, allowExec: boolean): Promise<void> {

@@ -739,7 +739,8 @@
             ? { ...pick, id: shown[pick.slot], reasons: [] }
             : pick,
         ),
-        effort: team ? team.effort : rules.effort,
+        // A team shown without a level says so with an empty text.
+        effort: team ? team.effort || null : rules.effort,
       }
       const chat = advice.picks.find((pick) => pick.slot === 'chat')
       if (!chat) {

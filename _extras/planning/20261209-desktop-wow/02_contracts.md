@@ -277,7 +277,7 @@ As built:
 | Uses | Seven are advised: Chat, Documents, Images (understand), Dictation, Read aloud, Images (create), Video. "Index files" follows the workspace's search model and is no pick |
 | What a question carries | The question (at most 1000 characters), the three answers, the model list with its facts and the speed measured here, and the language of the window. No file, no note, no chat, no Assistant, no knowledge folder. The workspace is told to add nothing of its own either (`x-synaplan-context: off`, set in `consultant::question_turn`): one whose operator turned context on searches the account's files for a call that names no folder, and would hand the model passages from them. The debug log holds the model and the number of characters, not the words |
 | No answer | `parrot_no_model`: no Chat model fits the answers, nothing is sent. `parrot_no_question`: the question was empty. `parrot_timeout`: no answer within 90 seconds. `parrot_no_answer`: the model sent no words. The team stays on screen in every case |
-| The level | `effort` is named only when the Chat pick takes it. A team without one leaves the project's level alone where the new Chat model takes it, and clears it where it does not, as a pick made by hand does |
+| The level | `effort` is named only when the Chat pick takes it. A reply that leaves `effort` empty takes the level of the team back, as the model was told to do when none should be set; a reply that says nothing about it, or names a level the Chat pick does not take, leaves the level that was there. The window sends the level on screen with the next question and an empty text when the team is shown without one, so the rules do not bring a level back that an answer took away. A team without one leaves the project's level alone where the new Chat model takes it, and clears it where it does not, as a pick made by hand does |
 | "Use this team" | One `update_project` with every pick of the team, and the level only when it changes. Uses the team does not fill keep what they had. The button is off while a team is worked out, while a question is on its way, when there is no pick, and when the project already holds the team |
 | One save at a time | A save of the models writes the whole set. The project store says while one is on its way (`savingModels`); the slot rows, the comparison, the research roles, "Use this team" and "Undo" are off until it is there, so no save writes over what another one changed. The workspace's defaults for a new project count as such a save. The app fills them into the project as it stands when the model list arrives, not as it stood before, and gives up on the list after 30 seconds |
 | Undo | One more `update_project` with the models and the level the project held before. Offered while the project still holds what "Use this team" wrote: not after it was used, for another project, or once a model or the level was changed by hand, because it would take that newer pick back with it. It does not hang on a team being shown: when the team cannot be worked out again, Undo and the answer of a failed save stay in reach |
@@ -369,7 +369,12 @@ and the second does not rely on the first being complete.
    - `<meta http-equiv="refresh">` with an address, and an `http-equiv`
      written where the reader of the scan does not find it as an attribute
      of a tag (see the seal);
-   - the style sheet a drawing asks for (`<?xml-stylesheet href>`).
+   - the style sheet a drawing asks for (`<?xml-stylesheet href>`);
+   - an animation of a drawing (`<set>`, `<animate>` and the like) that
+     changes an attribute holding an address (`href`, `xlink:href`, `src`,
+     …). Animations run with script turned off, and the address one sets is
+     read by no check: a link written as `href="#"` could be pointed at a
+     drawing that runs its script as a document of its own.
 
    An `<a href="https://…">` is not on the list. It loads nothing. The person
    follows it, and the references are made of such links.
@@ -413,6 +418,9 @@ and the second does not rely on the first being complete.
      the line from the browser: no comment, no `<template>`, no `<svg>`, no
      unclosed attribute opens before it. A browser puts the two elements
      into the head it makes for them, and the page stays in standards mode.
+     A doctype ends at its first `>`, also inside a quoted identifier
+     (`<!DOCTYPE html SYSTEM 'x>y'>`): a browser ends it there too and reads
+     the rest as text, so the line after that `>` is the policy of the page.
    - **What it does.** `script-src 'none'` runs no script at all: no
      `<script>`, no handler, no `javascript:` address. With that, nothing
      on a page can send the browser on. `connect-src`, `form-action`,
@@ -464,6 +472,7 @@ As built:
 | ----- | ---- |
 | Commands | `send_site_chat(projectId, messages, assistantId, localDay, site)` runs the turn; `site` is the path of the card of the site this chat built, or nothing for a new one. `read_site(path)` reads a site and changes nothing. `read_site_preview(path)` gives the first page with the site's own style sheets written into it. `open_site(path)` seals, reads again and opens only when `may_open` holds; its answer says whether it did |
 | A path | Only a path inside a project's `out/sites` names a site (`site::site_folder`), whatever the window sends. Anything else is `site_missing` |
+| The sites folder | `out/sites` must be the project's own (`site::sites_root`): not there yet, or a folder that lies in `out` once every link is resolved. Where it is a link or a junction to another place, it holds no site: nothing is read, sealed or opened through it, and a site turn ends with `site_folder_elsewhere` before anything is written. The folder of a turn is checked the same way after it is made |
 | What the window gets | `SiteView`: the folder, `mayOpen`, and the report. `mayOpen` is worked out in Rust only; the card and the turn read it and never work it out again |
 | Events | A site turn emits what a skill turn emits, and `turn://site` with the checked site before `agent://done`, only when the turn wrote into the folder and the folder holds a page. The files of the site get no card of their own |
 | The tools | List, read and write a file, and the web tools when the project has web search on. No program |
