@@ -204,6 +204,15 @@ pub fn sites_root(out_dir: &Path) -> Option<PathBuf> {
     }
 }
 
+/// What a write that was refused is told in a site turn: the turn writes its
+/// site and nothing else.
+pub fn only_this_folder(folder: &Path) -> String {
+    format!(
+        " In this turn files are written into {} only. Write the page there.",
+        folder.display()
+    )
+}
+
 /// The highest number a site of one name can carry: the name itself, then
 /// `-2` up to this.
 const SAME_NAME_MAX: u32 = 999;

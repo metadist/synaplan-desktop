@@ -497,6 +497,7 @@ As built:
 | What the window gets | `SiteView`: the folder, `mayOpen`, and the report. `mayOpen` is worked out in Rust only; the card and the turn read it and never work it out again |
 | Events | A site turn emits what a skill turn emits, and `turn://site` with the checked site before `agent://done`, only when the turn wrote into the folder and the folder holds a page. The files of the site get no card of their own |
 | The tools | List, read and write a file, and the web tools when the project has web search on. No program |
+| Where a site turn writes | Into the folder of its site and nowhere else (`build_folder_tool_policy`). What the project may read, and what it denies, stays. A write beside the folder is refused, and the model is told where this turn writes: a page in `out` itself would get a card of its own and open without the seal and the check |
 | The hook | `TurnExtras { max_tokens, after_stop }` on `run_agent_turn_with`: `after_stop` may hand the model one more message when it stops. A site turn uses it for the fix list; an ordinary skill turn passes nothing and runs as before |
 | A turn that wrote nothing | No card and no browser: the model asked back or answered a question. A folder made for a new site is removed when it stayed empty |
 | A stopped or failed turn | What was written is sealed all the same. The folder is the person's, and a page opened from there by hand is then a sealed one |

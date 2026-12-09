@@ -696,6 +696,18 @@ is a site turn at all:
 
 Core is at 415 tests, `npx vitest run` at 473 in 54 files.
 
+A sixth look, from the next review of #64, was at where a site turn may
+write:
+
+- **Beside the folder.** A site turn ran with the write policy of every
+  turn: the whole `out` of the project. A page written to `out` itself
+  became a card of its own, and its Open went past the seal and the check
+  of the site. With nothing written into the folder the check did not run
+  at all. The policy of a site turn is now built after its folder is
+  there, and writes into that folder only (`build_folder_tool_policy`).
+  What may be read, and what is denied, stays. A refused write tells the
+  model where this turn writes. Core is at 416 tests.
+
 Limits, said plainly, where they changed:
 
 - A site has no script. A menu that needs it is built with `details`,
