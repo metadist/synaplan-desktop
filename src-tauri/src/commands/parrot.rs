@@ -7,9 +7,9 @@
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
-use synaplan_core::catalog::{fetch_catalog, CatalogError, ModelCatalog};
+use synaplan_core::catalog::{fetch_catalog_within, CatalogError, ModelCatalog};
 use synaplan_core::config::DesktopConfig;
-use synaplan_core::consultant::{self, Advice, Answers};
+use synaplan_core::consultant::{self, Advice, Answers, Shown};
 use synaplan_core::messages::{self, ChatMessage, TurnContext};
 use synaplan_core::projects::wire_model_id;
 use synaplan_core::speed::SpeedBook;
@@ -22,6 +22,9 @@ use super::{classify_turn_error, AppState, CommandError};
 const REPLY_MAX_TOKENS: u32 = 4096;
 /// How long a question may take before the panel gives up on it.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(90);
+/// How long the workspace may take to give its model list. The panel waits
+/// for it with every answer and every question, so the wait has an end.
+const LIST_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// No Chat model fits the answers, so there is no model to ask.
 const NO_MODEL: &str = "parrot_no_model";
@@ -38,7 +41,7 @@ async fn workspace_catalog(
     base: &str,
     key: &str,
 ) -> Result<ModelCatalog, CommandError> {
-    match fetch_catalog(base, key).await {
+    match fetch_catalog_within(base, key, LIST_TIMEOUT).await {
         Err(CatalogError::Unauthorized) => {
             state.wipe_if_key_revoked(app, base, key).await;
             Err(CatalogError::Unauthorized.into())
@@ -67,6 +70,11 @@ pub async fn parrot_advise(
 /// other pick. It is sent the question, the answers and the model list, and
 /// nothing of a project: no file, no note, no chat, no Assistant, no
 /// knowledge folder.
+///
+/// `team` is what the window shows. An earlier answer may have changed it, so
+/// the question is about that team and goes to its Chat pick, after each pick
+/// passed the same check as a pick of the model. Without it the rules' team
+/// is the one.
 #[tauri::command]
 pub async fn parrot_ask(
     app: AppHandle,
@@ -74,6 +82,7 @@ pub async fn parrot_ask(
     answers: Answers,
     question: String,
     language: String,
+    team: Option<Shown>,
 ) -> Result<Advice, CommandError> {
     let question = consultant::clean_question(&question)
         .ok_or_else(|| CommandError::new(NO_QUESTION, "There is no question to ask."))?;
@@ -83,6 +92,10 @@ pub async fn parrot_ask(
     let catalog = workspace_catalog(&app, &state, &base, &key).await?;
     let speed = SpeedBook::load(&state.app_dirs.speed_file()).figures();
     let rules = consultant::advise(&catalog, &speed, &answers);
+    let team = match &team {
+        Some(shown) => consultant::shown_team(&catalog, &answers, rules, shown),
+        None => rules,
+    };
 
     let no_model = || {
         CommandError::new(
@@ -90,7 +103,7 @@ pub async fn parrot_ask(
             "No Chat model fits these answers, so there is no model to ask.",
         )
     };
-    let asked = consultant::model_to_ask(&catalog, &rules).ok_or_else(no_model)?;
+    let asked = consultant::model_to_ask(&catalog, &team).ok_or_else(no_model)?;
     let model = wire_model_id(&asked.id, None).ok_or_else(no_model)?;
     let name = if asked.name.trim().is_empty() {
         asked.provider_id.clone()
@@ -98,7 +111,7 @@ pub async fn parrot_ask(
         asked.name.clone()
     };
 
-    let system = consultant::question_prompt(&catalog, &speed, &answers, &rules, &language);
+    let system = consultant::question_prompt(&catalog, &speed, &answers, &team, &language);
     let ctx = TurnContext::model(model);
     let ask = [ChatMessage {
         role: "user".into(),
@@ -140,7 +153,7 @@ pub async fn parrot_ask(
         Ok(Ok(text)) => text,
     };
 
-    let advice = consultant::merge_reply(&catalog, &answers, rules, &reply, &name);
+    let advice = consultant::merge_reply(&catalog, &answers, team, &reply, &name);
     if advice.reply.is_none() {
         // A team that changed without a word of why is no answer to a question.
         state.debug_log.log("parrot", "ask got no words back");

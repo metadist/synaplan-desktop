@@ -136,3 +136,48 @@ describe('projects store — recommended defaults', () => {
     expect(store.active?.models.embed).toBe('openai:text-embedding-3-small:embed')
   })
 })
+
+describe('projects store — one save of the models at a time', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+  })
+
+  it('says a save of the models is on its way until the app answered, also when it failed', async () => {
+    vi.mocked(api.listProjects).mockResolvedValue(state('p1', [configured]))
+    const store = useProjectsStore()
+    await store.load()
+    expect(store.savingModels).toBe(false)
+
+    let answer: (saved: Project) => void = () => {}
+    vi.mocked(api.updateProject).mockReturnValueOnce(
+      new Promise<Project>((resolve) => {
+        answer = resolve
+      }),
+    )
+    const saved = store.update('p1', { models: { ...ready, voice: '' } })
+    expect(store.savingModels).toBe(true)
+    answer({ ...configured, models: { ...ready, voice: '' } })
+    await saved
+    expect(store.savingModels).toBe(false)
+    expect(store.active?.models.voice).toBe('')
+
+    vi.mocked(api.updateProject).mockRejectedValueOnce({ code: 'project_io', message: 'disk full' })
+    const failed = store.update('p1', { models: ready })
+    expect(store.savingModels).toBe(true)
+    await expect(failed).rejects.toMatchObject({ code: 'project_io' })
+    expect(store.savingModels).toBe(false)
+  })
+
+  it('does not count a save that leaves the models alone', async () => {
+    vi.mocked(api.listProjects).mockResolvedValue(state('p1', [configured]))
+    const store = useProjectsStore()
+    await store.load()
+
+    vi.mocked(api.updateProject).mockResolvedValueOnce({ ...configured, webSearch: true })
+    const saved = store.update('p1', { webSearch: true })
+    expect(store.savingModels).toBe(false)
+    await saved
+    expect(store.active?.webSearch).toBe(true)
+  })
+})

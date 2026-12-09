@@ -15,7 +15,8 @@ const props = defineProps<{
   nameOf: (slot: ModelSlot, id: string) => string
   loading: boolean
   error: string
-  applying: boolean
+  /** A save of the project's models is running, here or elsewhere on the screen. */
+  busy: boolean
   applyError: string
   canApply: boolean
   canUndo: boolean
@@ -95,43 +96,41 @@ function inUse(slot: ModelSlot, id: string): boolean {
       <p v-if="withoutPlace > 0" class="muted note" data-testid="parrot-without-place">
         {{ t('models.parrot.team.withoutPlace', { count: withoutPlace }, withoutPlace) }}
       </p>
-
-      <p
-        v-if="applyError"
-        class="banner banner-error"
-        role="alert"
-        data-testid="parrot-apply-error"
-      >
-        {{ applyError }}
-      </p>
-      <div class="actions">
-        <button
-          class="btn btn-primary"
-          type="button"
-          :disabled="!canApply"
-          data-testid="parrot-apply"
-          @click="emit('apply')"
-        >
-          {{ t('models.parrot.team.use') }}
-        </button>
-        <button
-          v-if="canUndo"
-          class="btn btn-ghost"
-          type="button"
-          :disabled="applying"
-          data-testid="parrot-undo"
-          @click="emit('undo')"
-        >
-          {{ t('models.parrot.team.undo') }}
-        </button>
-        <span v-if="sameAsNow" class="muted same" role="status" data-testid="parrot-same">
-          ✓ {{ t('models.parrot.team.same') }}
-        </span>
-        <span v-else-if="picks.length" class="muted same">
-          {{ t('models.parrot.team.nothingYet') }}
-        </span>
-      </div>
     </template>
+
+    <!-- Undo and what a save answered do not hang on a team being shown: a
+         team that could not be worked out again leaves both in reach. -->
+    <p v-if="applyError" class="banner banner-error" role="alert" data-testid="parrot-apply-error">
+      {{ applyError }}
+    </p>
+    <div v-if="advice || canUndo" class="actions">
+      <button
+        v-if="advice"
+        class="btn btn-primary"
+        type="button"
+        :disabled="!canApply"
+        data-testid="parrot-apply"
+        @click="emit('apply')"
+      >
+        {{ t('models.parrot.team.use') }}
+      </button>
+      <button
+        v-if="canUndo"
+        class="btn btn-ghost"
+        type="button"
+        :disabled="busy"
+        data-testid="parrot-undo"
+        @click="emit('undo')"
+      >
+        {{ t('models.parrot.team.undo') }}
+      </button>
+      <span v-if="sameAsNow" class="muted same" role="status" data-testid="parrot-same">
+        ✓ {{ t('models.parrot.team.same') }}
+      </span>
+      <span v-else-if="picks.length" class="muted same">
+        {{ t('models.parrot.team.nothingYet') }}
+      </span>
+    </div>
   </div>
 </template>
 

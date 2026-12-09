@@ -652,21 +652,37 @@
     get_model_catalog: () => ({ catalog: modelCatalog(), rebound: false }),
     get_model_speed: () => scenario.modelSpeed || {},
     parrot_advise: ({ answers }) => parrotAdvice(answers),
-    parrot_ask: async ({ answers, question, language }) => {
-      const advice = parrotAdvice(answers)
+    parrot_ask: async ({ answers, question, language, team }) => {
+      // The question is about the team on screen: an earlier answer may have
+      // changed it, and its Chat pick is the model that answers.
+      const rules = parrotAdvice(answers)
+      const shown = (team && team.picks) || {}
+      const advice = {
+        ...rules,
+        picks: rules.picks.map((pick) =>
+          shown[pick.slot] && shown[pick.slot] !== pick.id
+            ? { ...pick, id: shown[pick.slot], reasons: [] }
+            : pick,
+        ),
+        effort: team ? team.effort : rules.effort,
+      }
       const chat = advice.picks.find((pick) => pick.slot === 'chat')
       if (!chat) {
         throw { code: 'parrot_no_model', message: 'no chat model fits these answers' }
       }
-      // Kept for assertions: a question carries the answers and its language,
-      // and nothing of a project.
-      actions.push({ kind: 'parrot-ask', answers, question, language, model: chat.id })
+      // Kept for assertions: a question carries the answers, its language and
+      // the team on screen, and nothing of a project.
+      actions.push({ kind: 'parrot-ask', answers, question, language, team, model: chat.id })
       await sleep((scenario.parrot || {}).replyMs || 0)
       const script = (scenario.parrot || {}).reply
       if (!script) {
         throw { code: 'parrot_timeout', message: 'the model took too long' }
       }
-      return { ...advice, reply: script, answeredBy: modelName('chat', chat.id) }
+      // An answer may move a use to another model, as a real one can.
+      const moved = (scenario.parrot || {}).replyPicks || []
+      const picks = advice.picks.map((pick) => moved.find((m) => m.slot === pick.slot) || pick)
+      const effort = moved.some((m) => m.slot === 'chat') ? null : advice.effort
+      return { ...advice, picks, effort, reply: script, answeredBy: modelName('chat', chat.id) }
     },
 
     'plugin:dialog|open': ({ options }) => {

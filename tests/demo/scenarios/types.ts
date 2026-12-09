@@ -162,6 +162,8 @@ export interface DemoParrot {
   /** What the Chat model of the team answers to a typed question. Absent: it times out. */
   reply?: string
   replyMs?: number
+  /** Picks the answer changes: each one replaces the team's pick for its use. */
+  replyPicks?: DemoParrotTeam['advice']['picks']
 }
 
 export interface DemoScenario {

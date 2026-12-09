@@ -7,6 +7,7 @@ import type {
   ModelSlot,
   ParrotAdvice,
   ParrotAnswers,
+  ParrotShown,
   Project,
   ProjectModels,
   ProjectPatch,
@@ -84,9 +85,13 @@ export function useParrot(deps: ParrotDeps) {
   const error = ref('')
   const asking = ref(false)
   const askError = ref('')
-  const applying = ref(false)
   const applyError = ref('')
   const before = ref<Before | null>(null)
+  /**
+   * A save of the models is running, the team's own or one of a slot row. The
+   * team waits for it, as the rows wait for the team (`savingModels`).
+   */
+  const saving = computed(() => projects.savingModels)
   /** Counts requests, so an answer to an older set of answers is not shown. */
   let asked = 0
 
@@ -169,7 +174,7 @@ export function useParrot(deps: ParrotDeps) {
       !sameAsNow.value &&
       !loading.value &&
       !asking.value &&
-      !applying.value,
+      !saving.value,
   )
   /**
    * Undo gives back everything the project held. It is offered only while the
@@ -189,15 +194,12 @@ export function useParrot(deps: ParrotDeps) {
 
   /** One update of the project. The project as it was saved, or null when it was not. */
   async function write(id: string, patch: ProjectPatch): Promise<Project | null> {
-    applying.value = true
     applyError.value = ''
     try {
       return await projects.update(id, patch)
     } catch (e) {
       applyError.value = errorText(e)
       return null
-    } finally {
-      applying.value = false
     }
   }
 
@@ -232,7 +234,7 @@ export function useParrot(deps: ParrotDeps) {
   /** Give the project back what it held before the team was put to use. */
   async function undo(): Promise<void> {
     const was = before.value
-    if (!was || !canUndo.value || applying.value) {
+    if (!was || !canUndo.value || saving.value) {
       return
     }
     const saved = await write(was.projectId, {
@@ -244,17 +246,26 @@ export function useParrot(deps: ParrotDeps) {
     }
   }
 
-  /** One typed question. The team comes back as the answer leaves it. */
+  /**
+   * One typed question. It goes with the team on screen: an earlier answer
+   * may have changed it, and the model named under the field is the Chat pick
+   * of that team. The team comes back as the answer leaves it.
+   */
   async function ask(question: string): Promise<void> {
     const text = question.trim()
-    if (!text || asking.value || loading.value || !askedModel.value) {
+    const shown = advice.value
+    if (!text || !shown || asking.value || loading.value || !askedModel.value) {
       return
+    }
+    const team: ParrotShown = { picks: {}, effort: shown.effort }
+    for (const pick of shown.picks) {
+      team.picks[pick.slot] = pick.id
     }
     const mine = ++asked
     asking.value = true
     askError.value = ''
     try {
-      const next = await api.parrotAsk({ ...answers.value }, text, locale.value)
+      const next = await api.parrotAsk({ ...answers.value }, text, locale.value, team)
       if (mine === asked) {
         advice.value = next
       }
@@ -285,7 +296,7 @@ export function useParrot(deps: ParrotDeps) {
     error,
     asking,
     askError,
-    applying,
+    saving,
     applyError,
     hasTeam,
     sameAsNow,

@@ -39,7 +39,12 @@ const project = computed(() => projects.active)
 const projectId = computed(() => project.value?.id ?? '')
 const catalog = useModelCatalog(projectId)
 
-const saving = ref<ModelSlot | null>(null)
+/**
+ * A save of the project's models is running. A slot, the consultant's team
+ * and the research roles each write the whole set, so only one runs at a
+ * time: two at once would each write over what the other one changed.
+ */
+const busy = computed(() => projects.savingModels)
 const saveError = ref('')
 /** The "Stay in this world" chip explains itself when clicked. */
 const worldOpen = ref(false)
@@ -105,24 +110,27 @@ const teamOptions = computed(() =>
   })),
 )
 
-async function customizeResearch(role: 'lead' | 'reader' | 'checker', key: string): Promise<void> {
+async function saveResearch(roles: Partial<ProjectModels>): Promise<void> {
   const p = project.value
-  if (!p) {
+  if (!p || busy.value) {
     return
   }
+  saveError.value = ''
+  try {
+    await projects.update(p.id, { models: { ...p.models, ...roles } })
+  } catch (e) {
+    saveError.value = errorText(e)
+  }
+}
+
+async function customizeResearch(role: 'lead' | 'reader' | 'checker', key: string): Promise<void> {
   const field =
     role === 'lead' ? 'researchLead' : role === 'reader' ? 'researchReader' : 'researchChecker'
-  await projects.update(p.id, { models: { ...p.models, [field]: key } })
+  await saveResearch({ [field]: key })
 }
 
 async function resetResearch(): Promise<void> {
-  const p = project.value
-  if (!p) {
-    return
-  }
-  await projects.update(p.id, {
-    models: { ...p.models, researchLead: '', researchReader: '', researchChecker: '' },
-  })
+  await saveResearch({ researchLead: '', researchReader: '', researchChecker: '' })
 }
 
 const catalogMissing = computed(() => catalog.catalog.value?.catalogMissing ?? false)
@@ -161,7 +169,7 @@ async function pickFromCompare(value: string): Promise<void> {
 
 async function pick(slot: ModelSlot, value: string): Promise<void> {
   const p = project.value
-  if (!p) {
+  if (!p || busy.value) {
     return
   }
   const models: ProjectModels = { ...p.models, [slot]: value }
@@ -176,14 +184,11 @@ async function pick(slot: ModelSlot, value: string): Promise<void> {
       patch.thinkingEffort = ''
     }
   }
-  saving.value = slot
   saveError.value = ''
   try {
     await projects.update(p.id, patch)
   } catch (e) {
     saveError.value = errorText(e)
-  } finally {
-    saving.value = null
   }
 }
 </script>
@@ -230,6 +235,7 @@ async function pick(slot: ModelSlot, value: string): Promise<void> {
         :chat="project.models.chat"
         :docs="project.models.docs"
         :options="teamOptions"
+        :busy="busy"
         @customize="customizeResearch"
         @reset="resetResearch"
       />
@@ -272,7 +278,7 @@ async function pick(slot: ModelSlot, value: string): Promise<void> {
           :value="project.models[slot]"
           :entries="catalog.entries(slot)"
           :source="sourceFor(slot)"
-          :disabled="saving !== null || catalog.loading.value || slot === 'embed'"
+          :disabled="busy || catalog.loading.value || slot === 'embed'"
           :legacy="slot === 'chat' && project.models.chatLegacyProviderId !== null"
           :speed="slot === 'chat' ? (speed[project.models.chat] ?? null) : null"
           :measured="slot === 'chat' && chatMeasured"
@@ -288,7 +294,7 @@ async function pick(slot: ModelSlot, value: string): Promise<void> {
       :entries="catalog.entries(comparing)"
       :value="project.models[comparing]"
       :speed="speed"
-      :busy="saving !== null"
+      :busy="busy"
       @pick="pickFromCompare"
       @close="comparing = null"
     />

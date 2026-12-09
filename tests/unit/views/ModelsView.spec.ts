@@ -608,6 +608,107 @@ describe('ModelsView', () => {
       expect(select.value).toBe('ollama:llama3.2:chat')
     })
 
+    it('holds the rows still while the team is being saved', async () => {
+      const p = project('p1', { chat: 'openai:gpt-4o-mini:chat' })
+      let answer: (saved: Project) => void = () => {}
+      vi.mocked(api.updateProject).mockReturnValue(
+        new Promise<Project>((resolve) => {
+          answer = resolve
+        }),
+      )
+      const wrapper = await factory(p, () => useUiStore().askParrot())
+      const off = (id: string) =>
+        wrapper.get(`[data-testid="${id}"]`).attributes('disabled') !== undefined
+      expect(off('slot-chat-select')).toBe(false)
+
+      await wrapper.get('[data-testid="parrot-apply"]').trigger('click')
+      await flushPromises()
+
+      // Each save writes all the models: a pick made now would write over the team.
+      expect(off('slot-chat-select')).toBe(true)
+      expect(off('slot-voice-select')).toBe(true)
+      expect(off('parrot-apply')).toBe(true)
+
+      answer({ ...p, models: { ...p.models, chat: 'ollama:llama3.2:chat' } })
+      await flushPromises()
+
+      expect(off('slot-chat-select')).toBe(false)
+      expect(api.updateProject).toHaveBeenCalledTimes(1)
+    })
+
+    it('holds the team back while a model picked by hand is being saved', async () => {
+      const p = project('p1', { chat: 'openai:gpt-4o-mini:chat' })
+      let answer: (saved: Project) => void = () => {}
+      vi.mocked(api.updateProject).mockReturnValue(
+        new Promise<Project>((resolve) => {
+          answer = resolve
+        }),
+      )
+      const wrapper = await factory(p, () => useUiStore().askParrot())
+      const apply = wrapper.get('[data-testid="parrot-apply"]')
+      expect(apply.attributes('disabled')).toBeUndefined()
+
+      await wrapper.get('[data-testid="slot-voice-select"]').setValue('groq:whisper:voice')
+      await flushPromises()
+
+      expect(apply.attributes('disabled')).toBeDefined()
+
+      answer({ ...p, models: { ...p.models, voice: 'groq:whisper:voice' } })
+      await flushPromises()
+
+      expect(apply.attributes('disabled')).toBeUndefined()
+      expect(api.updateProject).toHaveBeenCalledTimes(1)
+    })
+
+    it('holds the research roles still too, and says so when their save fails', async () => {
+      vi.mocked(api.researchCapabilities).mockResolvedValueOnce({
+        enabled: true,
+        researchProtocol: 1,
+        depths: ['standard'],
+        webSearchAvailable: false,
+        webSearchProvider: null,
+        knowledgeAvailable: true,
+        readDocuments: true,
+        strictWorld: false,
+        maxActiveThorough: 1,
+        limits: { standardPerDay: null, thoroughPerDay: null },
+      })
+      const p = project('p1', { chat: 'openai:gpt-4o-mini:chat' })
+      let answer: (saved: Project) => void = () => {}
+      vi.mocked(api.updateProject).mockReturnValueOnce(
+        new Promise<Project>((resolve) => {
+          answer = resolve
+        }),
+      )
+      const wrapper = await factory(p, () => useUiStore().askParrot())
+      const reset = wrapper.get('[data-testid="research-team-reset"]')
+      expect(reset.attributes('disabled')).toBeUndefined()
+
+      await wrapper.get('[data-testid="parrot-apply"]').trigger('click')
+      await flushPromises()
+      expect(reset.attributes('disabled')).toBeDefined()
+
+      answer({ ...p, models: { ...p.models, chat: 'ollama:llama3.2:chat' } })
+      await flushPromises()
+      expect(reset.attributes('disabled')).toBeUndefined()
+
+      vi.mocked(api.updateProject).mockRejectedValueOnce({ code: 'project_io', message: 'disk' })
+      await reset.trigger('click')
+      await flushPromises()
+
+      expect(api.updateProject).toHaveBeenLastCalledWith('p1', {
+        models: {
+          ...EMPTY_MODELS,
+          chat: 'ollama:llama3.2:chat',
+          researchLead: '',
+          researchReader: '',
+          researchChecker: '',
+        },
+      })
+      expect(wrapper.text()).toContain('Could not read or write project data on this computer.')
+      expect(reset.attributes('disabled')).toBeUndefined()
+    })
+
     it('is not offered when the workspace sent no list', async () => {
       vi.mocked(api.getModelCatalog).mockResolvedValue({
         catalog: catalog({}, true),

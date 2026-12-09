@@ -142,6 +142,18 @@ impl Advice {
     }
 }
 
+/// The team the window shows when a question is typed. After an earlier
+/// answer it can differ from what the rules give for the same answers.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Shown {
+    /// Slot id to catalog key.
+    #[serde(default)]
+    pub picks: BTreeMap<String, String>,
+    #[serde(default)]
+    pub effort: Option<String>,
+}
+
 /// Measured speed by catalog key, as [`crate::speed::SpeedBook::figures`] gives it.
 pub type Speed = BTreeMap<String, SpeedFigures>;
 
@@ -372,12 +384,12 @@ fn effort_for_work(facts: &ModelFacts, work: Work, priority: Priority) -> Option
 
 // ---- A typed question --------------------------------------------------------
 
-/// The model a typed question goes to: the Chat pick of the team. It is
-/// inside the chosen place like every other pick. `None` when no Chat model
-/// fits the answers; then no question is sent.
-pub fn model_to_ask<'a>(catalog: &'a ModelCatalog, rules: &Advice) -> Option<&'a CatalogEntry> {
-    rules
-        .pick(ModelSlot::Chat)
+/// The model a typed question goes to: the Chat pick of the team the
+/// question is about ([`shown_team`]). It is inside the chosen place like
+/// every other pick. `None` when no Chat model fits the answers; then no
+/// question is sent.
+pub fn model_to_ask<'a>(catalog: &'a ModelCatalog, team: &Advice) -> Option<&'a CatalogEntry> {
+    team.pick(ModelSlot::Chat)
         .and_then(|pick| catalog.entry(&pick.id))
 }
 
@@ -423,13 +435,13 @@ fn place_cell(facts: &ModelFacts) -> String {
 }
 
 /// The system text of a typed question: who answers, the person's answers,
-/// the team of the rules, and every model that may be picked as a table. It
-/// holds nothing of the project: no file, no note, no chat.
+/// the team the question is about, and every model that may be picked as a
+/// table. It holds nothing of the project: no file, no note, no chat.
 pub fn question_prompt(
     catalog: &ModelCatalog,
     speed: &Speed,
     answers: &Answers,
-    rules: &Advice,
+    team: &Advice,
     language: &str,
 ) -> String {
     let place = answers.place.unwrap_or_default();
@@ -477,7 +489,7 @@ pub fn question_prompt(
             ));
         }
     }
-    let team = rules
+    let recommended = team
         .picks
         .iter()
         .map(|pick| format!("{} = {}", pick.slot, pick.id))
@@ -519,8 +531,12 @@ level should be set.",
         work = word(&answers.work.unwrap_or_default()),
         place = word(&place),
         priority = word(&answers.priority.unwrap_or_default()),
-        team = if team.is_empty() { "none".into() } else { team },
-        effort = rules.effort.as_deref().unwrap_or("not set"),
+        team = if recommended.is_empty() {
+            "none".into()
+        } else {
+            recommended
+        },
+        effort = team.effort.as_deref().unwrap_or("not set"),
         rows = rows,
         language = language,
     )
@@ -558,68 +574,105 @@ fn split_reply(reply: &str) -> (String, Option<Value>) {
     (text.trim().to_string(), block)
 }
 
-/// Put what the model answered beside the team of the rules. A pick of the
-/// model replaces the rules' pick only when the id is in the catalog, ready,
-/// in that slot and inside the chosen place. Everything else stays as the
-/// rules had it.
-pub fn merge_reply(
+/// Put `id` into its slot of the team when it may stand there: in the
+/// catalog, ready, in that slot and inside the chosen place. Anything else
+/// leaves the team as it is.
+fn put(catalog: &ModelCatalog, answers: &Answers, advice: &mut Advice, slot_id: &str, id: &str) {
+    let place = answers.place.unwrap_or_default();
+    let work = answers.work.unwrap_or_default();
+    let Some(slot) = ModelSlot::parse(slot_id).filter(|slot| ADVISED.contains(slot)) else {
+        return;
+    };
+    let Some(entry) = catalog
+        .entries(slot)
+        .iter()
+        .find(|entry| entry.id == id && entry.available && fits(place, entry))
+    else {
+        return;
+    };
+    match advice.picks.iter_mut().find(|pick| pick.slot == slot.id()) {
+        // The same model as before: its reasons stay.
+        Some(pick) if pick.id == entry.id => {}
+        Some(pick) => {
+            pick.id = entry.id.clone();
+            pick.reasons = reasons_for(slot, entry, None, place, work);
+        }
+        // A slot is in the team or unfilled; an entry that fits rules out
+        // "unfilled", so there is nothing to add here.
+        None => {}
+    }
+}
+
+/// The first of `wanted` that the Chat pick, as it now stands, takes.
+fn level_taken(
+    catalog: &ModelCatalog,
+    advice: &Advice,
+    wanted: [Option<String>; 2],
+) -> Option<String> {
+    let levels: &[String] = advice
+        .pick(ModelSlot::Chat)
+        .and_then(|pick| catalog.entry(&pick.id))
+        .map(|entry| entry.facts.effort_levels.as_slice())
+        .unwrap_or_default();
+    wanted
+        .into_iter()
+        .flatten()
+        .map(|level| level.trim().to_string())
+        .find(|level| !level.is_empty() && levels.contains(level))
+}
+
+/// The team a question is about: the rules' team with what the window shows
+/// put over it. The window is not taken at its word. Each of its picks goes
+/// through the same check as a pick of the model ([`put`]), and its level
+/// stands only when the Chat pick takes it. So the model that is named under
+/// the question field is the one that is asked, and it is asked about the
+/// team the person sees.
+pub fn shown_team(
     catalog: &ModelCatalog,
     answers: &Answers,
     rules: Advice,
+    shown: &Shown,
+) -> Advice {
+    let mut advice = rules;
+    let rules_effort = advice.effort.take();
+    for (slot_id, id) in &shown.picks {
+        put(catalog, answers, &mut advice, slot_id, id);
+    }
+    advice.effort = level_taken(catalog, &advice, [shown.effort.clone(), rules_effort]);
+    advice
+}
+
+/// Put what the model answered beside the team it was asked about. A pick of
+/// the model replaces that team's pick only when the id is in the catalog,
+/// ready, in that slot and inside the chosen place. Everything else stays as
+/// it was.
+pub fn merge_reply(
+    catalog: &ModelCatalog,
+    answers: &Answers,
+    team: Advice,
     reply: &str,
     answered_by: &str,
 ) -> Advice {
-    let place = answers.place.unwrap_or_default();
-    let work = answers.work.unwrap_or_default();
     let (text, block) = split_reply(reply);
-    let mut advice = rules;
-    let rules_effort = advice.effort.take();
+    let mut advice = team;
+    let team_effort = advice.effort.take();
     let mut wanted_effort: Option<String> = None;
 
     if let Some(block) = &block {
         let picks = block.get("picks").and_then(Value::as_object);
         for (slot_id, id) in picks.into_iter().flatten() {
-            let Some(slot) = ModelSlot::parse(slot_id).filter(|slot| ADVISED.contains(slot)) else {
-                continue;
-            };
-            let Some(entry) = id.as_str().and_then(|id| {
-                catalog
-                    .entries(slot)
-                    .iter()
-                    .find(|entry| entry.id == id && entry.available && fits(place, entry))
-            }) else {
-                continue;
-            };
-            match advice.picks.iter_mut().find(|pick| pick.slot == slot.id()) {
-                // The model agrees with the rules: their reasons stay.
-                Some(pick) if pick.id == entry.id => {}
-                Some(pick) => {
-                    pick.id = entry.id.clone();
-                    pick.reasons = reasons_for(slot, entry, None, place, work);
-                }
-                // A slot is in the team or unfilled; an entry that fits rules
-                // out "unfilled", so there is nothing to add here.
-                None => {}
+            if let Some(id) = id.as_str() {
+                put(catalog, answers, &mut advice, slot_id, id);
             }
         }
         wanted_effort = block
             .get("effort")
             .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|level| !level.is_empty())
             .map(str::to_string);
     }
 
     // A level is kept only when the Chat pick, as it now stands, takes it.
-    let chat_levels: Vec<String> = advice
-        .pick(ModelSlot::Chat)
-        .and_then(|pick| catalog.entry(&pick.id))
-        .map(|entry| entry.facts.effort_levels.clone())
-        .unwrap_or_default();
-    advice.effort = [wanted_effort, rules_effort]
-        .into_iter()
-        .flatten()
-        .find(|level| chat_levels.contains(level));
+    advice.effort = level_taken(catalog, &advice, [wanted_effort, team_effort]);
 
     advice.reply = Some(text).filter(|text| !text.is_empty());
     advice.answered_by = Some(answered_by.to_string()).filter(|name| !name.is_empty());
@@ -1145,6 +1198,105 @@ mod tests {
         let advice = merge_reply(&catalog, &europe, rules, &two, "Thinker");
         assert_eq!(chat(&advice).id, SWIFT);
         assert_eq!(advice.reply.as_deref(), Some("First.\n\nThen."));
+    }
+
+    fn shown(picks: &[(&str, &str)], effort: Option<&str>) -> Shown {
+        Shown {
+            picks: picks
+                .iter()
+                .map(|(slot, id)| (slot.to_string(), id.to_string()))
+                .collect(),
+            effort: effort.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn the_next_question_goes_to_the_model_the_window_shows() {
+        let catalog = catalog();
+        let europe = answers(Work::Legal, Place::Europe, Priority::Best);
+        let rules = advise(&catalog, &Speed::new(), &europe);
+        assert_eq!(chat(&rules).id, THINKER);
+
+        // An earlier answer moved Chat to Swift; the window shows that team.
+        let first = format!("Take Swift.\n```json\n{{\"picks\":{{\"chat\":\"{SWIFT}\"}}}}\n```");
+        let after_first = merge_reply(&catalog, &europe, rules.clone(), &first, "Thinker");
+        let on_screen = shown(
+            &after_first
+                .picks
+                .iter()
+                .map(|pick| (pick.slot.as_str(), pick.id.as_str()))
+                .collect::<Vec<_>>(),
+            after_first.effort.as_deref(),
+        );
+
+        let team = shown_team(&catalog, &europe, rules.clone(), &on_screen);
+        assert_eq!(team.picks, after_first.picks, "the team the person sees");
+        assert_eq!(team.effort, after_first.effort);
+        assert_eq!(team.reply, None, "an older answer is not carried along");
+        assert_eq!(
+            model_to_ask(&catalog, &team).map(|entry| entry.id.as_str()),
+            Some(SWIFT),
+            "the model named under the question field is the one asked"
+        );
+        let prompt = question_prompt(&catalog, &Speed::new(), &europe, &team, "en");
+        assert!(prompt.contains(&format!("chat = {SWIFT}")));
+        assert!(!prompt.contains(&format!("chat = {THINKER}")));
+
+        // A reply without a block leaves the team that was asked about.
+        let second = merge_reply(&catalog, &europe, team, "Swift is fine.", "Swift");
+        assert_eq!(chat(&second).id, SWIFT);
+        assert_eq!(second.answered_by.as_deref(), Some("Swift"));
+    }
+
+    #[test]
+    fn the_window_is_not_taken_at_its_word_about_the_team() {
+        let catalog = catalog();
+        let europe = answers(Work::Legal, Place::Europe, Priority::Best);
+        let rules = advise(&catalog, &Speed::new(), &europe);
+
+        // Outside the place, not ready, unknown, another slot's model, a slot
+        // that is not advised: the rules' team stands, and so does its level.
+        for (slot, id) in [
+            ("chat", DEEP),
+            ("chat", BARN),
+            ("chat", "acme:broken:chat"),
+            ("chat", "made:up:chat"),
+            ("vision", THINKER),
+            ("embed", "x:y:vectorize"),
+            ("nothing", THINKER),
+        ] {
+            let team = shown_team(
+                &catalog,
+                &europe,
+                rules.clone(),
+                &shown(&[(slot, id)], None),
+            );
+            assert_eq!(team.picks, rules.picks, "{slot} = {id} must change nothing");
+            assert_eq!(team.effort, rules.effort);
+        }
+
+        // A level the Chat pick does not take is not kept; one it takes is.
+        let top = shown_team(&catalog, &europe, rules.clone(), &shown(&[], Some("max")));
+        assert_eq!(
+            top.effort.as_deref(),
+            Some("high"),
+            "the rules' level stays"
+        );
+        let low = shown_team(&catalog, &europe, rules.clone(), &shown(&[], Some(" low ")));
+        assert_eq!(low.effort.as_deref(), Some("low"));
+        // Nothing shown is the rules' team.
+        let none = shown_team(&catalog, &europe, rules.clone(), &Shown::default());
+        assert_eq!(none, rules);
+    }
+
+    #[test]
+    fn the_shown_team_reads_what_the_window_sends() {
+        let sent: Shown =
+            serde_json::from_str(r#"{"picks":{"chat":"other:swift:chat"},"effort":null}"#)
+                .expect("the window's team parses");
+        assert_eq!(sent, shown(&[("chat", SWIFT)], None));
+        let bare: Shown = serde_json::from_str("{}").expect("an empty team parses");
+        assert_eq!(bare, Shown::default());
     }
 
     #[test]

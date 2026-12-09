@@ -356,3 +356,48 @@ the place and the reading of the reply.
 Commands at the head of this step: `npx vitest run` 427 tests in 52 files;
 `cargo test -p synaplan-core` 353 tests; `cargo clippy --workspace
 --all-targets -- -D warnings`; `make guard-no-shell`.
+
+## 2026-12-09 — W3 after its review
+
+Four points from the review of #63, all taken.
+
+- **Two saves at once.** The team and a pick made by hand each write the
+  whole set of models, so a pick made while the team was on its way could
+  be written over, or the other way round. The project store now says
+  while a save of the models is on its way. The slot rows, the comparison,
+  the research roles, "Use this team" and "Undo" wait for it. The research
+  roles had no error line of their own; a save of theirs that fails now
+  shows in the line of the screen.
+- **A model list that never comes.** The client gives up on a connection
+  that does not open, and on nothing after that. The consultant's lookup
+  now ends after 30 seconds as a workspace that was not reached, and the
+  card offers "Try again".
+- **The next question went to the wrong model.** After an answer had moved
+  the Chat pick, the line under the field named the new model, and the app
+  asked the rules' first one about the rules' first team. A question now
+  carries the team on screen. The app checks each of its picks like a pick
+  of a model, asks the Chat pick of that team, and tells it that team.
+- **Undo gone with the team.** When the team could not be worked out
+  again, Undo and the error of a failed save were hidden with it. Both are
+  drawn on their own now.
+
+Also: the card kept no distance to the first row under it.
+
+Walked again in Chromium, the eleven steps above and these:
+
+12. An answer moves Chat from Thinker to Swift. The line under the field
+    says "Swift answers." The next question goes to Swift, with Swift as
+    the Chat model of the team it is told. The project is unchanged.
+13. "Use this team" with the save held back: every row and "Compare
+    models" are off, and come back when the team is there.
+14. A pick by hand with the save held back: "Use this team" is off until
+    it is there. Undo is then no longer offered.
+15. The team in use, then the workspace out of reach and another answer:
+    no team, the error with "Try again", and "Undo", which gives back what
+    the project held.
+
+No error on the console in any of the six runs.
+
+Commands at the head of this step: `npx vitest run` 435 tests in 52 files;
+`cargo test -p synaplan-core` 357 tests; `cargo clippy --workspace
+--all-targets -- -D warnings`; `make guard-no-shell`.

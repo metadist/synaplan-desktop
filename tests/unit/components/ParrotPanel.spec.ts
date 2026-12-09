@@ -370,6 +370,68 @@ describe('ParrotPanel', () => {
     expect(api.updateProject).toHaveBeenCalledTimes(2)
   })
 
+  it('keeps Undo in reach when the team cannot be worked out again', async () => {
+    const { wrapper } = await factory()
+    await wrapper.get('[data-testid="parrot-apply"]').trigger('click')
+    await flushPromises()
+
+    // Another answer, and this time the workspace cannot be reached.
+    vi.mocked(api.parrotAdvise).mockRejectedValue({ code: 'network', message: 'offline' })
+    await wrapper.get('[data-testid="parrot-place-europe"]').setValue(true)
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="parrot-error"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="parrot-pick-chat"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="parrot-apply"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="parrot-undo"]').exists()).toBe(true)
+
+    // An Undo that fails says so, and stays on offer.
+    vi.mocked(api.updateProject).mockRejectedValueOnce({ code: 'project_io', message: 'disk full' })
+    await wrapper.get('[data-testid="parrot-undo"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="parrot-apply-error"]').attributes('role')).toBe('alert')
+    expect(wrapper.find('[data-testid="parrot-undo"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="parrot-undo"]').trigger('click')
+    await flushPromises()
+
+    expect(api.updateProject).toHaveBeenLastCalledWith('p1', {
+      models: { ...EMPTY_MODELS, chat: DALLAS, docs: READER },
+      thinkingEffort: '',
+    })
+    expect(wrapper.find('[data-testid="parrot-undo"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="parrot-apply-error"]').exists()).toBe(false)
+  })
+
+  it('waits while a model picked by hand is being saved, and does not write over it', async () => {
+    const { wrapper, store } = await factory()
+    const byHand = deferred<Project>()
+    vi.mocked(api.updateProject).mockReturnValueOnce(byHand.promise)
+
+    // The person picks a Voice model in the list below the card.
+    const picked = { ...START.models, voice: WHISPER }
+    const saved = store.update('p1', { models: picked })
+    await flushPromises()
+
+    const apply = wrapper.get('[data-testid="parrot-apply"]')
+    expect(apply.attributes('disabled')).toBeDefined()
+    await apply.trigger('click')
+    expect(api.updateProject).toHaveBeenCalledTimes(1)
+
+    byHand.resolve({ ...START, models: picked })
+    await saved
+    await flushPromises()
+
+    // The team is written on top of that pick, not instead of it.
+    expect(apply.attributes('disabled')).toBeUndefined()
+    await apply.trigger('click')
+    await flushPromises()
+    expect(api.updateProject).toHaveBeenLastCalledWith('p1', {
+      models: { ...EMPTY_MODELS, chat: BERLIN, docs: READER, voice: WHISPER },
+      thinkingEffort: 'high',
+    })
+  })
+
   it('has nothing to give back to another project', async () => {
     const { wrapper, store } = await factory(true, [START, project('p2', { chat: BERLIN })])
     await wrapper.get('[data-testid="parrot-apply"]').trigger('click')
@@ -411,6 +473,7 @@ describe('ParrotPanel', () => {
       { work: 'everyday', place: 'europe', priority: 'best' },
       'why not the cheaper one?',
       'en',
+      { picks: { chat: BERLIN, docs: READER }, effort: 'high' },
     )
     expect(wrapper.get('[data-testid="parrot-reply"]').text()).toContain(
       'Dallas costs a tenth of Berlin',
@@ -420,6 +483,42 @@ describe('ParrotPanel', () => {
     expect(wrapper.get('[data-testid="parrot-pick-chat"]').text()).toContain('Dallas')
     expect(wrapper.get('[data-testid="parrot-pick-chat"]').text()).toContain('Lowest cost')
     expect(api.updateProject).not.toHaveBeenCalled()
+  })
+
+  it('asks the model the team now names, about the team on screen', async () => {
+    vi.mocked(api.parrotAsk).mockResolvedValue(
+      team({
+        picks: [
+          { slot: 'chat', id: DALLAS, reasons: ['low_cost'] },
+          { slot: 'docs', id: READER, reasons: ['in_europe', 'only_choice'] },
+        ],
+        effort: null,
+        reply: 'Dallas is the cheaper one.',
+        answeredBy: 'Berlin',
+      }),
+    )
+    const { wrapper } = await factory()
+    const ask = async (question: string) => {
+      await wrapper.get('[data-testid="parrot-question-input"]').setValue(question)
+      await wrapper.get('[data-testid="parrot-question"]').trigger('submit')
+      await flushPromises()
+    }
+
+    await ask('which one costs less?')
+    // The answer moved Chat to Dallas, so Dallas is who the next question goes to.
+    expect(wrapper.get('[data-testid="parrot-ask-note"]').text()).toContain('Dallas answers.')
+
+    await ask('and is it fast?')
+
+    expect(api.parrotAsk).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(api.parrotAsk).mock.calls[0][3]).toEqual({
+      picks: { chat: BERLIN, docs: READER },
+      effort: 'high',
+    })
+    expect(vi.mocked(api.parrotAsk).mock.calls[1][3]).toEqual({
+      picks: { chat: DALLAS, docs: READER },
+      effort: null,
+    })
   })
 
   it('has nobody to ask when no Chat model fits the answers', async () => {

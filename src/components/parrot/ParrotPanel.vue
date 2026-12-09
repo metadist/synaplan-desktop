@@ -98,7 +98,7 @@ watch(
         :name-of="parrot.nameOf"
         :loading="parrot.loading.value"
         :error="parrot.error.value"
-        :applying="parrot.applying.value"
+        :busy="parrot.saving.value"
         :apply-error="parrot.applyError.value"
         :can-apply="parrot.canApply.value"
         :can-undo="parrot.canUndo.value"
@@ -124,6 +124,7 @@ watch(
 
 <style scoped>
 .parrot {
+  margin-bottom: 1rem;
   padding: 0.9rem 1.1rem;
 }
 .parrot.open {

@@ -607,9 +607,40 @@ pub async fn fetch_catalog_unless_cancelled(
     http::unless_cancelled(fetch_catalog(base_url, key), cancel).await
 }
 
+/// [`fetch_catalog`] with an end. The client gives up on a connection that
+/// does not open, and on nothing after that: a workspace that takes the
+/// request and never answers would hold the caller for good. After `limit`
+/// the lookup ends as one the workspace could not be reached for.
+pub async fn fetch_catalog_within(
+    base_url: &str,
+    key: &str,
+    limit: std::time::Duration,
+) -> Result<ModelCatalog, CatalogError> {
+    tokio::time::timeout(limit, fetch_catalog(base_url, key))
+        .await
+        .unwrap_or(Err(CatalogError::Network))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_lookup_with_an_end_does_not_wait_for_a_workspace_that_never_answers() {
+        let (base, _over) = http::silent_server();
+
+        let ended = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            fetch_catalog_within(&base, "not-a-key", std::time::Duration::from_millis(80)),
+        )
+        .await;
+
+        assert_eq!(
+            ended,
+            Ok(Err(CatalogError::Network)),
+            "the lookup must end by itself, as a workspace that was not reached"
+        );
+    }
 
     #[tokio::test]
     async fn stop_ends_a_lookup_the_workspace_never_answers() {

@@ -711,22 +711,33 @@ export interface ParrotAdvice {
   answeredBy: string | null
 }
 
+/**
+ * The team on screen when a question is typed: use to model, and the level.
+ * After an earlier answer it can differ from what the rules give.
+ */
+export interface ParrotShown {
+  picks: Partial<Record<ModelSlot, string>>
+  effort: string | null
+}
+
 /** The team the rules give for these answers. No model is asked, nothing is changed. */
 export function parrotAdvise(answers: ParrotAnswers): Promise<ParrotAdvice> {
   return invoke<ParrotAdvice>('parrot_advise', { answers })
 }
 
 /**
- * One typed question about the choice. The Chat pick of the team answers it;
- * it is sent the question, the answers and the model list, and nothing of a
- * project. The team comes back as the answer leaves it. Nothing is changed.
+ * One typed question about the choice. It is about the team on screen, and
+ * the Chat pick of that team answers it; it is sent the question, the answers
+ * and the model list, and nothing of a project. The team comes back as the
+ * answer leaves it. Nothing is changed.
  */
 export function parrotAsk(
   answers: ParrotAnswers,
   question: string,
   language: string,
+  team: ParrotShown,
 ): Promise<ParrotAdvice> {
-  return invoke<ParrotAdvice>('parrot_ask', { answers, question, language })
+  return invoke<ParrotAdvice>('parrot_ask', { answers, question, language, team })
 }
 
 /**
