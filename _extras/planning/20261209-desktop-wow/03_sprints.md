@@ -100,7 +100,9 @@ band), new `ModelCard.vue`, new `ModelPicker.vue`, `ModelSlotRow.vue`,
 **Tests first.** Rust: an entry without facts parses and reports "unknown"
 for each; `effort_for(model, wanted)` returns the level only when listed;
 the body carries `output_config.effort` then and not otherwise; the speed
-file keeps a rolling mean and ignores turns with web search. TS: price and
+file keeps the last 20 measurements per model, drops the oldest, gives the
+same figures after it is written and read again, and ignores turns with web
+search. TS: price and
 speed bands at their boundaries; the Europe filter keeps `DE`, `FR`, `EU`
 and local models and drops `US` and unknown; a catalog without facts hides
 the filters and shows the notice. Component: picking a model in the picker
@@ -141,15 +143,17 @@ that names its model. Repeat with a catalog without facts.
 
 ## W4 — Build a website and open it (desktop)
 
-**Goal.** Do: a site turn (`02` §6) that ends with a checked folder of
-linked pages, a card in the chat, and the index open in the browser. Do
-not: start a server, load remote resources, or open anything when the check
-fails.
+**Goal.** Do: a site turn (`02` §6) that ends with a checked and sealed
+folder of linked pages, a card in the chat, and the index open in the
+browser. Do not: start a server, let a page load anything from outside its
+folder, or open anything — by itself or from the card — when `may_open`
+says no.
 
-**Touches.** New `synaplan-core/src/site.rs` (slug, instruction, link
-scanner, report), `agent.rs` (a hook after the model stops, the larger
-budget), `agent_tools.rs` (the instruction slot), `commands/` (site turn,
-`turn://site`, `read_site`), `config.rs` or UI prefs (the switch),
+**Touches.** New `synaplan-core/src/site.rs` (slug, instruction, scanner
+for links and remote uses, the seal, report, `may_open`), `agent.rs` (a hook
+after the model stops, the larger budget), `agent_tools.rs` (the instruction
+slot), `commands/` (site turn, `turn://site`, `read_site`, `open_site`),
+`config.rs` or UI prefs (the switch),
 `src/lib/turnRouting.ts` (`isSiteRequest`), `useStreamTurn.ts`, new
 `SiteCard.vue`, `ChatThread.vue`, `SettingsView.vue`, five locale files,
 mock server (a scripted three-page site), a use case in
@@ -158,15 +162,27 @@ mock server (a scripted three-page site), a use case in
 **Tests first.** Rust: the scanner finds `href` and `src` in single, double
 and no quotes, ignores `https:`, `mailto:`, `tel:`, `data:` and `#`
 anchors, resolves `./`, `../` and query strings, and refuses a target
-outside the folder; a missing page is `broken`; a remote stylesheet is
-`remote`; the slug is unique. TS: `isSiteRequest` in five languages, and not
-for "what is a website?". Component: the card lists pages and its Open
-button calls `open_path` with the index.
+outside the folder; a missing page is `broken`; the slug is unique. Each of
+these is `remote`: a remote stylesheet, a remote `srcset`, `@import` and
+`url(…)` in a `.css` file and in a `<style>` block, a `fetch('https://…')`
+in a `<script>` block and in a `.js` file, a `<base href>`, a meta refresh;
+an `<a href="https://…">` is not. The seal: it is written as the first
+element of `<head>`, replaces a policy line the model wrote, is added to a
+page without `<head>`, and writing it twice changes nothing. `may_open` is
+false for each of: no index, one broken link, one remote use, one page
+without the seal. `open_site` checks the files again and refuses a site
+whose page was changed after the turn. TS: `isSiteRequest` in five
+languages, and not for "what is a website?". Component: the card lists
+pages; its Open button calls `open_site`; with a remote use the button is
+off and the card names the file.
 
 **Walk.** "Create a website that looks like a fine jeweller's but sells
 furniture" on the local stack with two different Chat models: the browser
 opens, every navigation link works, the references are links. Turn the
-switch off and repeat: nothing opens, the card is there.
+switch off and repeat: nothing opens, the card is there. With Playwright,
+open a sealed test site from `file://` in Chromium, Firefox and WebKit: its
+own style sheet and pictures load, and a `fetch` to a remote address in a
+page is refused.
 
 **Exit.** The owner's sentence leads to a clickable site in the browser.
 

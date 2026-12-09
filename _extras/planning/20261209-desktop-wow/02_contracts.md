@@ -11,10 +11,11 @@ An entry keeps today's seven fields. It may also carry:
 | ----- | ---- | ------- | ------------ |
 | `description` | string | The catalog's one-line description, in English | No description |
 | `quality` | number 0–10 | The catalog's quality figure | Unknown |
-| `priceIn`, `priceOut` | number | USD per million tokens in and out (text models) | Unknown |
-| `priceKnown` | boolean | `false`: the row has no published price. Then both prices are absent | Unknown |
-| `country` | string | ISO 3166-1 alpha-2 in upper case, or `EU`. Where the provider processes the data | Not published |
-| `local` | boolean | `true`: the model runs on the operator's own machines. `country` is then absent | `false` |
+| `priceKnown` | boolean | Always sent. `false`: the row has no published price. Then the four price fields are absent | — |
+| `priceIn`, `priceOut` | number | USD in and out, per the unit beside it | Unknown |
+| `priceInUnit`, `priceOutUnit` | string | The catalog's unit. `per1M` is one million tokens. A model that is not text has another unit (`perImage`, `persec`, …). The app shows a price only for `per1M` | Unknown |
+| `country` | string | ISO 3166-1 alpha-2 in upper case, or `EU`. Where the model processes the data | Not published |
+| `local` | boolean | `true`: the model runs on the operator's own machines. `country` may stand beside it when the row names one | `false` |
 | `features` | string[] | The catalog's feature names (`reasoning`, `vision`, `tool_use`, …) | None listed |
 | `contextWindow` | integer | Tokens in and out together | Unknown |
 | `effortLevels` | string[] | Thinking levels the gateway maps for this model on `POST /v1/messages`, cheapest first. Names from `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` | No level can be set |
@@ -22,10 +23,14 @@ An entry keeps today's seven fields. It may also carry:
 
 Rules on the server:
 
-- `country` and `local` come from the row's `meta.jurisdiction` when it has
-  one (`local` → `local: true`), else from the provider's branding
-  (`circle-flags:<cc>` → `CC`, a local provider → `local: true`,
-  `circle-flags:un` → neither field).
+- A provider that runs on the operator's machines gives `local: true`. The
+  row's `meta.jurisdiction` comes next and wins over the provider's flag:
+  `local` → `local: true`, a country code → `country`. Without it the
+  provider's flag decides (`circle-flags:<cc>` → `CC`, `circle-flags:un` →
+  no country).
+- The entries come in the server's order, best first (quality, then the
+  catalog's rating). `quality` is 10 for many models, so the app ranks by
+  that order and not by the figure.
 - `effortLevels` is listed only where a level sent in the body reaches the
   provider: Anthropic models with a ladder, OpenAI models on the Responses
   route, Gemini models that take a thinking level. Every other route strips
@@ -108,12 +113,23 @@ interface TurnStepEvent {
 Speed, measured by the app, kept in `model-speed.json` in the config folder:
 
 ```jsonc
-{ "version": 1, "models": { "<catalog key>": { "turns": 12, "firstWordMs": 840, "wordsPerSecond": 31.5 } } }
+{
+  "version": 1,
+  "models": {
+    "<catalog key>": {
+      // The last 20 counted turns, oldest first. Nothing else is stored.
+      "samples": [{ "firstWordMs": 840, "words": 212, "streamMs": 6730 }]
+    }
+  }
+}
 ```
 
-A rolling mean over the last 20 turns per model. Only plain chat turns
-without web search and without a thinking step count, so one model's figure
-is comparable with another's.
+The file holds the measurements and no mean. A new turn is added at the end
+and the oldest is dropped past 20, so the figures are the same before and
+after a restart. The two figures the window shows are worked out when the
+file is read: the mean of `firstWordMs`, and the sum of `words` over the sum
+of `streamMs`. Only plain chat turns without web search and without a
+thinking step count, so one model's figure is comparable with another's.
 
 ## 5. W3 — the parrot
 
@@ -176,16 +192,65 @@ pub struct SiteReport {
     pub title: String,              // <title> of index.html
     pub pages: Vec<SitePage>,       // every .html file, index first
     pub broken: Vec<BrokenLink>,    // page, target
-    pub remote: Vec<String>,        // src/href of scripts, styles, images that leave the folder
+    pub remote: Vec<RemoteUse>,     // file, what was found: anything that would load from outside the folder
+    pub sealed: bool,               // every page carries the app's policy line
+}
+
+impl SiteReport {
+    /// The one rule for opening a site. Nothing else decides it.
+    pub fn may_open(&self) -> bool {
+        self.index.is_some() && self.broken.is_empty() && self.remote.is_empty() && self.sealed
+    }
 }
 ```
 
-- After the model stops, `check_site` runs. With a missing index, a broken
-  link or a remote resource the model gets the list and one more round, at
-  most twice.
+**A site is offline.** A page loads nothing from outside its folder. Two
+things hold that, and the second does not rely on the first being complete.
+
+1. **The scan.** `check_site` reads every `.html`, `.css`, `.js` and `.svg`
+   file in the folder, not only two attributes. `remote` lists:
+   - `src`, `srcset`, `poster`, `data` and `action` on any element, and
+     `href` on `link` and `base`, when the target leaves the folder;
+   - `@import` and `url(…)` in a style sheet, a `<style>` block or a `style`
+     attribute, unless the target is in the folder or a `data:` URL;
+   - `<meta http-equiv="refresh">` with an address;
+   - in script (a `.js` file, a `<script>` block, an `on…` attribute): any
+     text that starts with `http://`, `https://`, `//`, `ws://` or `wss://`.
+
+   An `<a href="https://…">` is not on the list. It loads nothing. The person
+   follows it, and the references are made of such links.
+2. **The seal.** Before a site may open, the app writes its own policy line
+   as the first element of `<head>` in every page and removes any other
+   policy line the page had:
+
+   ```html
+   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; media-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'">
+   ```
+
+   The browser then refuses a `fetch()`, a remote `@import`, a remote font
+   and a form post, also where the scan missed one. `sealed` is true when
+   every page carries exactly this line. W4 opens a sealed test site from
+   `file://` in Chromium, Firefox and WebKit and asserts two things: the
+   site's own style sheet and pictures load, and a `fetch` to a remote
+   address is refused. The directive list above is the proposal; the list
+   that passes that test in all three is the one that ships, and this
+   section is updated with it.
+
+**One gate.** `may_open` is the only rule, and three places ask it:
+
+- After the model stops, `check_site` runs and seals. With a missing index,
+  a broken link or a remote use the model gets the list and one more round,
+  at most twice.
 - `turn://site` carries the report. The window opens `index` in the browser
-  when `broken` is empty, the index exists, and the setting is on. The card
-  shows the preview, the pages, Open and Show in folder.
+  by itself only when `may_open` holds and the setting is on.
+- The card's Open button calls `open_site`. That command runs `check_site`
+  again on the files as they are on disk now and opens only when `may_open`
+  holds, so a page changed after the turn does not slip through. When it
+  does not hold, Open is off, the card lists what is wrong (missing pages,
+  remote uses by file), and Show in folder stays. The folder is the
+  person's own: they can open a file from there by hand.
+
+The card shows the preview, the pages, Open and Show in folder.
 - `ChatArtifact` gains `kind: 'site'` with `path` = the index. The card
   reads the pages again from disk through `read_site`.
 - Output budget for a site turn: the catalog's `maxOutput`, at most 16,384,
