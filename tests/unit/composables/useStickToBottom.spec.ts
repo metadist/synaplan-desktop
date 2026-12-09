@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import { useStickToBottom } from '@/composables/useStickToBottom'
@@ -7,14 +7,19 @@ import { useStickToBottom } from '@/composables/useStickToBottom'
  * A list 100 high whose text is `height` long. jsdom lays nothing out, so
  * the sizes are given, and the top is kept inside them as a browser does.
  */
-function mountList(height: number) {
+function mountList(height: number, messages = 0) {
   const size = { height }
   const Host = defineComponent({
     setup(_, { expose }) {
       const list = ref<HTMLElement | null>(null)
       const stick = useStickToBottom(list)
       expose(stick)
-      return () => h('div', { ref: list })
+      return () =>
+        h(
+          'div',
+          { ref: list },
+          Array.from({ length: messages }, (_, n) => h('p', { key: n })),
+        )
     },
   })
   const wrapper = mount(Host, { attachTo: document.body })
@@ -120,5 +125,97 @@ describe('useStickToBottom', () => {
     el.scrollTop = 0
     el.dispatchEvent(new Event('scroll'))
     expect(stick.following).toBe(true)
+  })
+
+  describe('a message that changes its height by itself', () => {
+    /** The browser's observer, with the moment it reports left to the test. */
+    class Heights {
+      static made: Heights[] = []
+      watched: Element[] = []
+      constructor(private readonly report: () => void) {
+        Heights.made.push(this)
+      }
+      observe(el: Element): void {
+        this.watched.push(el)
+      }
+      unobserve(): void {}
+      disconnect(): void {
+        this.watched = []
+      }
+      /** A watched message got another height. */
+      changed(): void {
+        this.report()
+      }
+    }
+    /** The list's children changed: the browser tells that a moment later. */
+    const told = () => new Promise<void>((done) => setTimeout(done, 0))
+
+    beforeEach(() => {
+      Heights.made = []
+      vi.stubGlobal('ResizeObserver', Heights)
+    })
+    afterEach(() => {
+      vi.unstubAllGlobals()
+    })
+
+    it('follows a preview that loads after the turn, while the person is at the end', async () => {
+      const { el, size, stick } = mountList(500, 2)
+      await stick.scrollToBottom(true)
+      expect(Heights.made[0].watched).toHaveLength(2)
+
+      // No new text and no scroll: a card in the last answer got taller.
+      size.height = 860
+      Heights.made[0].changed()
+
+      expect(el.scrollTop).toBe(760)
+      expect(stick.following).toBe(true)
+    })
+
+    it('leaves the view where the person reads', async () => {
+      const { el, size, stick, scrollTo } = mountList(500, 2)
+      await stick.scrollToBottom(true)
+      await scrollTo(120)
+
+      size.height = 860
+      Heights.made[0].changed()
+
+      expect(el.scrollTop).toBe(120)
+      expect(stick.following).toBe(false)
+    })
+
+    it('sees a move up that the browser has not reported yet', async () => {
+      const { el, size, stick } = mountList(900, 2)
+      await stick.scrollToBottom(true)
+
+      el.scrollTop = 300
+      size.height = 1260
+      Heights.made[0].changed()
+
+      expect(el.scrollTop).toBe(300)
+      expect(stick.following).toBe(false)
+    })
+
+    it('watches a message that joins the list later', async () => {
+      const { el } = mountList(500, 1)
+      expect(Heights.made[0].watched).toHaveLength(1)
+
+      const answer = document.createElement('p')
+      el.appendChild(answer)
+      await told()
+
+      expect(Heights.made[0].watched).toHaveLength(2)
+      expect(Heights.made[0].watched).toContain(answer)
+    })
+
+    it('stops watching when the list is gone', async () => {
+      const { wrapper, el, size, stick } = mountList(500, 2)
+      await stick.scrollToBottom(true)
+      wrapper.unmount()
+      expect(Heights.made[0].watched).toEqual([])
+
+      size.height = 860
+      Heights.made[0].changed()
+      expect(el.scrollTop).toBe(400)
+    })
   })
 })
