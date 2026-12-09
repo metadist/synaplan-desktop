@@ -7,19 +7,20 @@ import { useStickToBottom } from '@/composables/useStickToBottom'
  * A list 100 high whose text is `height` long. jsdom lays nothing out, so
  * the sizes are given, and the top is kept inside them as a browser does.
  */
-function mountList(height: number, messages = 0) {
+function mountList(height: number, messages = 0, welcome = false) {
   const size = { height }
   const Host = defineComponent({
     setup(_, { expose }) {
       const list = ref<HTMLElement | null>(null)
-      const stick = useStickToBottom(list)
+      const stick = welcome
+        ? useStickToBottom(list, (child) => child.tagName === 'P')
+        : useStickToBottom(list)
       expose(stick)
       return () =>
-        h(
-          'div',
-          { ref: list },
-          Array.from({ length: messages }, (_, n) => h('p', { key: n })),
-        )
+        h('div', { ref: list }, [
+          ...(welcome ? [h('section', { key: 'welcome' })] : []),
+          ...Array.from({ length: messages }, (_, n) => h('p', { key: n })),
+        ])
     },
   })
   const wrapper = mount(Host, { attachTo: document.body })
@@ -205,6 +206,20 @@ describe('useStickToBottom', () => {
 
       expect(Heights.made[0].watched).toHaveLength(2)
       expect(Heights.made[0].watched).toContain(answer)
+    })
+
+    it('watches messages only: what else stands in the list is read from its top', async () => {
+      // An empty chat: the welcome, and no message yet.
+      const empty = mountList(100, 0, true)
+      expect(Heights.made[0].watched).toEqual([])
+      // The welcome grows past the view; nothing reports it and nothing moves.
+      empty.size.height = 160
+      expect(empty.el.scrollTop).toBe(0)
+
+      const answer = document.createElement('p')
+      empty.el.appendChild(answer)
+      await told()
+      expect(Heights.made[0].watched).toEqual([answer])
     })
 
     it('stops watching when the list is gone', async () => {

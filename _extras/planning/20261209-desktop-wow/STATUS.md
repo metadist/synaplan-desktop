@@ -814,5 +814,9 @@ its turn: without the change the view stood 365 px short of the end
 and a second card while reading further up moves nothing. The six steps
 of the walk pass unchanged.
 
-Commands: `npx vitest run` 540 tests in 60 files; `npm run lint`; `npm run
+Only messages are watched. The welcome of an empty chat and the task
+cards stand in the same list; a card that joins them late would otherwise
+have moved an empty chat to its end and cut the top of the welcome.
+
+Commands: `npx vitest run` 541 tests in 60 files; `npm run lint`; `npm run
 type-check`.
