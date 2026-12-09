@@ -488,6 +488,26 @@ As built:
 It selects four starter prompts on the empty chat, the first-steps card, and
 the parrot's first answer. It is not sent to the workspace.
 
+### The comfortable chat, as built (first part of W5)
+
+Nothing here changes what the app tells the window. It is the window's own.
+
+| Point | Rule |
+| ----- | ---- |
+| A link in an answer | A click, Enter on it, or the middle button opens it in the browser through `open_url`. The window never follows a link itself. Only `http://` and `https://` open; anything else does nothing. The button of the context menu opens nothing |
+| What is a link | A link written as one, or a full address. A bare name with a dot is text: `summary.md` and `main.py` are file names, not sites (`withAnswerLinks`: linkify without fuzzy links and mail addresses) |
+| Sources | Under a finished answer with web links: one chip for each page, numbered in the order the answer names them, with the site's name (the host without `www.`). Two links into one page (they differ only after `#`) are one source. Eight are shown, the rest are counted. `sourcesOf` in `src/lib/sources.ts` |
+| Following | New text moves the view only while the person is at the end (within 48 px). A move upwards ends that; coming back to the end, or "Jump to latest", starts it again. Sending a message and opening a chat go to the end whatever was read before. `useStickToBottom` |
+| Who moves the view | The person and the component only. The list turns the browser's scroll anchoring off (`overflow-anchor: none`): with it on, a step list that folds above the view moves the view up by itself, and that would count as the person's move |
+| The end of a turn | What a turn leaves when it ends (the receipt, the sources, the next steps) is followed like its words: only while the person is at the end |
+| The row under the last answer | Only under the last message, when it is an answer with words to a question, and no turn runs. "Ask again" takes the last exchange out and sends the same question; the old answer comes back when the question did not go out. After a turn that was stopped or failed the row offers only that |
+| A next step | "Shorter", "More detail", "As a table", and "Check the sources" where the project searches the web. Each sends one sentence as the person's next message, in the language of the window. What the person had typed stays in the field |
+| A send that reads first | In a project with skills a send may first read what the message asks (`02` §6). A pick waits for that, and one pick runs at a time (`useFollowUps`) |
+
+Not in this part: the purpose and its starters, edit and resend, Continue
+for an answer that was cut off (the app does not yet tell the window why an
+answer ended), and the next step "turn into a document".
+
 ## 8. W6 — the local gateway
 
 - Listener: `127.0.0.1:<port>`, port kept in the config, default chosen by

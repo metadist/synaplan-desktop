@@ -3,14 +3,17 @@ import { computed, nextTick, onUpdated, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import MarkdownIt from 'markdown-it'
 import DOMPurify from 'dompurify'
+import * as api from '@/services/tauri'
 import { escapeHtml, isRenderableImageSrc } from '@/composables/useChatMarkdown'
+import { isWebLink, withAnswerLinks } from '@/lib/sources'
 
 const props = defineProps<{ content: string }>()
+const emit = defineEmits<{ failed: [error: unknown] }>()
 
 const { t } = useI18n()
 const root = ref<HTMLElement | null>(null)
 
-const md = new MarkdownIt({ linkify: true, breaks: true })
+const md = withAnswerLinks(new MarkdownIt({ linkify: true, breaks: true }))
 
 md.renderer.rules.image = (tokens, idx) => {
   const token = tokens[idx]
@@ -32,6 +35,26 @@ const html = computed(() =>
     ADD_ATTR: ['class'],
   }),
 )
+
+/**
+ * A link in an answer opens in the browser. It never loads in this window:
+ * the app would be gone behind a web page, with no way back. Anything that
+ * is not a web address does nothing. The middle button opens a link like the
+ * first one; the button of the context menu opens nothing.
+ */
+const MIDDLE_BUTTON = 1
+function onLinkClick(event: MouseEvent): void {
+  const link = event.target instanceof Element ? event.target.closest('a') : null
+  if (!link || !root.value?.contains(link)) {
+    return
+  }
+  event.preventDefault()
+  const href = link.getAttribute('href') ?? ''
+  const opens = event.type === 'click' || event.button === MIDDLE_BUTTON
+  if (opens && isWebLink(href)) {
+    api.openUrl(href).catch((error: unknown) => emit('failed', error))
+  }
+}
 
 function bindImageErrors(): void {
   const el = root.value
@@ -64,7 +87,14 @@ onUpdated(bindImageErrors)
 
 <template>
   <!-- eslint-disable-next-line vue/no-v-html -->
-  <div ref="root" class="markdown" data-testid="message-text" v-html="html"></div>
+  <div
+    ref="root"
+    class="markdown"
+    data-testid="message-text"
+    @click="onLinkClick"
+    @auxclick="onLinkClick"
+    v-html="html"
+  ></div>
 </template>
 
 <style scoped>

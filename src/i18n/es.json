@@ -298,6 +298,23 @@
       "scriptOff": "Se encontró script en {files}. Un sitio se abre con el script desactivado, así que lo que depende de él no hace nada. Pide en este chat que se haga sin script.",
       "more": "y {count} más",
       "fixHint": "Pide en este chat que lo arregle. Después el sitio se abre desde aquí."
+    },
+    "jumpLatest": "Ir a lo último",
+    "sources": "Fuentes",
+    "sourcesMore": "y {count} más",
+    "sourceOpen": "Abrir {site} en el navegador",
+    "next": {
+      "label": "Qué sigue",
+      "again": "Preguntar de nuevo",
+      "againHint": "Quita esta respuesta y vuelve a hacer la misma pregunta",
+      "shorter": "Más corto",
+      "shorterText": "Dámelo otra vez, más corto.",
+      "detail": "Más detalle",
+      "detailText": "Entra en más detalle sobre eso.",
+      "table": "Como tabla",
+      "tableText": "Muéstralo como una tabla.",
+      "sources": "Comprobar las fuentes",
+      "sourcesText": "Comprueba eso con fuentes de la web y nómbralas."
     }
   },
   "nav": {

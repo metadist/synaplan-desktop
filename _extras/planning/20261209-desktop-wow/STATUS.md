@@ -12,7 +12,7 @@ dated entry, not a chat message.
 | W2 | in review | [#62](https://github.com/metadist/synaplan-desktop/pull/62) | Model facts, picker, thinking level, measured speed |
 | W3 | in review | [#63](https://github.com/metadist/synaplan-desktop/pull/63) | The parrot |
 | W4 | in review | [#64](https://github.com/metadist/synaplan-desktop/pull/64) | Website of several pages, opened in the browser |
-| W5 | planned | — | Guided start and a more comfortable chat |
+| W5 | first part in review | [#65](https://github.com/metadist/synaplan-desktop/pull/65) | A more comfortable chat: links and sources, calm scrolling, ask again, next steps. The guided start follows |
 | W6 | planned | — | Local gateway for Claude Code |
 
 ---
@@ -627,3 +627,70 @@ Commands at the head of this step: `npx vitest run` 469 tests in 54 files; `npm
 run lint`; `npm run type-check`; `cargo test -p synaplan-core` 404 tests;
 `cargo test -p synaplan-desktop` 7 tests; `cargo clippy --workspace
 --all-targets -- -D warnings`; `make guard-no-shell`.
+
+## 2026-12-09 — W5, first part: built and walked
+
+Four of the six points of W5, each small and complete. `02` §7 says the
+rules. Nothing in the app's commands changed: this part is the window's.
+
+- **Links open.** A link in an answer was an ordinary link: the window
+  itself followed it, and a window that has left the app has no way back.
+  A click now opens the browser. A file name is no link any more:
+  `summary.md` was drawn as a link, and `.md` is the domain of Moldova.
+- **Sources.** Under a finished answer with web links: numbered chips with
+  the name of each site, one for each page.
+- **Calm scrolling.** New text follows only while the person is at the
+  end. Further up, the view stays and "Jump to latest" appears.
+- **Ask again and next steps.** A row under the last answer: "Ask again",
+  "Shorter", "More detail", "As a table", and "Check the sources" where
+  the project searches the web.
+
+Two things found while building it:
+
+- A view that follows by where it stands loses the end by itself: while an
+  answer is written, the text grows between two looks. Following now ends
+  only on a move upwards, which growing text never causes.
+- In Chromium the view still moved up by itself at the end of a turn: the
+  list of steps above the answer folds into one line, and the browser's
+  scroll anchoring keeps the text in view by moving the view. The list
+  turns that off, so only the person and the component move it.
+
+Walked in Chromium against the dev server with the demo stand-in:
+
+1. "How hard is oak?" with an answer that holds three links and two file
+   names. The file names are text. Two chips for three links: two of the
+   links lead into one page. A click on a link and on a chip each open the
+   browser through the app; the window stays where it is.
+2. A long answer of 150 paragraphs. At the end the view follows. After a
+   scroll up to 400 px it stays there while more than 300 px of text
+   arrive, and "Jump to latest" is shown. A click goes to the end, the
+   button leaves, and the view is at the end when the turn is over, with
+   the receipt and the row of next steps in view.
+3. "Ask again": the long answer is replaced by a new one, and the question
+   stands once.
+4. With "half a thought" typed in the field, "As a table": "Show that as
+   a table." goes out as the next message, the answer is a table, and the
+   field still holds "half a thought".
+5. German: the row and the sources are worded in German.
+
+No error on the console in any of them.
+
+Limits, said plainly:
+
+- Not in this part: the purpose with its starters and first steps, edit
+  and resend, Continue, and "turn into a document". Continue needs the
+  app to tell the window that an answer was cut off, which it does not do
+  yet.
+- A next step is a sentence sent as the person's message. The model reads
+  it like any other; nothing else tells it what "shorter" means.
+- "Ask again" in a project with skills that has no consent yet brings up
+  the consent dialog first; the old answer then stays, and the question
+  stands a second time under it once the person has answered.
+- With scroll anchoring off, a person who reads further up sees the text
+  move once when something above it changes its height. That happens at
+  the end of a turn, when the steps of the answer fold.
+- Walked in Chromium only, not in the WebKit window the app has on macOS
+  and Linux.
+
+Commands at the head of this step: `npx vitest run` 514 tests in 59 files; `npm
+run lint`; `npm run type-check`; `npm run build`. No Rust file changed.

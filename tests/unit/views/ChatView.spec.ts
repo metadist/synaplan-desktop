@@ -2027,4 +2027,79 @@ describe('ChatView', () => {
     expect(api.sendAgentChat).not.toHaveBeenCalled()
     expect(api.sendChat).toHaveBeenCalledWith('p3', [{ role: 'user', content: 'Ping' }], null)
   })
+
+  describe('the row under the last answer', () => {
+    const plain = { ...withModel, enabledSkills: [] }
+
+    /** Ask `text` and let the model answer `answer`. */
+    async function exchange(
+      wrapper: Awaited<ReturnType<typeof factory>>,
+      text: string,
+      answer: string,
+    ): Promise<void> {
+      await wrapper.find('textarea').setValue(text)
+      await wrapper.find('button.btn-primary').trigger('click')
+      await flushPromises()
+      await answerWith(answer)
+    }
+
+    async function answerWith(answer: string): Promise<void> {
+      h.tokenCb?.(answer)
+      h.doneCb?.()
+      await flushPromises()
+    }
+
+    const lastWire = () => vi.mocked(api.sendChat).mock.calls.at(-1)?.[1]
+
+    it('asks the same question again in place of the answer it had', async () => {
+      const wrapper = await factory(plain, [plain])
+      await flushPromises()
+      await exchange(wrapper, 'What is oak?', 'A soft wood.')
+      expect(wrapper.find('[data-testid="chat-next"]').exists()).toBe(true)
+
+      await wrapper.get('[data-testid="chat-next-again"]').trigger('click')
+      await flushPromises()
+
+      // The question goes out alone: the answer it had is not part of the chat any more.
+      expect(api.sendChat).toHaveBeenCalledTimes(2)
+      expect(lastWire()).toEqual([{ role: 'user', content: 'What is oak?' }])
+      expect(wrapper.text()).not.toContain('A soft wood.')
+      // No row while the new answer is written.
+      expect(wrapper.find('[data-testid="chat-next"]').exists()).toBe(false)
+
+      await answerWith('A hard wood.')
+      expect(wrapper.findAll('.msg.user')).toHaveLength(1)
+      expect(wrapper.text()).toContain('A hard wood.')
+    })
+
+    it('sends a request as the next message and gives the draft back', async () => {
+      const wrapper = await factory(plain, [plain])
+      await flushPromises()
+      await exchange(wrapper, 'What is oak?', 'A hard wood.')
+      await wrapper.find('textarea').setValue('half a thought')
+
+      await wrapper.get('[data-testid="chat-next-table"]').trigger('click')
+      await flushPromises()
+
+      expect(lastWire()).toEqual([
+        { role: 'user', content: 'What is oak?' },
+        { role: 'assistant', content: 'A hard wood.' },
+        { role: 'user', content: 'Show that as a table.' },
+      ])
+      expect(composerText(wrapper)).toBe('half a thought')
+    })
+
+    it('offers to check the sources only in a project that searches the web', async () => {
+      const web = { ...plain, webSearch: true }
+      const wrapper = await factory(web, [web])
+      await flushPromises()
+      await exchange(wrapper, 'What is oak?', 'A hard wood.')
+      expect(wrapper.find('[data-testid="chat-next-sources"]').exists()).toBe(true)
+
+      const offline = await factory(plain, [plain])
+      await flushPromises()
+      await exchange(offline, 'What is oak?', 'A hard wood.')
+      expect(offline.find('[data-testid="chat-next-sources"]').exists()).toBe(false)
+    })
+  })
 })

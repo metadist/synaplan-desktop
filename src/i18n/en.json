@@ -298,6 +298,23 @@
       "scriptOff": "Found script in {files}. A site opens with script turned off, so whatever is built with it does nothing. Ask in this chat to do it without script.",
       "more": "and {count} more",
       "fixHint": "Ask in this chat to fix it. The site then opens from here."
+    },
+    "jumpLatest": "Jump to latest",
+    "sources": "Sources",
+    "sourcesMore": "and {count} more",
+    "sourceOpen": "Open {site} in the browser",
+    "next": {
+      "label": "What next",
+      "again": "Ask again",
+      "againHint": "Removes this answer and asks the same question again",
+      "shorter": "Shorter",
+      "shorterText": "Give me that again, shorter.",
+      "detail": "More detail",
+      "detailText": "Go into more detail on that.",
+      "table": "As a table",
+      "tableText": "Show that as a table.",
+      "sources": "Check the sources",
+      "sourcesText": "Check that against sources on the web and name them."
     }
   },
   "nav": {

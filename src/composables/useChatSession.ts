@@ -28,7 +28,7 @@ export function useChatSession(options: {
   clock: TurnClock
   threadAssistantId: Ref<number | null>
   chatModel: ComputedRef<string>
-  scrollToBottom: () => Promise<void>
+  scrollToBottom: (force?: boolean) => Promise<void>
   focusComposer: () => void
 }) {
   const { t, locale } = useI18n()
@@ -238,7 +238,7 @@ export function useChatSession(options: {
           ...(outcome ? { outcome } : {}),
         }
       })
-      void options.scrollToBottom()
+      void options.scrollToBottom(true)
     } catch (failure) {
       options.error.value = errorText(failure)
     }

@@ -64,7 +64,8 @@ export interface StreamTurnDeps {
   chatModel: ComputedRef<string>
   threadAssistantId: Ref<number | null>
   webSearchOn: ComputedRef<boolean>
-  scrollToBottom: () => Promise<void>
+  /** Follows new text while the person is at the end; `force` goes there. */
+  scrollToBottom: (force?: boolean) => Promise<void>
   persistThread: () => Promise<void>
   refreshKnowledge: () => void
   clearInput: () => void
@@ -322,7 +323,8 @@ export function useStreamTurn(deps: StreamTurnDeps) {
     // Name the wait right away; the media branch below refines it once the
     // classifier says the person asked for a picture, sound, or video.
     deps.activity.value = deps.webSearchOn.value ? 'web' : 'thinking'
-    void deps.scrollToBottom()
+    // The person just sent this: the view goes to it, wherever it was.
+    void deps.scrollToBottom(true)
     // The user's message is on disk before the answer streams.
     await deps.persistThread()
     if (turn !== deps.clock.turnSeq || deps.projectId.value !== sendProject) {

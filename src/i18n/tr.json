@@ -298,6 +298,23 @@
       "scriptOff": "{files} içinde betik bulundu. Bir site betik kapalı olarak açılır; betikle yapılan hiçbir şey çalışmaz. Bu sohbette betiksiz yapılmasını iste.",
       "more": "ve {count} tane daha",
       "fixHint": "Bu sohbette düzeltilmesini iste. Site sonra buradan açılır."
+    },
+    "jumpLatest": "En yeniye git",
+    "sources": "Kaynaklar",
+    "sourcesMore": "ve {count} tane daha",
+    "sourceOpen": "{site} sitesini tarayıcıda aç",
+    "next": {
+      "label": "Sırada ne var",
+      "again": "Yeniden sor",
+      "againHint": "Bu yanıtı kaldırır ve aynı soruyu yeniden sorar",
+      "shorter": "Daha kısa",
+      "shorterText": "Bunu bana daha kısa olarak yeniden ver.",
+      "detail": "Daha ayrıntılı",
+      "detailText": "Bunu daha ayrıntılı anlat.",
+      "table": "Tablo olarak",
+      "tableText": "Bunu tablo olarak göster.",
+      "sources": "Kaynakları kontrol et",
+      "sourcesText": "Bunu webdeki kaynaklarla karşılaştır ve kaynakları belirt."
     }
   },
   "nav": {

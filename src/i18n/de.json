@@ -298,6 +298,23 @@
       "scriptOff": "Skript gefunden in {files}. Eine Website wird mit abgeschaltetem Skript geöffnet, also tut nichts, was damit gebaut ist. Bitte in diesem Chat darum, es ohne Skript zu lösen.",
       "more": "und {count} weitere",
       "fixHint": "Bitte in diesem Chat darum, das zu beheben. Danach lässt sich die Website hier öffnen."
+    },
+    "jumpLatest": "Zum Neuesten",
+    "sources": "Quellen",
+    "sourcesMore": "und {count} weitere",
+    "sourceOpen": "{site} im Browser öffnen",
+    "next": {
+      "label": "Wie weiter",
+      "again": "Noch einmal fragen",
+      "againHint": "Entfernt diese Antwort und stellt dieselbe Frage noch einmal",
+      "shorter": "Kürzer",
+      "shorterText": "Gib mir das noch einmal, kürzer.",
+      "detail": "Mehr Details",
+      "detailText": "Geh dabei mehr ins Detail.",
+      "table": "Als Tabelle",
+      "tableText": "Zeig das als Tabelle.",
+      "sources": "Quellen prüfen",
+      "sourcesText": "Prüfe das anhand von Quellen im Web und nenne sie."
     }
   },
   "nav": {

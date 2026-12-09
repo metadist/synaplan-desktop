@@ -14,6 +14,7 @@ import { useChatActivity, type RetryAttempt, type UiMessage } from '@/composable
 import { useChatSession } from '@/composables/useChatSession'
 import { createTurnClock, useStreamTurn } from '@/composables/useStreamTurn'
 import { useAgentTurn } from '@/composables/useAgentTurn'
+import { useFollowUps } from '@/composables/useFollowUps'
 import { useChatModel } from '@/composables/useChatModel'
 import ChatComposer from '@/components/ChatComposer.vue'
 import ResearchHost from '@/components/research/ResearchHost.vue'
@@ -42,7 +43,7 @@ const retryAttempt = ref<RetryAttempt | null>(null)
 const activity = ref<ActivityPhase | null>(null)
 const clock = createTurnClock()
 const threadAssistantId = ref<number | null>(null)
-const threadRef = ref<{ scrollToBottom: () => Promise<void> } | null>(null)
+const threadRef = ref<{ scrollToBottom: (force?: boolean) => Promise<void> } | null>(null)
 const composerRef = ref<{ focus: () => void; cancelTake: () => Promise<void> } | null>(null)
 const composerDrafts = new Map<string, string>()
 const showConsent = ref(false)
@@ -92,8 +93,8 @@ function focusComposer(): void {
   composerRef.value?.focus()
 }
 
-async function scrollToBottom(): Promise<void> {
-  await threadRef.value?.scrollToBottom()
+async function scrollToBottom(force = false): Promise<void> {
+  await threadRef.value?.scrollToBottom(force)
 }
 
 function clearInput(): void {
@@ -192,6 +193,8 @@ const agent = useAgentTurn({
   onStreamError: stream.onStreamError,
 })
 
+const followUps = useFollowUps({ messages, input, sending, send })
+
 const unlisteners: UnlistenFn[] = []
 
 /** A finished-research notification brought the window back: open that chat. */
@@ -251,7 +254,7 @@ function consumePendingChat(): void {
   void nextTick(() => {
     focusComposer()
     if (pending.autoSend) {
-      send()
+      void send()
     }
   })
 }
@@ -303,10 +306,11 @@ watch(
 function onResearchExport(text: string): void {
   input.value = text
   pendingAgent.value = true
-  send()
+  void send()
 }
 
-function send(): void {
+/** Done once the message is out, a question to the person came up first, or nothing was sent. */
+async function send(): Promise<void> {
   const text = input.value.trim()
   if (!text || sending.value || routing.value || !hasChatModel.value || !projectId.value) {
     return
@@ -315,7 +319,7 @@ function send(): void {
   // A skill turn asks for execution consent once. Naming a file does not:
   // list, read and write need no skill, and run_program stays behind consent.
   if ((agentMode.value || pendingAgent.value) && !executionConsent.value) {
-    void askUnlessSite(text)
+    await askUnlessSite(text)
     return
   }
   pendingAgent.value = false
@@ -470,6 +474,7 @@ function onDictationError(failure: unknown): void {
           :project-label="projectName(projects.active)"
           :agent-mode="agentMode"
           :sending="sending"
+          :web-on="webSearchOn"
           :show-activity="showActivity"
           :activity-phase="activityPhase"
           :streaming-reply="streamingReply"
@@ -481,6 +486,7 @@ function onDictationError(failure: unknown): void {
           @keep="keepMessage"
           @open-note="openKeptNote"
           @failed="onCommandFailed"
+          @next="followUps.take"
           @research="researchOn = true"
         />
 
