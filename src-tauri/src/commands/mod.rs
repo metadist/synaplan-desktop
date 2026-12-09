@@ -642,12 +642,14 @@ pub async fn send_chat(
     // The turn starts before the first wait, so a Stop that comes while it is
     // prepared is a Stop of this turn and is not cleared by its own start.
     let turn = state.begin_turn();
-    // A catalog miss keeps the turn going at the unknown budget (8,192).
-    let advertised = match catalog::fetch_catalog(&base, &key).await {
-        Ok(catalog) => chat_binding
+    // A catalog miss keeps the turn going at the unknown budget (8,192). Stop
+    // ends the lookup too: a workspace that stalls here must not hold the turn.
+    let advertised = match catalog::fetch_catalog_unless_cancelled(&base, &key, &state.cancel).await
+    {
+        Some(Ok(catalog)) => chat_binding
             .as_deref()
             .and_then(|id| catalog.max_output_for(id)),
-        Err(_) => None,
+        Some(Err(_)) | None => None,
     };
     let max_tokens = messages::plain_chat_max_tokens(advertised);
     if !turn.is_live() {

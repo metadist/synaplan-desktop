@@ -160,3 +160,8 @@ picture went out; each stretch of thinking with its own words), `http.rs`,
 Not walked in the browser: the stand-in has no slow preparation and no
 silent server, and what the person sees is the "Stopped" line walked before.
 
+A third look at #60 found the wait this left open: the request for the model
+list at the start of a plain chat turn did not look at the Stop flag. It
+does now (`fetch_catalog_unless_cancelled`), held by a test against a server
+that never answers.
+

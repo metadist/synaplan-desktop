@@ -201,8 +201,12 @@ where
 
     let status = resp.status().as_u16();
     if !(200..300).contains(&status) {
-        let text = resp.text().await.unwrap_or_default();
-        return Err(error_from_response(status, &text));
+        // The text of a refusal is waited for with the same patience.
+        let Some(text) = http::unless_cancelled(resp.text(), cancel).await else {
+            on_event(ChatEvent::Done);
+            return Ok(());
+        };
+        return Err(error_from_response(status, &text.unwrap_or_default()));
     }
 
     let used_web = tools.is_some_and(|t| !t.is_empty());
