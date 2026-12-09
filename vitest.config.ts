@@ -15,5 +15,7 @@ export default defineConfig({
     globals: true,
     environment: 'jsdom',
     include: ['tests/unit/**/*.spec.ts', 'tests/unit/**/*.spec.mjs'],
+    // Unmounts what a test mounted and gives the clock back when it ends.
+    setupFiles: ['tests/unit/setup.ts'],
   },
 })

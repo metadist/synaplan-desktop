@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
+import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import { messages } from '@/i18n'
 
@@ -194,11 +194,18 @@ function skill(name: string, extra: Partial<Skill> = {}): Skill {
   }
 }
 
+/**
+ * The Pinia of the view under test. A test asks for a store with it, never
+ * through the active Pinia: that one is shared by the whole file, and any
+ * store function that runs moves it.
+ */
+let pinia: Pinia
+
 async function factory(
   active: Project = withModel,
   projects: Project[] = [withModel, withoutModel],
 ) {
-  const pinia = createPinia()
+  pinia = createPinia()
   setActivePinia(pinia)
   const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages })
   vi.mocked(api.listProjects).mockResolvedValue({
@@ -206,7 +213,7 @@ async function factory(
     activeId: active.id,
     personalId: projects[0].id,
   })
-  const store = useProjectsStore()
+  const store = useProjectsStore(pinia)
   await store.load()
   return mount(ChatView, {
     global: { plugins: [pinia, i18n], stubs: { DictationButton: DictationStub } },
@@ -221,8 +228,12 @@ const DictationStub = {
   template: '<button type="button" data-testid="dictation-toggle"></button>',
 }
 
-/** How long a test waits for the chat view to follow; far more than it needs. */
-const FOLLOW = { timeout: 5000 }
+/**
+ * How long a test waits for the chat view to follow; far more than it needs.
+ * It stays under the time a whole test may take, so a view that never follows
+ * fails with the expectation it missed and not with a bare timeout.
+ */
+const FOLLOW = { timeout: 3000 }
 
 function composerText(wrapper: Awaited<ReturnType<typeof factory>>): string {
   return (wrapper.find('textarea').element as HTMLTextAreaElement).value
@@ -246,7 +257,7 @@ async function switchProject(
   if (composerText(wrapper) === draft) {
     await wrapper.find('textarea').setValue(`left behind on the way to ${id}`)
   }
-  await useProjectsStore().select(id)
+  await useProjectsStore(pinia).select(id)
   await vi.waitFor(() => expect(composerText(wrapper)).toBe(draft), FOLLOW)
 }
 
@@ -374,7 +385,7 @@ describe('ChatView', () => {
     expect(api.uploadProjectFile).toHaveBeenCalledWith('p1', '/home/u/Documents/notes.docx')
     expect(wrapper.find('[data-testid="chat-drop-overlay"]').exists()).toBe(false)
 
-    useUiStore().setView('files')
+    useUiStore(pinia).setView('files')
     h.dropCb?.({ type: 'drop', paths: ['/home/u/Documents/other.docx'] })
     await flushPromises()
     expect(api.uploadProjectFile).toHaveBeenCalledTimes(1)
@@ -1143,7 +1154,7 @@ describe('ChatView', () => {
     await toggle.trigger('click')
     await flushPromises()
     expect(api.updateProject).toHaveBeenCalledWith('p1', { webSearch: true })
-    expect(useProjectsStore().active?.webSearch).toBe(true)
+    expect(useProjectsStore(pinia).active?.webSearch).toBe(true)
     expect(wrapper.get('[data-testid="composer-web-search"]').attributes('aria-pressed')).toBe(
       'true',
     )
@@ -1159,7 +1170,7 @@ describe('ChatView', () => {
     const wrapper = await factory()
     await flushPromises()
 
-    useUiStore().queueChatPrompt(
+    useUiStore(pinia).queueChatPrompt(
       'Use the hello-files skill. Read its instructions, write hello.txt into the out-box.',
       true,
     )
@@ -1257,7 +1268,7 @@ describe('ChatView', () => {
     const wrapper = await factory(plain, [plain, other])
     await flushPromises()
 
-    useUiStore().queueChatPrompt('Use the hello-files skill.', false)
+    useUiStore(pinia).queueChatPrompt('Use the hello-files skill.', false)
     await flushPromises()
     vi.mocked(api.setActiveProject).mockResolvedValue({
       projects: [plain, other],
