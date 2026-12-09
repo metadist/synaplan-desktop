@@ -13,7 +13,7 @@ dated entry, not a chat message.
 | W3 | in review | [#63](https://github.com/metadist/synaplan-desktop/pull/63) | The parrot |
 | W4 | in review | [#64](https://github.com/metadist/synaplan-desktop/pull/64) | Website of several pages, opened in the browser |
 | W5 | in review, three parts | [#65](https://github.com/metadist/synaplan-desktop/pull/65), [#66](https://github.com/metadist/synaplan-desktop/pull/66), [#67](https://github.com/metadist/synaplan-desktop/pull/67) | #65: a more comfortable chat (links and sources, calm scrolling, ask again, next steps). #66: the guided start (what a project is for, ideas to start with). #67: Continue for an answer that was cut off |
-| W6 | planned | — | Local gateway for Claude Code |
+| W6 | not started, two decisions open | — | Local gateway for Claude Code. See "W6: why it has not started" |
 
 ---
 
@@ -940,3 +940,25 @@ Limits, said plainly:
 Commands at the head of this step: `npx vitest run` 585 tests in 62 files;
 `npm run lint`; `npm run type-check`; `npm run build`. No Rust file
 changed.
+
+## 2026-12-09 — W6: why it has not started
+
+The plan puts a spike before the code of W6: forward one session through
+the local stack with a desktop key, and stop if the workspace refuses.
+Two things stand before that, and both are the owner's to decide.
+
+1. **No workspace to try it on.** The workspace this work was tested
+   against answers `403` to `/v1/messages`: "Messages gateway is disabled
+   on this Synaplan instance". Every turn in these steps was walked
+   against the stand-in for that reason. A gateway that forwards to
+   `/v1/messages` cannot be tried there at all. It needs a workspace with
+   the gateway turned on.
+2. **A listener needs an HTTP server.** The app has none. The lock file
+   already holds `hyper`, `hyper-util` and `http-body-util`, through
+   `reqwest`, so no new package would come in. But the gateway would name
+   `hyper` as a dependency of its own with its server side turned on, and
+   `tokio` with `net`. A dependency is asked for first, by the rules of
+   the repository. The other way, reading HTTP by hand on a socket, is
+   not something to write for a port that forwards with the desktop key.
+
+With both answered, W6 starts with the spike as planned.
