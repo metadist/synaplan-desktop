@@ -21,9 +21,14 @@ const NEAR_THE_END = 48
  * With anchoring off, nothing keeps the end in view when a message changes
  * its height by itself after it was drawn: a preview that loads, a picture
  * that arrives. So the height of every message is watched, and while the
- * person is at the end the view follows that too.
+ * person is at the end the view follows that too. `isMessage` says which
+ * children of the list are messages: what else stands in it (the welcome of
+ * an empty chat) is read from its top, and its growing moves nothing.
  */
-export function useStickToBottom(list: Ref<HTMLElement | null>) {
+export function useStickToBottom(
+  list: Ref<HTMLElement | null>,
+  isMessage: (child: Element) => boolean = () => true,
+) {
   const following = ref(true)
   /** Where the view stood when it was last looked at or moved. */
   let lastTop = 0
@@ -100,7 +105,7 @@ export function useStickToBottom(list: Ref<HTMLElement | null>) {
     const sizes = new ResizeObserver(follow)
     const watchAll = (): void => {
       sizes.disconnect()
-      for (const message of Array.from(el.children)) {
+      for (const message of Array.from(el.children).filter(isMessage)) {
         sizes.observe(message)
       }
     }

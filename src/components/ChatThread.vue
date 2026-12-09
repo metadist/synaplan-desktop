@@ -70,7 +70,10 @@ const copiedIndex = ref<number | null>(null)
 const listEl = ref<HTMLElement | null>(null)
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
 
-const { following, scrollToBottom } = useStickToBottom(listEl)
+// The welcome of an empty chat and the task cards stand in the list too, and are no messages.
+const { following, scrollToBottom } = useStickToBottom(listEl, (child) =>
+  child.classList.contains('msg'),
+)
 
 // What a turn leaves when it ends (its receipt, the sources, the next steps)
 // is followed the way its words were: only while the person is at the end.
