@@ -227,6 +227,7 @@
     "modelHint": "Changer les modèles de ce projet",
     "noChatModel": "Ce projet n’a pas encore de modèle de discussion. Choisissez-en un et c’est parti.",
     "pickModel": "Choisir un modèle",
+    "helpChoose": "Aidez-moi à choisir",
     "noThreads": "Aucune discussion dans ce projet pour le moment.",
     "untitled": "Discussion sans titre",
     "deleteThread": "Supprimer cette discussion",
@@ -529,6 +530,64 @@
       "useNamed": "Utiliser {model}",
       "count": "{count} modèle | {count} modèles",
       "order": "les meilleurs d'abord, dans l'ordre de votre espace de travail"
+    },
+    "parrot": {
+      "title": "Aidez-moi à choisir",
+      "lead": "Répondez à trois questions et obtenez une équipe de modèles adaptée, avec la raison de chaque choix. Rien ne change tant que vous ne le décidez pas.",
+      "start": "Commencer",
+      "work": {
+        "question": "À quoi sert ce projet ?",
+        "everyday": "Questions du quotidien",
+        "study": "Étudier et rédiger",
+        "legal": "Travail juridique",
+        "data": "Analyse de données"
+      },
+      "place": {
+        "question": "Où les modèles peuvent-ils s'exécuter ?",
+        "anywhere": "N'importe où",
+        "europe": "Uniquement en Europe",
+        "own": "Uniquement sur nos propres machines"
+      },
+      "priority": {
+        "question": "Qu'est-ce qui compte le plus ?",
+        "best": "Les meilleures réponses",
+        "fast": "Des réponses rapides",
+        "cheap": "Un faible coût"
+      },
+      "team": {
+        "title": "Équipe recommandée",
+        "loading": "Composition d'une équipe…",
+        "failed": "L'équipe n'a pas pu être composée.",
+        "none": "Aucun modèle de votre espace de travail ne correspond à ces réponses. Autorisez plus de lieux d'exécution ou demandez à la personne qui administre votre espace de travail d'ajouter un tel modèle.",
+        "unfilled": "Aucun modèle ne correspond à ces réponses. Cet usage reste tel quel.",
+        "inUse": "utilisé",
+        "level": "Niveau de réflexion pour la discussion : {level}",
+        "withoutPlace": "Un modèle a été écarté, car l'espace de travail n'indique pas où il s'exécute. | {count} modèles ont été écartés, car l'espace de travail n'indique pas où ils s'exécutent.",
+        "use": "Utiliser cette équipe",
+        "undo": "Revenir en arrière",
+        "same": "Ce projet utilise déjà cette équipe.",
+        "nothingYet": "Rien n'a encore changé."
+      },
+      "reason": {
+        "best_quality": "Le mieux classé par votre espace de travail",
+        "fast_here": "Le plus rapide sur cet ordinateur",
+        "low_cost": "Le moins cher",
+        "in_europe": "S'exécute en Europe",
+        "own_machines": "S'exécute sur des machines propres",
+        "thinks": "Réfléchit avant de répondre",
+        "reads_images": "Lit les images",
+        "workspace_default": "Recommandé par votre espace de travail",
+        "only_choice": "Le seul qui convient"
+      },
+      "ask": {
+        "label": "Poser une question sur ce choix",
+        "placeholder": "Par exemple : pourquoi pas le moins cher ?",
+        "button": "Demander",
+        "asking": "Question en cours…",
+        "note": "{model} répond. Il reçoit votre question, vos trois réponses et la liste des modèles. Rien de ce projet n'est envoyé.",
+        "nobody": "Aucun modèle de discussion ne correspond à ces réponses : il n'y a donc personne à qui demander.",
+        "answeredBy": "Réponse de {model}"
+      }
     }
   },
   "skills": {
@@ -700,7 +759,11 @@
     "speak_model_unset": "Choisissez d’abord un modèle Lecture à voix haute sous Modèles.",
     "video_model_unset": "Choisissez d’abord un modèle Vidéo sous Modèles.",
     "generation_failed": "Le fichier n’a pas pu être créé. Réessayez ou choisissez un autre modèle.",
-    "unsupported_type": "Ce type de fichier ne peut pas être ajouté au projet."
+    "unsupported_type": "Ce type de fichier ne peut pas être ajouté au projet.",
+    "parrot_no_model": "Aucun modèle de discussion ne correspond à ces réponses : il n'y a donc personne à qui demander.",
+    "parrot_no_question": "Saisissez d'abord une question.",
+    "parrot_timeout": "Le modèle a mis trop de temps à répondre. Réessayez.",
+    "parrot_no_answer": "Le modèle n'a donné aucune réponse. Réessayez ou posez la question autrement."
   },
   "assistants": {
     "title": "Assistants",

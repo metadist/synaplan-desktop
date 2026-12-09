@@ -13,6 +13,8 @@ vi.mock('@/services/tauri', () => ({
   updateProject: vi.fn(),
   getModelCatalog: vi.fn(),
   getModelSpeed: vi.fn(),
+  parrotAdvise: vi.fn(),
+  parrotAsk: vi.fn(),
   researchCapabilities: vi.fn().mockResolvedValue(null),
   asCommandError: (e: unknown) =>
     e && typeof e === 'object' && 'code' in e ? e : { code: 'unexpected', message: String(e) },
@@ -20,6 +22,7 @@ vi.mock('@/services/tauri', () => ({
 
 import ModelsView from '@/views/ModelsView.vue'
 import { useProjectsStore } from '@/stores/projects'
+import { useUiStore } from '@/stores/ui'
 import * as api from '@/services/tauri'
 
 const EMPTY_MODELS: ProjectModels = {
@@ -146,9 +149,11 @@ const factsCatalog = catalog({
   docs: [entry('openai:gpt-4o:docs', { country: 'US', priceKnown: false })],
 })
 
-async function factory(active: Project) {
+/** `before` runs with the stores in place and the screen not yet on it. */
+async function factory(active: Project, before: () => void = () => {}) {
   const pinia = createPinia()
   setActivePinia(pinia)
+  before()
   const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages })
   vi.mocked(api.listProjects).mockResolvedValue({
     projects: [active],
@@ -171,6 +176,15 @@ describe('ModelsView', () => {
     vi.mocked(api.getModelCatalog).mockResolvedValue({ catalog: fullCatalog, rebound: false })
     vi.mocked(api.getModelSpeed).mockReset()
     vi.mocked(api.getModelSpeed).mockResolvedValue({})
+    vi.mocked(api.parrotAdvise).mockReset()
+    vi.mocked(api.parrotAdvise).mockResolvedValue({
+      picks: [{ slot: 'chat', id: 'ollama:llama3.2:chat', reasons: ['own_machines'] }],
+      effort: null,
+      unfilled: [],
+      withoutPlace: 0,
+      reply: null,
+      answeredBy: null,
+    })
   })
 
   it('renders all eight slots with the provider id, never the catalog key', async () => {
@@ -545,6 +559,65 @@ describe('ModelsView', () => {
         .get('[data-testid="fact-speed"]')
         .text(),
     ).toContain('about 52 words a second')
+  })
+
+  describe('help with the choice', () => {
+    it('is offered folded, and asks nothing until it is opened', async () => {
+      const wrapper = await factory(project('p1', { chat: 'openai:gpt-4o-mini:chat' }))
+
+      expect(wrapper.get('[data-testid="parrot"]').text()).toContain('Help me choose')
+      expect(wrapper.find('[data-testid="parrot-team"]').exists()).toBe(false)
+      expect(api.parrotAdvise).not.toHaveBeenCalled()
+
+      await wrapper.get('[data-testid="parrot-toggle"]').trigger('click')
+      await flushPromises()
+
+      expect(api.parrotAdvise).toHaveBeenCalledTimes(1)
+      expect(wrapper.get('[data-testid="parrot-pick-chat"]').text()).toContain('llama3.2')
+      // Reading a recommendation changes nothing.
+      expect(api.updateProject).not.toHaveBeenCalled()
+    })
+
+    it('is open when the person asked for it from another screen', async () => {
+      const wrapper = await factory(project('p1'), () => useUiStore().askParrot())
+
+      expect(wrapper.get('[data-testid="parrot-toggle"]').attributes('aria-expanded')).toBe('true')
+      expect(wrapper.get('[data-testid="parrot-pick-chat"]').text()).toContain(
+        'Runs on own machines',
+      )
+      // The wish was for this visit only.
+      expect(useUiStore().takeParrotWish()).toBe(false)
+    })
+
+    it('puts the team to use through the same update as a pick made by hand', async () => {
+      const p = project('p1', { chat: 'openai:gpt-4o-mini:chat' })
+      vi.mocked(api.updateProject).mockResolvedValue({
+        ...p,
+        models: { ...p.models, chat: 'ollama:llama3.2:chat' },
+      })
+      const wrapper = await factory(p, () => useUiStore().askParrot())
+
+      await wrapper.get('[data-testid="parrot-apply"]').trigger('click')
+      await flushPromises()
+
+      expect(api.updateProject).toHaveBeenCalledTimes(1)
+      expect(api.updateProject).toHaveBeenCalledWith('p1', {
+        models: { ...EMPTY_MODELS, chat: 'ollama:llama3.2:chat' },
+      })
+      const select = wrapper.get('[data-testid="slot-chat-select"]').element as HTMLSelectElement
+      expect(select.value).toBe('ollama:llama3.2:chat')
+    })
+
+    it('is not offered when the workspace sent no list', async () => {
+      vi.mocked(api.getModelCatalog).mockResolvedValue({
+        catalog: catalog({}, true),
+        rebound: false,
+      })
+      const wrapper = await factory(project('p1'), () => useUiStore().askParrot())
+
+      expect(wrapper.find('[data-testid="parrot"]').exists()).toBe(false)
+      expect(api.parrotAdvise).not.toHaveBeenCalled()
+    })
   })
 
   it('does not blame missing facts when there is no list at all', async () => {

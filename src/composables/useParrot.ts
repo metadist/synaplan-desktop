@@ -1,0 +1,279 @@
+import { computed, ref, watch, type ComputedRef } from 'vue'
+import { useI18n } from 'vue-i18n'
+import * as api from '@/services/tauri'
+import type {
+  CatalogEntry,
+  ModelCatalog,
+  ModelSlot,
+  ParrotAdvice,
+  ParrotAnswers,
+  Project,
+  ProjectModels,
+  ProjectPatch,
+} from '@/services/tauri'
+import { useProjectsStore } from '@/stores/projects'
+import { useErrorText } from '@/composables/useErrorText'
+import { isCatalogKey } from '@/composables/useModelCatalog'
+import { keptEffort } from '@/lib/modelFacts'
+
+/** What the project held before a team was put to use, so it can be given back. */
+interface Before {
+  projectId: string
+  models: ProjectModels
+  thinkingEffort: string
+}
+
+type Choices = { [K in keyof Required<ParrotAnswers>]: readonly Required<ParrotAnswers>[K][] }
+
+/**
+ * The three questions and what each one may be answered with, the first choice
+ * being the one an unanswered question stands for. The app reads the same
+ * words (`consultant.rs`); `tests/unit/gates/parrotContract.spec.ts` holds the
+ * two lists together.
+ */
+export const PARROT_QUESTIONS = {
+  work: ['everyday', 'study', 'legal', 'data'],
+  place: ['anywhere', 'europe', 'own'],
+  priority: ['best', 'fast', 'cheap'],
+} as const satisfies Choices
+export type ParrotQuestionKey = keyof typeof PARROT_QUESTIONS
+
+export interface ParrotDeps {
+  project: ComputedRef<Project | null | undefined>
+  catalog: ComputedRef<ModelCatalog | null>
+}
+
+/**
+ * The model consultant of the Models screen: three answers give a team from
+ * rules, a typed question is answered by a model, and nothing reaches the
+ * project until the person says "use this team". One update writes the whole
+ * team, and one more gives back what was there before.
+ */
+export function useParrot(deps: ParrotDeps) {
+  const { locale } = useI18n()
+  const projects = useProjectsStore()
+  const errorText = useErrorText()
+
+  const answers = ref<Required<ParrotAnswers>>({
+    work: 'everyday',
+    place: 'anywhere',
+    priority: 'best',
+  })
+  const advice = ref<ParrotAdvice | null>(null)
+  const loading = ref(false)
+  const error = ref('')
+  const asking = ref(false)
+  const askError = ref('')
+  const applying = ref(false)
+  const applyError = ref('')
+  const before = ref<Before | null>(null)
+  /** Counts requests, so an answer to an older set of answers is not shown. */
+  let asked = 0
+
+  function entry(slot: ModelSlot, id: string): CatalogEntry | null {
+    return deps.catalog.value?.slots[slot]?.find((e) => e.id === id) ?? null
+  }
+
+  function nameOf(slot: ModelSlot, id: string): string {
+    const found = entry(slot, id)
+    return found?.name || found?.providerId || id
+  }
+
+  async function load(): Promise<void> {
+    const mine = ++asked
+    loading.value = true
+    // A question still on its way was about other answers: its reply is dropped.
+    asking.value = false
+    error.value = ''
+    askError.value = ''
+    try {
+      const next = await api.parrotAdvise({ ...answers.value })
+      if (mine === asked) {
+        advice.value = next
+      }
+    } catch (e) {
+      if (mine === asked) {
+        advice.value = null
+        error.value = errorText(e)
+      }
+    } finally {
+      if (mine === asked) {
+        loading.value = false
+      }
+    }
+  }
+
+  /** Take one answer. A value that is none of the question's choices is ignored. */
+  function answer(key: ParrotQuestionKey, value: string): void {
+    const choices: readonly string[] = PARROT_QUESTIONS[key]
+    if (!choices.includes(value) || answers.value[key] === value) {
+      return
+    }
+    answers.value = { ...answers.value, [key]: value }
+    void load()
+  }
+
+  /** The level the project would hold with this team in use. */
+  const levelWithTeam = computed(() => {
+    const p = deps.project.value
+    const a = advice.value
+    if (!p || !a) {
+      return ''
+    }
+    if (a.effort) {
+      return a.effort
+    }
+    // No level from the consultant: the project's own stays where the Chat
+    // model of the team takes it, and goes where it does not.
+    const chat = a.picks.find((pick) => pick.slot === 'chat')
+    return chat ? keptEffort(entry('chat', chat.id), p.thinkingEffort) : (p.thinkingEffort ?? '')
+  })
+
+  /** Picks that would change the project. */
+  const changes = computed(() => {
+    const p = deps.project.value
+    return (advice.value?.picks ?? []).filter((pick) => p?.models[pick.slot] !== pick.id)
+  })
+  const levelChanges = computed(
+    () => !!deps.project.value && (deps.project.value.thinkingEffort ?? '') !== levelWithTeam.value,
+  )
+  const hasTeam = computed(() => (advice.value?.picks.length ?? 0) > 0)
+  /** The project already holds this team. */
+  const sameAsNow = computed(
+    () => hasTeam.value && changes.value.length === 0 && !levelChanges.value,
+  )
+  const canApply = computed(
+    () =>
+      !!deps.project.value &&
+      hasTeam.value &&
+      !sameAsNow.value &&
+      !loading.value &&
+      !asking.value &&
+      !applying.value,
+  )
+  const canUndo = computed(
+    () => before.value !== null && before.value.projectId === deps.project.value?.id,
+  )
+  /** The model a typed question would go to, or '' when none fits. */
+  const askedModel = computed(() => {
+    const chat = advice.value?.picks.find((pick) => pick.slot === 'chat')
+    return chat ? nameOf('chat', chat.id) : ''
+  })
+
+  async function write(id: string, patch: ProjectPatch): Promise<boolean> {
+    applying.value = true
+    applyError.value = ''
+    try {
+      await projects.update(id, patch)
+      return true
+    } catch (e) {
+      applyError.value = errorText(e)
+      return false
+    } finally {
+      applying.value = false
+    }
+  }
+
+  /** Put the whole team to use: one update of the project. */
+  async function apply(): Promise<void> {
+    const p = deps.project.value
+    const a = advice.value
+    if (!p || !a || !canApply.value) {
+      return
+    }
+    const models: ProjectModels = { ...p.models }
+    for (const pick of a.picks) {
+      models[pick.slot] = pick.id
+    }
+    const chat = a.picks.find((pick) => pick.slot === 'chat')
+    if (chat) {
+      // A workspace without a catalog lists bare ids; such a pick is kept as
+      // one, so it can become a catalog key once the workspace offers that.
+      models.chatLegacyProviderId = isCatalogKey(chat.id) ? null : chat.id
+    }
+    const patch: ProjectPatch = { models }
+    if (levelChanges.value) {
+      patch.thinkingEffort = levelWithTeam.value
+    }
+    const held: Before = {
+      projectId: p.id,
+      models: { ...p.models },
+      thinkingEffort: p.thinkingEffort ?? '',
+    }
+    if (await write(p.id, patch)) {
+      before.value = held
+    }
+  }
+
+  /** Give the project back what it held before the team was put to use. */
+  async function undo(): Promise<void> {
+    const held = before.value
+    if (!held || !canUndo.value || applying.value) {
+      return
+    }
+    const done = await write(held.projectId, {
+      models: held.models,
+      thinkingEffort: held.thinkingEffort,
+    })
+    if (done) {
+      before.value = null
+    }
+  }
+
+  /** One typed question. The team comes back as the answer leaves it. */
+  async function ask(question: string): Promise<void> {
+    const text = question.trim()
+    if (!text || asking.value || loading.value || !askedModel.value) {
+      return
+    }
+    const mine = ++asked
+    asking.value = true
+    askError.value = ''
+    try {
+      const next = await api.parrotAsk({ ...answers.value }, text, locale.value)
+      if (mine === asked) {
+        advice.value = next
+      }
+    } catch (e) {
+      if (mine === asked) {
+        askError.value = errorText(e)
+      }
+    } finally {
+      if (mine === asked) {
+        asking.value = false
+      }
+    }
+  }
+
+  // What was held belongs to one project: another one has nothing to give back.
+  watch(
+    () => deps.project.value?.id,
+    () => {
+      before.value = null
+      applyError.value = ''
+    },
+  )
+
+  return {
+    answers,
+    advice,
+    loading,
+    error,
+    asking,
+    askError,
+    applying,
+    applyError,
+    hasTeam,
+    sameAsNow,
+    canApply,
+    canUndo,
+    askedModel,
+    levelWithTeam,
+    nameOf,
+    load,
+    answer,
+    apply,
+    undo,
+    ask,
+  }
+}

@@ -266,6 +266,20 @@ with a fenced `json` block of `{ "picks": { "<slot>": "<id>" }, "effort":
 catalog, available, in that slot and inside `place`, and fills every other
 slot from the rules.
 
+As built:
+
+| Point | Rule |
+| ----- | ---- |
+| Commands | `parrot_advise(answers)` gives the team of the rules and asks no model. `parrot_ask(answers, question, language)` sends one question and gives the team as the answer leaves it. Neither changes a project |
+| Uses | Seven are advised: Chat, Documents, Images (understand), Dictation, Read aloud, Images (create), Video. "Index files" follows the workspace's search model and is no pick |
+| What a question carries | The question (at most 1000 characters), the three answers, the model list with its facts and the speed measured here, and the language of the window. No file, no note, no chat, no Assistant, no knowledge folder. The debug log holds the model and the number of characters, not the words |
+| No answer | `parrot_no_model`: no Chat model fits the answers, nothing is sent. `parrot_no_question`: the question was empty. `parrot_timeout`: no answer within 90 seconds. `parrot_no_answer`: the model sent no words. The team stays on screen in every case |
+| The level | `effort` is named only when the Chat pick takes it. A team without one leaves the project's level alone where the new Chat model takes it, and clears it where it does not, as a pick made by hand does |
+| "Use this team" | One `update_project` with every pick of the team, and the level only when it changes. Uses the team does not fill keep what they had. The button is off while a team is worked out, while a question is on its way, when there is no pick, and when the project already holds the team |
+| Undo | One more `update_project` with the models and the level the project held before. Offered until it is used or another project is shown |
+| Where it is | A folded card at the top of Models, when the workspace sent a model list. The "no Chat model" line in Chat opens Models with the card unfolded |
+| Two sides | The answers, the reason codes and the Europe list are written in the app and in the window. `tests/unit/gates/parrotContract.spec.ts` reads `consultant.rs` and fails when they differ |
+
 ## 6. W4 — the website
 
 A turn is a site turn when the person's message asks for a website

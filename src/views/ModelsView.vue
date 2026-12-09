@@ -8,12 +8,14 @@ import {
   type ProjectPatch,
 } from '@/services/tauri'
 import { useProjectsStore } from '@/stores/projects'
+import { useUiStore } from '@/stores/ui'
 import { useProjectName } from '@/composables/useProjectName'
 import { useModelCatalog, isCatalogKey } from '@/composables/useModelCatalog'
 import { useErrorText } from '@/composables/useErrorText'
 import { hasFacts, keptEffort, type SpeedByModel } from '@/lib/modelFacts'
 import ModelPicker from '@/components/ModelPicker.vue'
 import ModelSlotRow from '@/components/ModelSlotRow.vue'
+import ParrotPanel from '@/components/parrot/ParrotPanel.vue'
 import ResearchTeam from '@/components/research/ResearchTeam.vue'
 import * as api from '@/services/tauri'
 
@@ -29,6 +31,7 @@ import * as api from '@/services/tauri'
  */
 const { t } = useI18n()
 const projects = useProjectsStore()
+const ui = useUiStore()
 const projectName = useProjectName()
 const errorText = useErrorText()
 
@@ -49,6 +52,15 @@ const chatMeasured = computed(() =>
 )
 /** The slot whose models are being compared. */
 const comparing = ref<ModelSlot | null>(null)
+/** "Help me choose" is unfolded. */
+const parrotOpen = ref(false)
+
+/** Someone asked for the help from another screen: it is open on arrival. */
+function openParrotIfAsked(): void {
+  if (ui.takeParrotWish()) {
+    parrotOpen.value = true
+  }
+}
 
 onMounted(() => {
   void api
@@ -60,6 +72,7 @@ onMounted(() => {
       researchOn.value = false
     })
   loadSpeed()
+  openParrotIfAsked()
 })
 
 /** A failed read keeps the figures on screen: they are older, not wrong. */
@@ -80,6 +93,7 @@ onActivated(() => {
     loadSpeed()
   }
   shownBefore = true
+  openParrotIfAsked()
 })
 
 const teamOptions = computed(() =>
@@ -202,6 +216,12 @@ async function pick(slot: ModelSlot, value: string): Promise<void> {
       </div>
       <p class="sovereignty">{{ t('models.sovereignty') }}</p>
       <p class="muted intro">{{ t('models.intro') }}</p>
+      <ParrotPanel
+        v-if="project && catalog.catalog.value && !catalogMissing && !catalog.error.value"
+        v-model:open="parrotOpen"
+        :project="project"
+        :catalog="catalog.catalog.value"
+      />
       <ResearchTeam
         v-if="researchOn && project"
         :lead="project.models.researchLead || ''"

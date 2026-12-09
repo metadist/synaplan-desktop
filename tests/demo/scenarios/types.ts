@@ -140,6 +140,30 @@ export interface DoctorTool {
   hint: string
 }
 
+/** One team the consultant recommends, as the app's rules would give it. */
+export interface DemoParrotTeam {
+  /** The answers this team is for; a key left out fits every answer. */
+  when?: Partial<Record<'work' | 'place' | 'priority', string>>
+  advice: {
+    picks: Array<{ slot: DemoSlot; id: string; reasons: string[] }>
+    effort?: string | null
+    unfilled?: DemoSlot[]
+    withoutPlace?: number
+  }
+}
+
+/**
+ * The consultant, scripted. The rules that choose a team are the app's and are
+ * tested there; a scenario states their result for the answers it walks.
+ */
+export interface DemoParrot {
+  /** The first team whose `when` matches is given. */
+  teams: DemoParrotTeam[]
+  /** What the Chat model of the team answers to a typed question. Absent: it times out. */
+  reply?: string
+  replyMs?: number
+}
+
 export interface DemoScenario {
   id: string
   language: DemoLanguage
@@ -163,6 +187,8 @@ export interface DemoScenario {
   catalog?: Partial<Record<DemoSlot, DemoCatalogEntry[]>>
   /** Speed measured on "this computer", by catalog key. */
   modelSpeed?: Record<string, { firstWordMs: number; wordsPerSecond: number; turns: number }>
+  /** What the model consultant says. Absent: it finds no team. */
+  parrot?: DemoParrot
   executionConsent: boolean
   studioTiles?: string[]
   assistants?: unknown[]

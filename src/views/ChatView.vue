@@ -430,6 +430,14 @@ function onDictationError(failure: unknown): void {
         <button class="btn-link" type="button" @click="ui.setView('models')">
           {{ t('chat.pickModel') }} →
         </button>
+        <button
+          class="btn-link"
+          type="button"
+          data-testid="chat-ask-parrot"
+          @click="ui.askParrot()"
+        >
+          {{ t('chat.helpChoose') }} →
+        </button>
       </p>
 
       <div class="chat-scroll">

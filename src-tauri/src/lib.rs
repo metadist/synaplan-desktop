@@ -182,6 +182,8 @@ pub fn run() {
             commands::projects::set_active_project,
             commands::projects::get_model_catalog,
             commands::get_model_speed,
+            commands::parrot::parrot_advise,
+            commands::parrot::parrot_ask,
             commands::projects::apply_default_models,
             commands::projects::list_assistants,
             commands::projects::list_out_files,

@@ -665,6 +665,70 @@ export function getModelSpeed(): Promise<Record<string, SpeedFigures>> {
   return invoke<Record<string, SpeedFigures>>('get_model_speed')
 }
 
+// ---- The model consultant ---------------------------------------------------
+
+/**
+ * What the person told the consultant. An answer left out means its first
+ * choice: everyday work, anywhere, best answers. The choices are listed for
+ * the window in `useParrot.ts`, and a test holds both against the app's.
+ */
+export interface ParrotAnswers {
+  work?: 'everyday' | 'study' | 'legal' | 'data'
+  place?: 'anywhere' | 'europe' | 'own'
+  priority?: 'best' | 'fast' | 'cheap'
+}
+
+/** Why a model is in the team. The window words each one. */
+export type ParrotReason =
+  | 'best_quality'
+  | 'fast_here'
+  | 'low_cost'
+  | 'in_europe'
+  | 'own_machines'
+  | 'thinks'
+  | 'reads_images'
+  | 'workspace_default'
+  | 'only_choice'
+
+export interface ParrotPick {
+  slot: ModelSlot
+  /** The catalog key of the model. */
+  id: string
+  reasons: ParrotReason[]
+}
+
+export interface ParrotAdvice {
+  picks: ParrotPick[]
+  /** The thinking level that suits the work, when the Chat pick takes it. */
+  effort: string | null
+  /** Uses the workspace has models for, none of which fits the answers. */
+  unfilled: ModelSlot[]
+  /** Models left out because the workspace publishes no location for them. */
+  withoutPlace: number
+  /** Free text, only after a typed question. */
+  reply: string | null
+  /** The name of the model that wrote `reply`. */
+  answeredBy: string | null
+}
+
+/** The team the rules give for these answers. No model is asked, nothing is changed. */
+export function parrotAdvise(answers: ParrotAnswers): Promise<ParrotAdvice> {
+  return invoke<ParrotAdvice>('parrot_advise', { answers })
+}
+
+/**
+ * One typed question about the choice. The Chat pick of the team answers it;
+ * it is sent the question, the answers and the model list, and nothing of a
+ * project. The team comes back as the answer leaves it. Nothing is changed.
+ */
+export function parrotAsk(
+  answers: ParrotAnswers,
+  question: string,
+  language: string,
+): Promise<ParrotAdvice> {
+  return invoke<ParrotAdvice>('parrot_ask', { answers, question, language })
+}
+
 /**
  * Fill the project's unset model slots with the workspace's recommended models
  * so a fresh project works without a setup step. Picks already made are kept.

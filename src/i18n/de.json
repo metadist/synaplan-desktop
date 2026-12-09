@@ -227,6 +227,7 @@
     "modelHint": "Modelle dieses Projekts ändern",
     "noChatModel": "Dieses Projekt hat noch kein Chat-Modell. Wähle eins, dann kann es losgehen.",
     "pickModel": "Modell wählen",
+    "helpChoose": "Hilf mir bei der Auswahl",
     "noThreads": "Noch keine Chats in diesem Projekt.",
     "untitled": "Unbenannter Chat",
     "deleteThread": "Diesen Chat löschen",
@@ -529,6 +530,64 @@
       "useNamed": "{model} verwenden",
       "count": "{count} Modell | {count} Modelle",
       "order": "die besten zuerst, in der Reihenfolge deines Arbeitsbereichs"
+    },
+    "parrot": {
+      "title": "Hilf mir bei der Auswahl",
+      "lead": "Beantworte drei Fragen und du bekommst ein Team von Modellen, das passt, mit dem Grund für jedes. Nichts ändert sich, bevor du es sagst.",
+      "start": "Starten",
+      "work": {
+        "question": "Wofür ist dieses Projekt?",
+        "everyday": "Alltagsfragen",
+        "study": "Studieren und Schreiben",
+        "legal": "Juristische Arbeit",
+        "data": "Datenanalyse"
+      },
+      "place": {
+        "question": "Wo dürfen die Modelle laufen?",
+        "anywhere": "Überall",
+        "europe": "Nur in Europa",
+        "own": "Nur auf unseren eigenen Rechnern"
+      },
+      "priority": {
+        "question": "Was ist am wichtigsten?",
+        "best": "Die besten Antworten",
+        "fast": "Schnelle Antworten",
+        "cheap": "Geringe Kosten"
+      },
+      "team": {
+        "title": "Empfohlenes Team",
+        "loading": "Ein Team wird zusammengestellt …",
+        "failed": "Das Team konnte nicht zusammengestellt werden.",
+        "none": "Kein Modell deines Arbeitsbereichs passt zu diesen Antworten. Erlaube mehr Orte, an denen die Modelle laufen dürfen, oder bitte die Person, die deinen Arbeitsbereich betreibt, ein solches Modell hinzuzufügen.",
+        "unfilled": "Kein Modell passt zu diesen Antworten. Diese Verwendung bleibt, wie sie ist.",
+        "inUse": "in Verwendung",
+        "level": "Nachdenkstufe für den Chat: {level}",
+        "withoutPlace": "Ein Modell blieb außen vor, weil der Arbeitsbereich nicht sagt, wo es läuft. | {count} Modelle blieben außen vor, weil der Arbeitsbereich nicht sagt, wo sie laufen.",
+        "use": "Dieses Team verwenden",
+        "undo": "Rückgängig",
+        "same": "Dieses Projekt verwendet dieses Team bereits.",
+        "nothingYet": "Noch hat sich nichts geändert."
+      },
+      "reason": {
+        "best_quality": "Von deinem Arbeitsbereich am höchsten eingestuft",
+        "fast_here": "Am schnellsten auf diesem Computer",
+        "low_cost": "Geringste Kosten",
+        "in_europe": "Läuft in Europa",
+        "own_machines": "Läuft auf eigenen Rechnern",
+        "thinks": "Denkt vor der Antwort nach",
+        "reads_images": "Liest Bilder",
+        "workspace_default": "Von deinem Arbeitsbereich empfohlen",
+        "only_choice": "Das einzige, das passt"
+      },
+      "ask": {
+        "label": "Frag zu dieser Auswahl",
+        "placeholder": "Zum Beispiel: Warum nicht das günstigere?",
+        "button": "Fragen",
+        "asking": "Frage läuft …",
+        "note": "{model} antwortet. Es bekommt deine Frage, deine drei Antworten und die Liste der Modelle. Aus diesem Projekt wird nichts gesendet.",
+        "nobody": "Kein Chat-Modell passt zu diesen Antworten, also gibt es niemanden zu fragen.",
+        "answeredBy": "Beantwortet von {model}"
+      }
     }
   },
   "skills": {
@@ -700,7 +759,11 @@
     "speak_model_unset": "Wähle zuerst unter Modelle ein Modell für Vorlesen.",
     "video_model_unset": "Wähle zuerst unter Modelle ein Videomodell.",
     "generation_failed": "Die Datei konnte nicht erstellt werden. Versuche es erneut oder wähle ein anderes Modell.",
-    "unsupported_type": "Dieser Dateityp kann dem Projekt nicht hinzugefügt werden."
+    "unsupported_type": "Dieser Dateityp kann dem Projekt nicht hinzugefügt werden.",
+    "parrot_no_model": "Kein Chat-Modell passt zu diesen Antworten, also gibt es niemanden zu fragen.",
+    "parrot_no_question": "Gib zuerst eine Frage ein.",
+    "parrot_timeout": "Das Modell hat zu lange für die Antwort gebraucht. Versuch es noch einmal.",
+    "parrot_no_answer": "Das Modell hat keine Antwort gegeben. Versuch es noch einmal oder frag mit anderen Worten."
   },
   "assistants": {
     "title": "Assistenten",

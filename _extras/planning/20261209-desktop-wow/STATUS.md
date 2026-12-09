@@ -290,3 +290,66 @@ any Chat model on the list was measured, the pick or another. Held by a
 test in `ModelsView.spec.ts` and walked in the browser: no button with
 nothing measured; with one other model measured, compare, filter by "Fast
 here", use it, pick the earlier model again.
+
+## 2026-12-09 — W3 built and walked
+
+Models has a card "Help me choose". Three questions (what the project is
+for, where the models may run, what matters most) give a team: one model
+for each use, with the reasons in words. Nothing changes until "Use this
+team", which writes the whole team in one update; "Undo" gives back what
+the project held. A question in the person's own words is answered by the
+Chat model of the team, and the line under the field names that model and
+says what is sent. `02` §5 has the rules as built.
+
+- The rules are the app's (`consultant.rs`): a place the person rules out
+  leaves a model out, also when the workspace does not say where it runs,
+  and the card says how many were left out for that reason. A use where
+  nothing fits is named and not filled with something else.
+- A reply of the model can change a pick only to a model that is on the
+  list, ready, for that use and inside the chosen place.
+- A reason is said only where it is true: "Ranked highest by your
+  workspace" is for the first model of the list that fits. A model picked
+  from further down because the work needs one that thinks says that.
+- The chat's "no Chat model" line has a second link, "Help me choose",
+  which opens Models with the card unfolded.
+
+Walked in Chromium against the dev server with the stand-in, which gives
+scripted teams (the rules themselves are held by the tests of
+`consultant.rs`):
+
+1. Models: the card is folded and has asked nothing. "Start" shows the
+   team the project already uses, and "Use this team" is off.
+2. "Legal work", "Only in Europe": Thinker for Chat with "Ranked highest by
+   your workspace", "Runs in Europe", "Thinks before it answers"; "Thinking
+   level for Chat: High"; "Nothing has changed yet." The Chat slot below
+   still shows the earlier model.
+3. "Use this team": the slot shows Thinker, the card says the project
+   already uses the team. In Chat the chip names Thinker and the level is
+   High.
+4. "why not the cheaper one?": an answer, and under it "Answered by
+   Thinker". The stand-in recorded the three answers, the question and the
+   language, and nothing else.
+5. Arrow keys move through the choices of a question. A new answer drops
+   the reply and gives a team that can be used.
+6. "Undo": the earlier model is back and the level is not set.
+7. "Only on our own machines": Cellar for Chat, and Documents is named as
+   a use where nothing fits.
+8. Folded and unfolded again: the answers are kept.
+9. In German: questions, reasons and level in German, no key drawn.
+10. A list without facts: the workspace's own recommendation with "anywhere";
+    "Only in Europe" finds nothing, says that four models were left out
+    because the workspace does not say where they run, and has nobody to
+    ask.
+11. A project without a Chat model: "Help me choose" in Chat opens Models
+    with the card unfolded; using the team gives the chat its model.
+
+No error on the console in any of the four runs.
+
+What the walk cannot show: the question as the app sends it, and the check
+of the model's reply. `messages.rs` tests the body (the system text, no
+tools) and `consultant.rs` the table of facts, the refusal of a pick outside
+the place and the reading of the reply.
+
+Commands at the head of this step: `npx vitest run` 425 tests in 52 files;
+`cargo test -p synaplan-core` 353 tests; `cargo clippy --workspace
+--all-targets -- -D warnings`; `make guard-no-shell`.

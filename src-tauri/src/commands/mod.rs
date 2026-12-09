@@ -7,6 +7,7 @@ pub mod connect;
 pub mod dictation;
 pub mod files;
 pub mod generation;
+pub mod parrot;
 pub mod projects;
 pub mod research;
 

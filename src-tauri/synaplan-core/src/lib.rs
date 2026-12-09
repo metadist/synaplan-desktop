@@ -29,6 +29,7 @@ pub mod assistants;
 pub mod catalog;
 pub mod config;
 pub mod connect;
+pub mod consultant;
 pub mod contract;
 pub mod debuglog;
 pub mod dictation;

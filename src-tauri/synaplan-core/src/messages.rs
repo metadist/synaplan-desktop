@@ -188,9 +188,62 @@ pub async fn stream_chat<F>(
 where
     F: FnMut(ChatEvent),
 {
+    let body = chat_body(ctx, messages, max_tokens, tools);
+    let used_web = tools.is_some_and(|t| !t.is_empty());
+    stream_body(base_url, key, ctx, &body, used_web, cancel, &mut on_event).await
+}
+
+/// One question to a model with a system text, and its whole answer as text.
+/// For a short exchange that is no chat turn: nothing of it is shown while it
+/// arrives, and it carries no tools. The headers are those of `ctx`, so a
+/// context without an Assistant and without a knowledge folder sends neither.
+pub async fn complete_text(
+    base_url: &str,
+    key: &str,
+    ctx: &TurnContext,
+    system: &str,
+    messages: &[ChatMessage],
+    max_tokens: u32,
+    cancel: &AtomicBool,
+) -> Result<String, ChatError> {
+    let body = system_body(ctx, system, messages, max_tokens);
+    let mut text = String::new();
+    let mut collect = |event: ChatEvent| {
+        if let ChatEvent::Token(piece) = event {
+            text.push_str(&piece);
+        }
+    };
+    stream_body(base_url, key, ctx, &body, false, cancel, &mut collect).await?;
+    Ok(text)
+}
+
+/// The JSON body of [`complete_text`]. Pure so a test can inspect it.
+pub fn system_body(
+    ctx: &TurnContext,
+    system: &str,
+    messages: &[ChatMessage],
+    max_tokens: u32,
+) -> serde_json::Value {
+    let mut body = chat_body(ctx, messages, max_tokens, None);
+    body["system"] = serde_json::Value::String(system.to_string());
+    body
+}
+
+/// Send `body` to `/v1/messages` and read the stream to its end.
+async fn stream_body<F>(
+    base_url: &str,
+    key: &str,
+    ctx: &TurnContext,
+    body: &serde_json::Value,
+    used_web: bool,
+    cancel: &AtomicBool,
+    on_event: &mut F,
+) -> Result<(), ChatError>
+where
+    F: FnMut(ChatEvent),
+{
     let client = http::client().map_err(|_| ChatError::Network)?;
     let url = http::join(base_url, "/v1/messages");
-    let body = chat_body(ctx, messages, max_tokens, tools);
 
     let req = client
         .post(url)
@@ -199,7 +252,7 @@ where
         .header("accept", "text/event-stream");
     // Stop does not wait for a workspace that is slow to answer, or that
     // never does: the turn ends as it does when Stop comes mid-stream.
-    let sending = ctx.apply_headers(req).json(&body).send();
+    let sending = ctx.apply_headers(req).json(body).send();
     let Some(sent) = http::unless_cancelled(sending, cancel).await else {
         on_event(ChatEvent::Done);
         return Ok(());
@@ -216,7 +269,6 @@ where
         return Err(error_from_response(status, &text.unwrap_or_default()));
     }
 
-    let used_web = tools.is_some_and(|t| !t.is_empty());
     let mut saw_text = false;
     let mut parser = SseParser::new();
     let mut stream = resp.bytes_stream();
@@ -487,6 +539,25 @@ mod tests {
         assert!(!ChatError::ModelRejected
             .to_string()
             .contains("subscription"));
+    }
+
+    #[test]
+    fn a_question_with_a_system_text_carries_it_and_no_tools() {
+        let msgs = vec![ChatMessage {
+            role: "user".into(),
+            content: "why this one?".into(),
+        }];
+        let ctx = TurnContext::model("thinker");
+        let body = system_body(&ctx, "You know these models.", &msgs, 900);
+        assert_eq!(body["system"], "You know these models.");
+        assert_eq!(body["model"], "thinker");
+        assert_eq!(body["max_tokens"], 900);
+        assert_eq!(body["messages"][0]["content"], "why this one?");
+        assert!(body.get("tools").is_none());
+        // No Assistant and no knowledge folder: nothing of a project goes along.
+        let names: Vec<_> = ctx.headers().into_iter().map(|(name, _)| name).collect();
+        assert!(!names.contains(&HEADER_AGENT_ID));
+        assert!(!names.contains(&HEADER_RAG_GROUP_KEY));
     }
 
     #[test]
