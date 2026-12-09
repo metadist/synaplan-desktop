@@ -139,6 +139,7 @@
       "stopped": "detenido",
       "turnStopped": "Detenido",
       "turnFailed": "No terminó",
+      "notWorked": "No funcionó: {count}",
       "working": "Trabajando en ello",
       "seconds": "{seconds} s",
       "show": "Mostrar los pasos",

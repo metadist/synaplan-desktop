@@ -5,7 +5,6 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -212,11 +211,9 @@ where
     // correctly (a naive from_utf8_lossy per chunk would corrupt it).
     let mut pending: Vec<u8> = Vec::new();
 
-    while let Some(chunk) = stream.next().await {
-        // User pressed Stop: end the turn cleanly, keeping what streamed so far.
-        if cancel.load(Ordering::Relaxed) {
-            break;
-        }
+    // Stop ends the read at once, also while nothing arrives: the turn ends
+    // cleanly and keeps what streamed so far.
+    while let Some(chunk) = http::next_unless_cancelled(&mut stream, cancel).await {
         let bytes = chunk.map_err(|_| ChatError::Network)?;
         pending.extend_from_slice(&bytes);
         let decoded = take_valid_utf8(&mut pending);

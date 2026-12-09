@@ -139,6 +139,7 @@
       "stopped": "durduruldu",
       "turnStopped": "Durduruldu",
       "turnFailed": "Tamamlanmadı",
+      "notWorked": "Başarısız: {count}",
       "working": "Üzerinde çalışılıyor",
       "seconds": "{seconds} sn",
       "show": "Adımları göster",

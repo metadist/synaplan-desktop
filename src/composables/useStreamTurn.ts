@@ -35,9 +35,19 @@ export function createTurnClock(): TurnClock {
 /** How much of the model's thinking the window holds: the latest words. */
 const THINKING_KEPT_CHARS = 2000
 
-/** Text is there already and does not end on a line of its own. */
-function needsParagraph(content: string): boolean {
-  return content.trim() !== '' && !/\n\s*$/.test(content)
+/**
+ * What it takes for the next words to start a paragraph of their own: a blank
+ * line. One line break at the end is not one — the two parts would still be
+ * drawn as one paragraph.
+ */
+export function paragraphBreak(content: string): string {
+  if (content.trim() === '') {
+    return ''
+  }
+  if (/\n[ \t]*\n[ \t]*$/.test(content)) {
+    return ''
+  }
+  return /\n[ \t]*$/.test(content) ? '\n' : '\n\n'
 }
 
 export interface StreamTurnDeps {
@@ -119,8 +129,8 @@ export function useStreamTurn(deps: StreamTurnDeps) {
     const msg = currentAssistant()
     msg.steps = applyStepEvent(msg.steps ?? [], event, Date.now())
     // The model writes again after a step: a new paragraph, not a run-on sentence.
-    if (event.kind === 'answer' && event.phase === 'start' && needsParagraph(msg.content)) {
-      msg.content += '\n\n'
+    if (event.kind === 'answer' && event.phase === 'start') {
+      msg.content += paragraphBreak(msg.content)
     }
     if (event.phase === 'end' && event.artifact) {
       pushArtifact(msg, artifactFromPath(event.artifact))
@@ -330,6 +340,16 @@ export function useStreamTurn(deps: StreamTurnDeps) {
         const commandError = api.asCommandError(e)
         noteFailure(commandError.code, errorText(e), deps.clock.currentAttempt)
       }
+      // A send the app refused reports no failure of its own: this is the
+      // only place that keeps the steps, the time and the outcome of the turn.
+      void deps.persistThread()
+      return
+    }
+    // From the click on Stop the app drops every event of the turn, its end
+    // included. The call above still returns, and for that turn this is the end.
+    if (turn === deps.clock.turnSeq && deps.sending.value && deps.clock.stopRequested) {
+      deps.clock.pendingDocument = false
+      finishTurn()
     }
   }
 

@@ -674,8 +674,10 @@ describe('ChatView', () => {
     h.tokenCb?.('Node 24 is the current LTS.')
     h.doneCb?.()
     await flushPromises()
+    // The only search did not work: the line does not claim that the web was searched.
     const receipt = wrapper.get('[data-testid="turn-receipt"]')
-    expect(receipt.text()).toContain('Searched the web')
+    expect(receipt.text()).not.toContain('Searched the web')
+    expect(receipt.text()).toContain('Did not work: 1')
     await receipt.trigger('click')
     expect(wrapper.get('[data-testid="turn-step-list"]').text()).toContain('did not work')
   })
@@ -712,6 +714,25 @@ describe('ChatView', () => {
     expect(wire.map((message) => message.role)).toEqual(['user', 'user'])
   })
 
+  it('keeps a turn the app refused to send, with its step and its outcome', async () => {
+    // The call fails and no failure event comes with it.
+    vi.mocked(api.sendChat).mockRejectedValueOnce({ code: 'not_paired', message: 'not paired' })
+    const wrapper = await factory()
+    await flushPromises()
+
+    await wrapper.find('textarea').setValue('Ping')
+    await wrapper.find('button.btn-primary').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('.spinner').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="turn-receipt"]').text()).toContain('Did not finish')
+    // It is on disk, so the chat reads the same when it is opened again.
+    const saved = vi.mocked(api.saveChat).mock.calls.at(-1)?.[0].messages[1]
+    expect(saved?.outcome).toBe('failed')
+    expect(saved?.steps?.map((step) => [step.kind, step.status])).toEqual([['ask', 'error']])
+    expect(saved?.elapsedMs).toBeGreaterThanOrEqual(0)
+  })
+
   it('says that a turn did not finish when it fails between two steps', async () => {
     const web = { ...withModel, webSearch: true }
     const wrapper = await factory(web, [web])
@@ -739,6 +760,14 @@ describe('ChatView', () => {
   })
 
   it('shows a turn the person stopped as stopped, not as done', async () => {
+    // The send call of a running turn is still open, as in the app.
+    let sendReturns: () => void = () => {}
+    vi.mocked(api.sendChat).mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          sendReturns = resolve
+        }),
+    )
     const wrapper = await factory()
     await flushPromises()
 
@@ -754,11 +783,17 @@ describe('ChatView', () => {
 
     await wrapper.get('.composer button.btn-ghost').trigger('click')
     expect(api.cancelChat).toHaveBeenCalled()
-    // A stopped turn ends on the wire the way a finished one does.
-    h.doneCb?.()
+    await flushPromises()
+    // Until the app has let go of the turn, it is not over.
+    expect(wrapper.find('.spinner').exists()).toBe(true)
+
+    // From the click on Stop the app reports nothing of the turn, its end
+    // included. The send call returns, and that ends the turn.
+    sendReturns()
     await flushPromises()
 
     expect(wrapper.find('.spinner').exists()).toBe(false)
+    expect(wrapper.find('.composer button.btn-ghost').exists()).toBe(false)
     const receipt = wrapper.get('[data-testid="turn-receipt"]')
     expect(receipt.text()).toContain('Stopped')
     expect(receipt.text()).not.toContain('Searched your project files')
@@ -802,7 +837,8 @@ describe('ChatView', () => {
 
     h.stepCb?.({ kind: 'ask', phase: 'end', ok: true })
     h.stepCb?.({ kind: 'answer', phase: 'start' })
-    h.agentTextCb?.('I will write the report.')
+    // One line break at the end is not yet a paragraph of its own.
+    h.agentTextCb?.('I will write the report.\n')
     h.stepCb?.({ kind: 'answer', phase: 'end', ok: true })
     h.stepCb?.({ kind: 'write_file', phase: 'start', detail: 'report.md' })
     await flushPromises()

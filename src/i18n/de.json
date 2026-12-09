@@ -139,6 +139,7 @@
       "stopped": "gestoppt",
       "turnStopped": "Gestoppt",
       "turnFailed": "Nicht fertig geworden",
+      "notWorked": "Nicht geklappt: {count}",
       "working": "In Arbeit",
       "seconds": "{seconds} s",
       "show": "Schritte anzeigen",

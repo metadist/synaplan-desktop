@@ -140,13 +140,16 @@ export function listedSteps(steps: TurnStep[]): TurnStep[] {
 
 export interface ReceiptPart {
   kind: StepKind
-  count: number
+  /** Steps of this kind that worked. */
+  done: number
+  /** Steps of this kind that did not. */
   failed: number
 }
 
 /**
  * What the short line under an answer names: the work, not the asking and
- * answering, and not a step the person stopped before it was done.
+ * answering, and not a step the person stopped before it was done. A step
+ * that did not work is counted apart, so it is never worded as done.
  */
 export function receiptParts(steps: TurnStep[]): ReceiptPart[] {
   const parts: ReceiptPart[] = []
@@ -156,12 +159,13 @@ export function receiptParts(steps: TurnStep[]): ReceiptPart[] {
     }
     let part = parts.find((candidate) => candidate.kind === step.kind)
     if (!part) {
-      part = { kind: step.kind, count: 0, failed: 0 }
+      part = { kind: step.kind, done: 0, failed: 0 }
       parts.push(part)
     }
-    part.count += 1
     if (step.status === 'error') {
       part.failed += 1
+    } else {
+      part.done += 1
     }
   }
   return parts

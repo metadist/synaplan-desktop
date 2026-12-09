@@ -12,7 +12,6 @@
 use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use futures_util::StreamExt;
 use serde_json::{json, Value};
 
 use crate::http;
@@ -993,10 +992,7 @@ where
     let mut parser = AgentSseParser::new();
     let mut stream = resp.bytes_stream();
     let mut pending: Vec<u8> = Vec::new();
-    while let Some(chunk) = stream.next().await {
-        if cancel.load(Ordering::Relaxed) {
-            break;
-        }
+    while let Some(chunk) = http::next_unless_cancelled(&mut stream, cancel).await {
         let bytes = chunk.map_err(|_| ChatError::Network)?;
         pending.extend_from_slice(&bytes);
         let decoded = take_valid_utf8(&mut pending);

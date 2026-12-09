@@ -139,6 +139,7 @@
       "stopped": "stopped",
       "turnStopped": "Stopped",
       "turnFailed": "Did not finish",
+      "notWorked": "Did not work: {count}",
       "working": "Working on it",
       "seconds": "{seconds} s",
       "show": "Show the steps",

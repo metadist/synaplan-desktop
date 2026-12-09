@@ -172,11 +172,20 @@ describe('turnSteps', () => {
       5,
       'done',
     )
+    // One search worked and one did not: they are counted apart.
     expect(receiptParts(steps)).toEqual([
-      { kind: 'web_search', count: 2, failed: 1 },
-      { kind: 'web_fetch', count: 1, failed: 0 },
+      { kind: 'web_search', done: 1, failed: 1 },
+      { kind: 'web_fetch', done: 1, failed: 0 },
     ])
     expect(receiptParts(run([[{ kind: 'ask', phase: 'start' }, 0]]))).toEqual([])
+  })
+
+  it('counts a kind of work that never worked as not done at all', () => {
+    const steps = run([
+      [{ kind: 'write_file', phase: 'start', detail: 'report.md' }, 0],
+      [{ kind: 'write_file', phase: 'end', ok: false }, 1],
+    ])
+    expect(receiptParts(steps)).toEqual([{ kind: 'write_file', done: 0, failed: 1 }])
   })
 
   it('goes to the disk and comes back with its durations, and nothing comes back running', () => {

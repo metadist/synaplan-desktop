@@ -121,11 +121,42 @@ describe('TurnSteps', () => {
     ]
     const wrapper = factory({ steps })
     expect(wrapper.get('.receipt-mark').classes()).toContain('failed')
-    await wrapper.get('[data-testid="turn-receipt"]').trigger('click')
+    // The line does not say a file was written when the write did not work.
+    const receipt = wrapper.get('[data-testid="turn-receipt"]')
+    expect(receipt.text()).not.toContain('Wrote a file')
+    expect(receipt.text()).toContain('Did not work: 1')
+    await receipt.trigger('click')
     // A step that did not work names the attempt, not a result.
     expect(wrapper.get('li.error').text()).toContain('Writing a file')
     expect(wrapper.get('li.error').text()).not.toContain('Wrote a file')
     expect(wrapper.get('li.error').text()).toContain('did not work')
+  })
+
+  it('counts in the line only the work that was done, and what did not work apart', () => {
+    const steps: TurnStep[] = [
+      { kind: 'ask', status: 'ok', startedAt: 0, endedAt: 500 },
+      { kind: 'web_search', detail: 'eu ai act', status: 'ok', startedAt: 0, endedAt: 900 },
+      {
+        kind: 'web_search',
+        detail: 'eu ai act fines',
+        status: 'error',
+        startedAt: 0,
+        endedAt: 700,
+      },
+      { kind: 'web_fetch', detail: 'europa.eu', status: 'error', startedAt: 0, endedAt: 300 },
+      { kind: 'answer', status: 'ok', startedAt: 0, endedAt: 4000 },
+    ]
+    const wrapper = factory({ steps, model: 'openai:gpt-4o-mini:chat', elapsedMs: 6200 })
+    const text = wrapper.get('[data-testid="turn-receipt"]').text()
+    // One search worked: no "×2". The page was never read: it is not named as read.
+    expect(text).toContain('gpt-4o-mini · 6 s · Searched the web · Did not work: 2')
+    expect(text).not.toContain('×2')
+    expect(text).not.toContain('Read a web page')
+
+    const german = factory({ steps }, 'de')
+    expect(german.get('[data-testid="turn-receipt"]').text()).toContain(
+      'Im Web gesucht · Nicht geklappt: 2',
+    )
   })
 
   it('says that a turn did not finish, even when every step it got to worked', () => {

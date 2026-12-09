@@ -123,9 +123,18 @@ const receipt = computed(() => {
   if (total > 0) {
     parts.push(t('chat.steps.seconds', { seconds: total }))
   }
+  // Only work that was done is worded as done. What did not work is one
+  // number; the list behind the line says which step it was.
+  let failed = 0
   for (const part of receiptParts(props.steps)) {
-    const done = t(`chat.steps.done.${part.kind}`)
-    parts.push(part.count > 1 ? `${done} ×${part.count}` : done)
+    failed += part.failed
+    if (part.done > 0) {
+      const done = t(`chat.steps.done.${part.kind}`)
+      parts.push(part.done > 1 ? `${done} ×${part.done}` : done)
+    }
+  }
+  if (failed > 0) {
+    parts.push(t('chat.steps.notWorked', { count: failed }))
   }
   if (props.outcome === 'stopped') {
     parts.push(t('chat.steps.turnStopped'))

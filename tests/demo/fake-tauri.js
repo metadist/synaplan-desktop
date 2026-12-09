@@ -268,6 +268,9 @@
           await streamText(ev.text, ev.wordMs ?? scenario.wordMs ?? 28)
         } else {
           for (const word of ev.text.split(/(\s+)/)) {
+            if (cancelled) {
+              break
+            }
             if (word !== '') {
               emit('chat://token', word)
               if (!/^\s+$/.test(word)) {
@@ -278,7 +281,12 @@
         }
       }
     }
-    if (script.fail && !cancelled) {
+    if (cancelled) {
+      // Like the app: from the click on Stop nothing of this turn is reported,
+      // its end included. The call still returns, and the window ends the turn.
+      return
+    }
+    if (script.fail) {
       emit(agent ? 'agent://error' : 'chat://error', script.fail)
       throw script.fail
     }
