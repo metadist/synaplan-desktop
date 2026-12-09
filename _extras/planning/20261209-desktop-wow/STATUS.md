@@ -1264,7 +1264,7 @@ Limits, said plainly:
   first-steps card.
 - Walked in Chromium only.
 
-Commands at the head of this step: `npx vitest run` 634 tests in 64 files;
+Commands at the head of this step: `npx vitest run` 640 tests in 64 files;
 `npm run lint`; `npm run type-check`; `npm run build`. No Rust file
 changed.
 
