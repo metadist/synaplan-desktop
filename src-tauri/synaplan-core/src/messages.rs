@@ -96,6 +96,10 @@ pub struct TurnContext {
     /// The thinking level of the turn (`low`, `high`, …). Set only when the
     /// workspace lists that level for the model; `None` lets the provider decide.
     pub effort: Option<String>,
+    /// The model is asked for by `model` and under no other name. For a turn
+    /// that was promised to one provider: a workspace may hold another model
+    /// under the provider's id alone, by an alias its operator set.
+    pub exact_model: bool,
 }
 
 impl TurnContext {
@@ -251,13 +255,17 @@ pub fn system_body(
 /// workspace's list holds the key and shows the id for one provider
 /// ([`catalog::ModelCatalog::bare_id_of`]). `None` leaves the refusal as the
 /// answer: a model that is gone, a name that is no key, a list that did not
-/// come, or Stop.
+/// come, Stop, or a turn that was promised to one provider
+/// ([`TurnContext::exact_model`]).
 pub(crate) async fn under_bare_id(
     base_url: &str,
     key: &str,
     ctx: &TurnContext,
     cancel: &AtomicBool,
 ) -> Option<TurnContext> {
+    if ctx.exact_model {
+        return None;
+    }
     let asked = ctx.model.as_deref().filter(|name| is_catalog_key(name))?;
     let list = catalog::fetch_catalog_unless_cancelled(base_url, key, cancel)
         .await?
@@ -664,6 +672,25 @@ data: {{\"type\":\"message_stop\"}}\n\n"
     }
 
     #[tokio::test]
+    async fn a_turn_promised_to_one_provider_is_never_asked_again_under_another_name() {
+        // The list would let the id stand for the key. The workspace may
+        // still hold another model under that id, so nothing more is asked:
+        // not the list, not the id.
+        let (base, sent) = http::scripted_replies(vec![
+            (404, UNKNOWN_MODEL.into()),
+            (200, LIST.into()),
+            (200, says("ok")),
+        ]);
+        let ctx = TurnContext {
+            exact_model: true,
+            ..TurnContext::model("acme:own-model:chat")
+        };
+
+        assert_eq!(ask(&base, &ctx).await, Err(ChatError::ModelUnavailable));
+        assert_eq!(asked_for(&sent), ["acme:own-model:chat"]);
+    }
+
+    #[tokio::test]
     async fn an_id_two_providers_list_is_never_asked_for_in_place_of_a_key() {
         // The key is refused, and the id alone would be answered by either
         // provider: the refusal stands.
@@ -820,10 +847,9 @@ data: {{\"type\":\"message_stop\"}}\n\n"
     #[test]
     fn turn_context_headers_pin_assistant_and_knowledge_folder() {
         let ctx = TurnContext {
-            model: Some("m".into()),
             agent_id: Some(42),
             rag_group_key: Some("DESKTOP:01ARZ3NDEKTSV4RRFFQ69G5FAV".into()),
-            effort: None,
+            ..TurnContext::model("m")
         };
         assert_eq!(
             ctx.headers(),

@@ -393,6 +393,14 @@ pub fn model_to_ask<'a>(catalog: &'a ModelCatalog, team: &Advice) -> Option<&'a 
         .and_then(|pick| catalog.entry(&pick.id))
 }
 
+/// Whether a question with these answers is promised to one provider: the
+/// person chose where the models may run, and the card names the model the
+/// question goes to. Such a question is asked by the model's key and under
+/// no other name ([`crate::messages::TurnContext::exact_model`]).
+pub fn question_stays_with_its_provider(answers: &Answers) -> bool {
+    answers.place.is_some_and(|place| place != Place::Anywhere)
+}
+
 /// The question as it is sent: trimmed, one line breaks kept, cut at
 /// [`MAX_QUESTION_CHARS`]. `None` when nothing is left to ask.
 pub fn clean_question(raw: &str) -> Option<String> {
@@ -759,6 +767,20 @@ mod tests {
 
     fn chat(advice: &Advice) -> &Pick {
         advice.pick(ModelSlot::Chat).expect("a Chat pick")
+    }
+
+    #[test]
+    fn a_question_with_a_chosen_place_stays_with_its_provider() {
+        let with = |place: Option<Place>| Answers {
+            place,
+            ..Answers::default()
+        };
+        assert!(question_stays_with_its_provider(&with(Some(Place::Europe))));
+        assert!(question_stays_with_its_provider(&with(Some(Place::Own))));
+        assert!(!question_stays_with_its_provider(&with(Some(
+            Place::Anywhere
+        ))));
+        assert!(!question_stays_with_its_provider(&with(None)));
     }
 
     #[test]

@@ -83,6 +83,7 @@ pub(crate) fn turn_context_for(
         // The send commands set the level, once the catalog says the Chat
         // model takes it (`ModelCatalog::effort_for`).
         effort: None,
+        exact_model: false,
     })
 }
 

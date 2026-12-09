@@ -111,8 +111,12 @@ pub async fn parrot_ask(
 
     let system = consultant::question_prompt(&catalog, &speed, &answers, &team, &language);
     // By its key: the card names the provider the question goes to, and
-    // another provider may offer a model under the same id.
-    let ctx = TurnContext::model(asked.id.clone());
+    // another provider may offer a model under the same id. With a chosen
+    // place the question is asked under no other name at all.
+    let ctx = TurnContext {
+        exact_model: consultant::question_stays_with_its_provider(&answers),
+        ..TurnContext::model(asked.id.clone())
+    };
     let ask = [ChatMessage {
         role: "user".into(),
         content: question.clone(),

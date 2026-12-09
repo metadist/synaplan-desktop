@@ -424,6 +424,12 @@ is never asked for in place of a key: the refusal stands. The same change
 lets a model whose id holds a colon answer at all, because the middle of
 its key is not its id.
 
+A question to the consultant with a chosen place is stricter still. The
+workspace's operator can point an id at another model, and no list shows
+that. Such a question is asked by its key and under no other name; when the
+workspace does not know the key, the card says that the model is not
+available.
+
 What the app cannot see is a model the workspace holds but does not list.
 The whole of this belongs in the workspace: a key should be looked up among
 all its models, not only the ones it shipped with. Noted for the owner.
@@ -431,9 +437,10 @@ all its models, not only the ones it shipped with. Noted for the owner.
 Not walked in the window: nothing on screen changes. Held by tests against
 a scripted workspace: the key alone when it is known; the id after a
 refusal when one provider lists it; the refusal when two do, when the model
-is gone, when the list does not come, and when the id is refused too; and
-the later rounds of a skill turn.
+is gone, when the list does not come, when the id is refused too, and when
+the turn was promised to one provider; and the later rounds of a skill
+turn.
 
 Commands at the head of this step: `npx vitest run` 436 tests in 52 files;
-`cargo test -p synaplan-core` 364 tests; `cargo clippy --workspace
+`cargo test -p synaplan-core` 366 tests; `cargo clippy --workspace
 --all-targets -- -D warnings`; `make guard-no-shell`.
