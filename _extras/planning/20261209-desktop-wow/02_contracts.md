@@ -530,7 +530,7 @@ answer ended), and the next step "turn into a document".
 | The ideas | Four for each purpose, in five languages (`chat.starters.<purpose>.<n>`), under the welcome of an empty chat. Each has a title and the text that goes into the composer, and every text holds at least one gap in [brackets] (`purposes.spec.ts`). The card shows the first two lines of that text |
 | An idea in the composer | A click puts the text there and selects its first gap, so the next key replaces it. What the person had typed stays under it, after an empty line. Nothing is sent |
 | Where the ideas are not | A project with a skill turned on shows its task cards in the empty chat, as before, and no ideas |
-| The consultant | "Help me choose" answers its first question with the purpose of the project until the person answers it; a click on that same answer makes it theirs. Another project answers anew. A team on screen is worked out again when the answer of the project changes |
+| The consultant | "Help me choose" answers its first question with the purpose of the project until the person answers it; a click on that same answer makes it theirs, which is why a choice takes `click` as well as `change`. Another project answers anew. A team on screen, or one still on its way, is worked out again when the answer of the project changes, and the reply to the older answer is dropped. Where no team could be worked out the question follows and nothing is asked by itself |
 | Not built | The first-steps card with ticks. The pills over the chat already count chats, notes and files; a card for research and documents needs counts the window does not have |
 
 ### Continue, as built (third part of W5)

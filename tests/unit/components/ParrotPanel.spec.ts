@@ -492,8 +492,14 @@ describe('ParrotPanel', () => {
 
     it("makes the answer of the project the person's own with a click on it", async () => {
       const { wrapper, store } = await factory(true, [forLaw])
-      await wrapper.get('[data-testid="parrot-work-legal"]').trigger('change')
+      // The choice is set already, so the click changes nothing and no
+      // `change` follows it.
+      const changed = vi.fn()
+      const legal = wrapper.get('[data-testid="parrot-work-legal"]')
+      legal.element.addEventListener('change', changed)
+      await legal.trigger('click')
       await flushPromises()
+      expect(changed).not.toHaveBeenCalled()
       // The same answer: nothing is worked out again.
       expect(api.parrotAdvise).toHaveBeenCalledTimes(1)
 
@@ -501,6 +507,75 @@ describe('ParrotPanel', () => {
       await flushPromises()
       expect(api.parrotAdvise).toHaveBeenCalledTimes(1)
       expect(checked(wrapper, 'legal')).toBe(true)
+    })
+
+    it('works a team out once for a click on another answer', async () => {
+      const { wrapper } = await factory(true, [forLaw])
+      // A click on a choice that is not set is followed by its `change`. The
+      // test page is not part of a document, so the second one is sent here.
+      const study = wrapper.get('[data-testid="parrot-work-study"]')
+      await study.trigger('click')
+      await study.trigger('change')
+      await flushPromises()
+      expect(api.parrotAdvise).toHaveBeenCalledTimes(2)
+      expect(api.parrotAdvise).toHaveBeenLastCalledWith(answers('study'))
+      expect(checked(wrapper, 'study')).toBe(true)
+    })
+
+    it('drops a team still on its way when another project is for something else', async () => {
+      const forLawTeam = deferred<ParrotAdvice>()
+      const forDataTeam = deferred<ParrotAdvice>()
+      vi.mocked(api.parrotAdvise).mockReturnValueOnce(forLawTeam.promise)
+      vi.mocked(api.parrotAdvise).mockReturnValueOnce(forDataTeam.promise)
+      const { wrapper, store } = await factory(true, [forLaw, forData])
+      expect(api.parrotAdvise).toHaveBeenCalledTimes(1)
+      expect(api.parrotAdvise).toHaveBeenLastCalledWith(answers('legal'))
+
+      // The other project is opened before the first team has arrived.
+      store.activeId = 'p2'
+      await flushPromises()
+      expect(api.parrotAdvise).toHaveBeenCalledTimes(2)
+      expect(api.parrotAdvise).toHaveBeenLastCalledWith(answers('data'))
+      expect(checked(wrapper, 'data')).toBe(true)
+
+      // The team for "legal" arrives late and is not shown.
+      forLawTeam.resolve(team())
+      await flushPromises()
+      expect(wrapper.find('[data-testid="parrot-pick-chat"]').exists()).toBe(false)
+
+      forDataTeam.resolve(anywhere)
+      await flushPromises()
+      expect(wrapper.get('[data-testid="parrot-pick-chat"]').text()).toContain('Dallas')
+      expect(api.parrotAdvise).toHaveBeenCalledTimes(2)
+    })
+
+    it('drops a team still on its way when this project says something else', async () => {
+      const forLawTeam = deferred<ParrotAdvice>()
+      vi.mocked(api.parrotAdvise).mockReturnValueOnce(forLawTeam.promise)
+      const { wrapper, store } = await factory(true, [forLaw])
+
+      store.projects = [{ ...forLaw, purpose: 'data' }]
+      await flushPromises()
+      expect(api.parrotAdvise).toHaveBeenCalledTimes(2)
+      expect(api.parrotAdvise).toHaveBeenLastCalledWith(answers('data'))
+
+      forLawTeam.resolve(anywhere)
+      await flushPromises()
+      // The second reply is the team of the beforeEach, with Berlin for Chat.
+      expect(wrapper.get('[data-testid="parrot-pick-chat"]').text()).toContain('Berlin')
+      expect(checked(wrapper, 'data')).toBe(true)
+    })
+
+    it('lets the first question follow the project while a team could not be worked out', async () => {
+      vi.mocked(api.parrotAdvise).mockRejectedValueOnce({ code: 'network', message: 'offline' })
+      const { wrapper, store } = await factory(true, [forLaw, forData])
+      expect(api.parrotAdvise).toHaveBeenCalledTimes(1)
+
+      store.activeId = 'p2'
+      await flushPromises()
+      // Nothing is asked by itself; "try again" asks for the project on screen.
+      expect(api.parrotAdvise).toHaveBeenCalledTimes(1)
+      expect(checked(wrapper, 'data')).toBe(true)
     })
 
     it('answers for another project anew, also after an answer for the one before', async () => {
