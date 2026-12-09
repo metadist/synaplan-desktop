@@ -507,6 +507,23 @@ describe('ModelsView', () => {
     expect(wrapper.find('[data-testid="model-card"]').exists()).toBe(false)
   })
 
+  it('shows the speed measured here under a pick the workspace says nothing else about', async () => {
+    vi.mocked(api.getModelSpeed).mockResolvedValue({
+      'openai:gpt-4o-mini:chat': { firstWordMs: 500, wordsPerSecond: 52, turns: 6 },
+    })
+    const wrapper = await factory(
+      project('p1', { chat: 'openai:gpt-4o-mini:chat', docs: 'openai:gpt-4o:docs' }),
+    )
+
+    const chat = wrapper.get('[data-testid="slot-chat"]')
+    expect(chat.get('[data-testid="fact-speed"]').text()).toContain('about 52 words a second')
+    expect(chat.get('[data-testid="fact-place"]').text()).toContain('Not published')
+    // A use that is not measured still has nothing to show.
+    expect(
+      wrapper.get('[data-testid="slot-docs"]').find('[data-testid="model-card"]').exists(),
+    ).toBe(false)
+  })
+
   it('does not blame missing facts when there is no list at all', async () => {
     vi.mocked(api.getModelCatalog).mockResolvedValue({
       catalog: catalog({}, true),

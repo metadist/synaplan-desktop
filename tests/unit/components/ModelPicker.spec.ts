@@ -4,6 +4,7 @@ import { createI18n } from 'vue-i18n'
 import { messages } from '@/i18n'
 import type { CatalogEntry, ModelSlot, SpeedFigures } from '@/services/tauri'
 import ModelPicker from '@/components/ModelPicker.vue'
+import { dismissModals } from '@/composables/useModalFocus'
 
 function entry(id: string, facts: Partial<CatalogEntry> = {}): CatalogEntry {
   const [service, providerId] = id.split(':')
@@ -190,6 +191,41 @@ describe('ModelPicker', () => {
     // The models can still be picked.
     expect(optionIds(wrapper)).toEqual(bare.map((e) => e.id))
     expect(wrapper.find('[data-testid="model-card"]').exists()).toBe(false)
+  })
+
+  it('shows the speed measured here for a model the workspace says nothing else about', () => {
+    const bare = [entry('acme:one:chat'), entry('acme:two:chat')]
+    const speed = { 'acme:one:chat': { firstWordMs: 300, wordsPerSecond: 60, turns: 4 } }
+
+    const chat = factory({ entries: bare, speed })
+    const measured = chat.get('[data-testid="model-option-acme:one:chat"]')
+    expect(measured.get('[data-testid="fact-speed"]').text()).toContain('about 60 words a second')
+    expect(measured.get('[data-testid="fact-place"]').text()).toContain('Not published')
+    // The model beside it has neither a fact nor a measurement: no card.
+    expect(
+      chat
+        .get('[data-testid="model-option-acme:two:chat"]')
+        .find('[data-testid="model-card"]')
+        .exists(),
+    ).toBe(false)
+
+    // Speed is measured for Chat only: another use shows no card for it.
+    const docs = factory({ slotId: 'docs', entries: bare, speed })
+    expect(docs.find('[data-testid="model-card"]').exists()).toBe(false)
+  })
+
+  it('closes when something that cannot wait needs the page', () => {
+    const wrapper = factory({ entries: withFacts })
+    const other = factory({ entries: withFacts })
+
+    dismissModals()
+
+    expect(wrapper.emitted('close')).toHaveLength(1)
+    expect(other.emitted('close')).toHaveLength(1)
+    // A picker that is gone is not asked again.
+    wrapper.unmount()
+    dismissModals()
+    expect(other.emitted('close')).toHaveLength(2)
   })
 
   it('closes on Escape and on its Close button', async () => {

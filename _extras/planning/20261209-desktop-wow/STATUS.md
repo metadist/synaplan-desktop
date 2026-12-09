@@ -254,3 +254,18 @@ Commands at the head of this step: `npx vitest run` 394 tests in 49 files;
 `cargo test -p synaplan-core` 334 tests; `cargo clippy --workspace
 --all-targets -- -D warnings`; `make guard-no-shell`.
 
+A second look at #62 added three points, repaired the same way:
+
+- A Chat model with a speed measured here and no published fact had no card,
+  so its speed was nowhere. The card is shown for it, in the row and in the
+  comparison.
+- The chat screen read the model list once per project. A read that failed
+  is now repeated when the person comes back to the chat.
+- The open comparison made the whole page inert, and with it the question
+  the app asks when its window is closed. That question now closes every
+  such dialog first (`dismissModals`).
+
+Both requests for the model list at the start of a turn end on Stop (merged
+in from W1). `npx vitest run` 398 tests in 49 files; `cargo test -p
+synaplan-core` 335 tests.
+

@@ -39,7 +39,7 @@ const chosen = ref<ModelFilter[]>([])
 const searchInput = ref<HTMLInputElement | null>(null)
 const panel = ref<HTMLElement | null>(null)
 // The picker covers the page: the keyboard stays in it until it is closed.
-const modal = useModalFocus(panel)
+const modal = useModalFocus(panel, () => emit('close'))
 
 const measuresSpeed = computed(() => props.slotId === 'chat')
 const speedForFilters = computed<SpeedByModel>(() => (measuresSpeed.value ? props.speed : {}))
@@ -183,7 +183,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
               {{ entry.unavailableReason || t('models.notReady') }}
             </p>
             <ModelCard
-              v-if="hasFacts(entry)"
+              v-if="hasFacts(entry) || (measuresSpeed && speed[entry.id])"
               :entry="entry"
               :show-speed="measuresSpeed"
               :speed="speed[entry.id] ?? null"

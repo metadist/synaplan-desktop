@@ -200,7 +200,9 @@ comes from a table in the app:
 | Filters offered | A filter is offered when at least one model of the list passes it. A list without facts gets none and a notice instead |
 | Order | The workspace's order. The app does not sort by `quality` |
 | Speed figures | Read when the Models screen opens and again each time the person comes back to it. A read that fails keeps the figures on screen |
-| The comparison | A dialog over the page: the page behind it cannot be reached or read (`inert`), Tab goes round inside it, Escape closes it, and the focus returns to the button that opened it |
+| The comparison | A dialog over the page: the page behind it cannot be reached or read (`inert`), Tab goes round inside it, Escape closes it, and the focus returns to the button that opened it. It closes by itself when the app asks what to do on closing the window, because that question is drawn inside the page |
+| The card | Shown for a model with at least one published fact, and for a Chat model with a speed measured here even when nothing else is published |
+| The list in Chat | Read when the project changes. A read that failed is repeated when the person comes back to the chat |
 
 The level in the window: the composer shows a control only when the
 catalog lists levels for the project's Chat model. Its first choice hands

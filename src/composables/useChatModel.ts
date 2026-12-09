@@ -1,4 +1,4 @@
-import { computed } from 'vue'
+import { computed, onActivated } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useProjectsStore } from '@/stores/projects'
 import { useModelCatalog } from '@/composables/useModelCatalog'
@@ -15,6 +15,15 @@ export function useChatModel(onError: (failure: unknown) => void) {
   const projects = useProjectsStore()
   const projectId = computed(() => projects.active?.id ?? '')
   const catalog = useModelCatalog(projectId)
+
+  // The chat screen is kept alive. A list that could not be read, say while
+  // the workspace was out of reach, is asked for again when the person
+  // comes back to the chat.
+  onActivated(() => {
+    if (catalog.error.value && !catalog.loading.value) {
+      void catalog.load()
+    }
+  })
 
   const entry = computed(() => {
     const key = projects.active?.models.chat ?? ''

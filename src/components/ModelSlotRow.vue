@@ -54,7 +54,10 @@ const groups = computed<ProviderGroup[]>(() => {
 })
 
 const hasChoices = computed(() => props.entries.length > 0)
-const showFacts = computed(() => current.value !== null && hasFacts(current.value))
+/** The card has something to say: a published fact, or a speed measured here. */
+const showFacts = computed(
+  () => current.value !== null && (hasFacts(current.value) || !!props.speed),
+)
 /** Comparing is worth a click when there is a choice and something to compare by. */
 const canCompare = computed(() => props.entries.length > 1 && props.entries.some(hasFacts))
 

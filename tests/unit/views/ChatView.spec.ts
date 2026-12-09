@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { KeepAlive, defineComponent, h as h2, ref } from 'vue'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import { messages } from '@/i18n'
@@ -1567,6 +1568,53 @@ describe('ChatView', () => {
     expect(wrapper.get('[data-testid="chat-model-place"]').text()).toBe('· Germany')
     // This model takes no level, so the composer offers none.
     expect(wrapper.find('[data-testid="thinking-level"]').exists()).toBe(false)
+  })
+
+  it('asks for the model list again on the way back when it could not be read', async () => {
+    // The workspace is out of reach when the chat opens.
+    vi.mocked(api.getModelCatalog).mockRejectedValue({ code: 'network', message: 'offline' })
+    pinia = createPinia()
+    setActivePinia(pinia)
+    const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages })
+    vi.mocked(api.listProjects).mockResolvedValue({
+      projects: [withModel],
+      activeId: withModel.id,
+      personalId: withModel.id,
+    })
+    await useProjectsStore(pinia).load()
+    // The app keeps its screens alive and shows one at a time.
+    const onChat = ref(true)
+    const Screens = defineComponent({
+      setup: () => () =>
+        h2(KeepAlive, null, { default: () => (onChat.value ? h2(ChatView) : h2('p')) }),
+    })
+    const wrapper = mount(Screens, {
+      global: { plugins: [pinia, i18n], stubs: { DictationButton: DictationStub } },
+    })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="chat-model-place"]').exists()).toBe(false)
+    const asked = vi.mocked(api.getModelCatalog).mock.calls.length
+
+    // The person looks at another screen, the workspace is back, they return.
+    onChat.value = false
+    await flushPromises()
+    vi.mocked(api.getModelCatalog).mockResolvedValue({
+      catalog: chatCatalog({ country: 'DE', effortLevels: ['low', 'high'] }),
+      rebound: false,
+    })
+    onChat.value = true
+    await flushPromises()
+
+    expect(vi.mocked(api.getModelCatalog).mock.calls.length).toBe(asked + 1)
+    expect(wrapper.get('[data-testid="chat-model-place"]').text()).toBe('· Germany')
+    expect(wrapper.find('[data-testid="thinking-level-select"]').exists()).toBe(true)
+
+    // A list that was read is not asked for again on every return.
+    onChat.value = false
+    await flushPromises()
+    onChat.value = true
+    await flushPromises()
+    expect(vi.mocked(api.getModelCatalog).mock.calls.length).toBe(asked + 1)
   })
 
   it('names own machines as the place of a model the workspace runs itself', async () => {

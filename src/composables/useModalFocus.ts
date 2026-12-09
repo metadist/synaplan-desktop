@@ -9,8 +9,19 @@ const FOCUSABLE = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(',')
 
-/** How many open dialogs hold the page behind them. */
-let holders = 0
+/** The open dialogs that hold the page behind them, each with the way to close it. */
+const holders = new Set<() => void>()
+
+/**
+ * Close every dialog that holds the page. For what cannot wait behind one and
+ * is drawn inside the page itself, such as the question the app asks when its
+ * window is closed: the page must be reachable again before it is shown.
+ */
+export function dismissModals(): void {
+  for (const close of [...holders]) {
+    close()
+  }
+}
 
 /** The app itself. A dialog is drawn next to it, not inside it. */
 function page(): HTMLElement | null {
@@ -23,9 +34,13 @@ function page(): HTMLElement | null {
  * inside the dialog, and when it closes the focus is back where it was.
  *
  * Call it before the component's own `onMounted`, so the place the focus came
- * from is noted before the dialog takes it.
+ * from is noted before the dialog takes it. `close` is how the dialog is
+ * closed from outside (see `dismissModals`).
  */
-export function useModalFocus(panel: Ref<HTMLElement | null>): {
+export function useModalFocus(
+  panel: Ref<HTMLElement | null>,
+  close: () => void,
+): {
   onTab: (event: KeyboardEvent) => void
 } {
   let opener: Element | null = null
@@ -58,13 +73,13 @@ export function useModalFocus(panel: Ref<HTMLElement | null>): {
 
   onMounted(() => {
     opener = document.activeElement
-    holders += 1
+    holders.add(close)
     page()?.setAttribute('inert', '')
   })
 
   onUnmounted(() => {
-    holders = Math.max(0, holders - 1)
-    if (holders === 0) {
+    holders.delete(close)
+    if (holders.size === 0) {
       page()?.removeAttribute('inert')
     }
     if (opener instanceof HTMLElement && opener.isConnected) {
