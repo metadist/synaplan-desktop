@@ -16,8 +16,9 @@ import { describe, expect, it, vi } from 'vitest'
  * view tests failed there now and then.
  *
  * `tests/unit/setup.ts` unmounts every component and gives the clock back when
- * a test ends. The pairs below fail when that file is no longer loaded. Each
- * second test depends on the test before it: that is the point.
+ * a test ends, in that order. The pairs below fail when that file is no longer
+ * loaded, or when it resets before it unmounts. Each second test depends on
+ * the test before it: that is the point.
  */
 const useVisits = defineStore('isolation-visits', () => {
   const count = ref(0)
@@ -36,6 +37,15 @@ const Ticking = defineComponent({
     const timer = setInterval(() => visits.visit(), TICK_MS)
     onUnmounted(() => clearInterval(timer))
     return () => h('p', String(visits.count))
+  },
+})
+
+/** Stands in for a view that tells a store when it goes, as a pending pairing does. */
+const Leaving = defineComponent({
+  setup() {
+    const visits = useVisits()
+    onUnmounted(() => visits.visit())
+    return () => h('p', 'here')
   },
 })
 
@@ -68,6 +78,19 @@ describe('test isolation', () => {
 
     expect(earlierVisits.count).toBe(before)
     expect(getActivePinia()).toBe(own)
+  })
+
+  it('leaves a view mounted that calls a store when it is unmounted', () => {
+    earlierPinia = createPinia()
+    mount(Leaving, { global: { plugins: [earlierPinia] } })
+    expect(useVisits(earlierPinia).count).toBe(0)
+  })
+
+  it('finds no Pinia left behind by that goodbye', () => {
+    // The view was unmounted first and the state was reset after it. The
+    // other way round, its last store call would hand its Pinia to this test.
+    expect(getActivePinia()).toBeUndefined()
+    expect(useVisits(earlierPinia!).count).toBe(1)
   })
 
   it('leaves the clock faked', () => {

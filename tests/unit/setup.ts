@@ -11,10 +11,10 @@ import { afterEach, vi } from 'vitest'
  * the failure and holds this file in place.
  */
 
-// Every component a test mounted is unmounted when that test ends. A view
-// stops its timers and drops its listeners in `onUnmounted`.
-enableAutoUnmount(afterEach)
-
+// Vitest runs the `afterEach` hooks of a file last-registered first. The reset
+// is registered first so that it runs last: a view that calls a store while it
+// is unmounted makes its Pinia the active one once more, and the reset must
+// come after that.
 afterEach(() => {
   // A test that failed before it gave the clock back must not hand a faked
   // clock to the next test.
@@ -23,3 +23,7 @@ afterEach(() => {
   // Pinia's own message instead of answering from an earlier test.
   setActivePinia(undefined)
 })
+
+// Every component a test mounted is unmounted when that test ends. A view
+// stops its timers and drops its listeners in `onUnmounted`.
+enableAutoUnmount(afterEach)
