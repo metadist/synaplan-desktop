@@ -494,9 +494,9 @@ pub fn dispatch_tool(
 /// A write goes to disk as [`site::for_disk`] hands it over, or not at all:
 /// a browser that has the site open finds no page there that it must not
 /// load, also not while the turn is still writing. The rules go by where the
-/// write lands, not by the name the model gave: a link inside the folder can
-/// lead from a name of one kind to a file of another. A write the folder rule
-/// refused is told where this turn writes.
+/// write lands, and nothing is written while the folder holds a link
+/// ([`site::free_of_links`]): a link gives a file a second name, of another
+/// kind. A write the folder rule refused is told where this turn writes.
 pub fn dispatch_site_tool(
     policy: &ToolPolicy,
     outbox: &Path,
@@ -522,18 +522,23 @@ pub fn dispatch_site_tool(
         Ok(lands) => lands,
         Err(error) => return beside(error),
     };
+    let refused = |why: String| ToolDispatchResult {
+        // Said as it is: the reason names the file and what to do.
+        content: why,
+        is_error: true,
+        summary: format!("Could not write {}", short_path(path)),
+        artifact: None,
+    };
+    // A link gives a file a second name, and the rules below go by names.
+    if let Err(why) = site::free_of_links(folder) {
+        return refused(why);
+    }
     match site::for_disk(&place_in(folder, &lands), content) {
         Ok(fit) => match tools::write_to(policy, &lands, &fit) {
             Ok(saved) => saved_file(saved),
             Err(error) => could_not_write(path, &error),
         },
-        Err(why) => ToolDispatchResult {
-            // Said as it is: the reason names the file and what to do.
-            content: why,
-            is_error: true,
-            summary: format!("Could not write {}", short_path(path)),
-            artifact: None,
-        },
+        Err(why) => refused(why),
     }
 }
 
@@ -846,7 +851,8 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn a_link_inside_the_site_carries_no_page_past_the_seal() {
+    fn a_site_turn_writes_nothing_while_a_link_is_in_the_folder() {
+        use std::os::unix::fs::symlink;
         let home = tempfile::tempdir().unwrap();
         let outbox = home.path().join("out");
         let skills = home.path().join("skills");
@@ -864,39 +870,44 @@ mod tests {
             let input = json!({ "path": site.join(name).to_string_lossy(), "content": content });
             dispatch_site_tool(&policy, &outbox, &site, "write_file", &input)
         };
-        let page = || std::fs::read_to_string(site.join("index.html")).unwrap();
+        let on_disk = |name: &str| std::fs::read_to_string(site.join(name)).unwrap();
+        let raw = "<html><head><script>alert(1)</script></head><body>Beech</body></html>";
 
         assert!(!write("index.html", "<html><body>Oak</body></html>").is_error);
-        // A name of plain text that leads to the page.
-        std::os::unix::fs::symlink(site.join("index.html"), site.join("draft.txt")).unwrap();
+        assert!(!write("notes.txt", "old notes").is_error);
+        let page = on_disk("index.html");
 
-        // Written through the link, the page is still a page: sealed.
-        let raw = "<html><head><script>alert(1)</script></head><body>Beech</body></html>";
-        let through = write("draft.txt", raw);
-        assert!(!through.is_error, "{}", through.content);
-        assert!(page().contains("Beech"));
-        assert!(site::is_sealed(&page()));
+        // A name of plain text that leads to the page: nothing goes through
+        // it, and nothing beside it either.
+        symlink(site.join("index.html"), site.join("draft.txt")).unwrap();
+        for name in ["draft.txt", "index.html", "about.html"] {
+            let refused = write(name, raw);
+            assert!(refused.is_error, "{name}");
+            assert!(refused
+                .content
+                .contains("draft.txt in the folder of the site is a link"));
+            assert!(refused.artifact.is_none());
+        }
+        assert_eq!(on_disk("index.html"), page);
+        assert!(!site.join("about.html").exists());
+        std::fs::remove_file(site.join("draft.txt")).unwrap();
 
-        // And what no page may hold is refused under that name too.
-        let sealed = page();
-        let moves_on = "<html><head><meta http-equiv=\"refresh\" content=\"0; url=https://x.example\"></head></html>";
-        let refused = write("draft.txt", moves_on);
-        assert!(refused.is_error);
-        assert!(refused.content.starts_with("index.html was not written."));
-        assert_eq!(page(), sealed);
+        // A page name that leads to plain text: written through either name,
+        // the text would be a page under the other.
+        symlink(site.join("notes.txt"), site.join("alias.html")).unwrap();
+        for name in ["alias.html", "notes.txt"] {
+            let refused = write(name, raw);
+            assert!(refused.is_error, "{name}");
+            assert!(refused
+                .content
+                .contains("alias.html in the folder of the site is a link"));
+        }
+        assert_eq!(on_disk("notes.txt"), "old notes");
+        std::fs::remove_file(site.join("alias.html")).unwrap();
 
-        // A page name that leads to plain text writes plain text, and no page appears.
-        std::fs::write(site.join("notes.txt"), "old").unwrap();
-        std::os::unix::fs::symlink(site.join("notes.txt"), site.join("alias.html")).unwrap();
-        assert!(!write("alias.html", raw).is_error);
-        assert_eq!(
-            std::fs::read_to_string(site.join("notes.txt")).unwrap(),
-            raw
-        );
-
-        // A link that leads out of the site is refused by the folder rule.
+        // A link that leads out of the site is refused by the folder rule first.
         std::fs::write(outbox.join("standalone.html"), "old").unwrap();
-        std::os::unix::fs::symlink(outbox.join("standalone.html"), site.join("out.html")).unwrap();
+        symlink(outbox.join("standalone.html"), site.join("out.html")).unwrap();
         let beside = write("out.html", raw);
         assert!(beside.is_error);
         assert!(beside.content.contains("In this turn files are written"));
@@ -904,6 +915,11 @@ mod tests {
             std::fs::read_to_string(outbox.join("standalone.html")).unwrap(),
             "old"
         );
+        std::fs::remove_file(site.join("out.html")).unwrap();
+
+        // With the links gone, the turn writes again, and a page is sealed.
+        assert!(!write("index.html", raw).is_error);
+        assert!(site::is_sealed(&on_disk("index.html")));
     }
 
     #[test]

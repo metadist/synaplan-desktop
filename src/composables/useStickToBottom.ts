@@ -24,6 +24,10 @@ const NEAR_THE_END = 48
  * person is at the end the view follows that too. `isMessage` says which
  * children of the list are messages: what else stands in it (the welcome of
  * an empty chat) is read from its top, and its growing moves nothing.
+ *
+ * The list itself can lose height too, when the window gets shorter: the end
+ * is then out of view without a scroll and without a message having changed.
+ * So the height of a list that holds a message is watched the same way.
  */
 export function useStickToBottom(
   list: Ref<HTMLElement | null>,
@@ -91,25 +95,39 @@ export function useStickToBottom(
   }
 
   let heights: ResizeObserver | null = null
+  let frame: ResizeObserver | null = null
   let messages: MutationObserver | null = null
 
-  /** Watch the height of every message of `el`, also of those that join later. */
+  /**
+   * Watch the height of every message of `el`, also of those that join later,
+   * and of `el` itself while it holds a message.
+   */
   function watchHeights(el: HTMLElement | null): void {
     heights?.disconnect()
+    frame?.disconnect()
     messages?.disconnect()
     heights = null
+    frame = null
     messages = null
     if (!el || typeof ResizeObserver === 'undefined' || typeof MutationObserver === 'undefined') {
       return
     }
     const sizes = new ResizeObserver(follow)
+    const own = new ResizeObserver(follow)
     const watchAll = (): void => {
       sizes.disconnect()
-      for (const message of Array.from(el.children).filter(isMessage)) {
+      own.disconnect()
+      const found = Array.from(el.children).filter(isMessage)
+      for (const message of found) {
         sizes.observe(message)
+      }
+      // An empty chat is read from its top: nothing there is followed.
+      if (found.length > 0) {
+        own.observe(el)
       }
     }
     heights = sizes
+    frame = own
     messages = new MutationObserver(watchAll)
     messages.observe(el, { childList: true })
     watchAll()
