@@ -181,6 +181,29 @@ pub fn slug(request: &str) -> String {
     slug
 }
 
+/// The folder that holds a project's sites, `<out>/sites`, when it is the
+/// project's own: not there yet, or a folder that lies in `out` once every
+/// link is resolved. A link or a junction that leads elsewhere is none. The
+/// app would otherwise read, seal and open pages in a folder that belongs to
+/// something else.
+pub fn sites_root(out_dir: &Path) -> Option<PathBuf> {
+    let sites = out_dir.join(SITES_FOLDER);
+    match std::fs::symlink_metadata(&sites) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(sites),
+        Err(_) => None,
+        Ok(_) => {
+            let canon_out = std::fs::canonicalize(out_dir).ok()?;
+            let canon = std::fs::canonicalize(&sites).ok()?;
+            let own = canon.is_dir()
+                && canon.parent() == Some(canon_out.as_path())
+                && canon
+                    .file_name()
+                    .is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case(SITES_FOLDER));
+            own.then_some(sites)
+        }
+    }
+}
+
 /// The folder a new site is written to: `<out>/sites/<slug>`, with `-2`, `-3`
 /// and so on when a site of that name is already there. Nothing is created.
 pub fn new_folder(out_dir: &Path, request: &str) -> PathBuf {
@@ -197,12 +220,15 @@ pub fn new_folder(out_dir: &Path, request: &str) -> PathBuf {
 }
 
 /// The site a path belongs to: the folder itself, its index or any file in
-/// it. `None` when the path is in none of `roots`, each one a project's
-/// `out/sites`. Links are resolved first, so a path cannot point out of them.
-pub fn site_folder(roots: &[PathBuf], path: &Path) -> Option<PathBuf> {
+/// it. `None` when the path is in no project's own sites folder
+/// ([`sites_root`]); `out_dirs` holds the `out` folder of each project. Links
+/// are resolved first, so a path cannot point out of them, and a sites folder
+/// that is itself a link to another place holds no site.
+pub fn site_folder(out_dirs: &[PathBuf], path: &Path) -> Option<PathBuf> {
     let canon = std::fs::canonicalize(path).ok()?;
-    roots.iter().find_map(|root| {
-        let canon_root = std::fs::canonicalize(root).ok()?;
+    out_dirs.iter().find_map(|out_dir| {
+        let root = sites_root(out_dir)?;
+        let canon_root = std::fs::canonicalize(&root).ok()?;
         let rest = canon.strip_prefix(&canon_root).ok()?;
         match rest.components().next()? {
             Component::Normal(name) => Some(root.join(name)),
@@ -916,6 +942,12 @@ impl Scan<'_> {
             if name == "script" && is_script_type(tag.attr("type")) {
                 self.note_script();
             }
+            if let Some(attribute) = animated_address(&tag) {
+                self.note_remote(format!(
+                    "<{name} attributeName=\"{}\">: an animation that changes an address",
+                    short(&attribute)
+                ));
+            }
             if let Some(raw) = tag.raw.as_deref().filter(|_| name == "style") {
                 self.css(raw);
             }
@@ -956,6 +988,48 @@ impl Scan<'_> {
             at = end;
         }
     }
+}
+
+/// Elements of a drawing that change an attribute of another one over time.
+/// They run with script turned off.
+const ANIMATIONS: &[&str] = &[
+    "set",
+    "animate",
+    "animatetransform",
+    "animatemotion",
+    "animatecolor",
+];
+
+/// Attributes that hold an address. An animation may change none of them: the
+/// address it sets is read by no check, and a link changed that way can lead
+/// to a drawing that runs script as a document of its own.
+const ADDRESSES: &[&str] = &[
+    "href",
+    "src",
+    "srcset",
+    "action",
+    "formaction",
+    "data",
+    "poster",
+    "background",
+    "ping",
+    "manifest",
+];
+
+/// The attribute an animation changes, without a prefix (`xlink:href`), when
+/// it is one that holds an address.
+fn animated_address(tag: &Tag) -> Option<String> {
+    if !ANIMATIONS.contains(&tag.name.as_str()) {
+        return None;
+    }
+    let named = tag.attr("attributename")?.trim().to_ascii_lowercase();
+    let plain = named
+        .rsplit(':')
+        .next()
+        .unwrap_or(&named)
+        .trim()
+        .to_string();
+    ADDRESSES.contains(&plain.as_str()).then_some(named)
 }
 
 /// Only script is read as script. A data block (`application/ld+json`, a
@@ -1115,6 +1189,11 @@ fn count_ci(text: &str, needle: &str) -> usize {
 /// count. The browser opens the head for it; the `<html>` and `<head>` of the
 /// page that follow add their attributes and change nothing else. Only what a
 /// browser skips before a doctype is skipped here.
+///
+/// A doctype ends at its first `>`, also inside a quoted identifier
+/// (`<!DOCTYPE html SYSTEM 'x>y'>`): a browser ends it there as well, and
+/// reads the rest as text. So the line after that `>` is outside the doctype
+/// for every reader.
 fn seal_at(html: &str) -> usize {
     let bom = html
         .strip_prefix('\u{feff}')
@@ -1564,6 +1643,35 @@ tps://split.example/x.png">
     }
 
     #[test]
+    fn an_animation_may_not_change_an_address() {
+        // The link is harmless as written. The animation points it at a
+        // drawing, which a browser opens as a document that runs its script.
+        for body in [
+            r##"<svg><a href="#"><set attributeName="href" to="img/a.svg" begin="0s"/><text>go</text></a></svg>"##,
+            r##"<svg><a href="#"><animate attributeName="xlink:href" values="#;img/a.svg" dur="1s"/><text>go</text></a></svg>"##,
+            r##"<svg><a href="#"><SET ATTRIBUTENAME=" HREF " to="img/a.svg"/><text>go</text></a></svg>"##,
+            r##"<svg><image href="a.png"><animate attributeName="&#104;ref" to="https://example.com/x.png"/></image></svg>"##,
+        ] {
+            let report = with_page(body);
+            assert!(
+                found(&report)
+                    .iter()
+                    .any(|found| found.contains("an animation that changes an address")),
+                "{body}: {:?}",
+                found(&report)
+            );
+            assert!(!report.may_open(), "{body}");
+        }
+        // An animation of anything else is a drawing that moves.
+        let report = with_page(
+            r#"<svg><circle r="4"><animate attributeName="r" values="4;8;4" dur="2s" repeatCount="indefinite"/></circle>
+<rect width="4" height="4"><set attributeName="fill" to="teal"/><animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="4s"/></rect></svg>"#,
+        );
+        assert!(found(&report).is_empty(), "{:?}", found(&report));
+        assert!(report.may_open());
+    }
+
+    #[test]
     fn a_page_leads_only_to_files_the_check_covers() {
         let dir = good_site();
         let write = |name: &str, text: &str| {
@@ -1752,6 +1860,18 @@ tps://split.example/x.png">
             (
                 "\u{feff}<!doctype html><p>bom</p>",
                 format!("\u{feff}<!doctype html>{line}<p>bom</p>"),
+            ),
+            // A doctype ends at its first `>`, also inside a quoted
+            // identifier: a browser ends it there and reads the rest as text
+            // (tried in Chromium, Firefox and WebKit, where the line after
+            // that `>` is the policy of the page).
+            (
+                "<!DOCTYPE html SYSTEM 'x>y'><html><script>go()</script>",
+                format!("<!DOCTYPE html SYSTEM 'x>{line}y'><html><script>go()</script>"),
+            ),
+            (
+                "<!DOCTYPE html PUBLIC \"a>b\" 'c'><p>x</p>",
+                format!("<!DOCTYPE html PUBLIC \"a>{line}b\" 'c'><p>x</p>"),
             ),
             // A doctype that does not stand first is none to a browser.
             (
@@ -1974,7 +2094,7 @@ tps://split.example/x.png">
         fs::write(shop.join(INDEX), "<p>x</p>").unwrap();
         fs::write(shop.join("img").join("a.svg"), "<svg/>").unwrap();
         fs::write(out.path().join("report.html"), "<p>y</p>").unwrap();
-        let roots = [sites.clone()];
+        let roots = [out.path().to_path_buf()];
 
         assert_eq!(site_folder(&roots, &shop.join(INDEX)), Some(shop.clone()));
         assert_eq!(site_folder(&roots, &shop), Some(shop.clone()));
@@ -1994,6 +2114,57 @@ tps://split.example/x.png">
         );
         assert_eq!(site_folder(&roots, &shop.join("gone.html")), None);
         assert_eq!(site_folder(&[], &shop), None);
+        // The sites folder itself is no folder a project's sites are in.
+        assert_eq!(site_folder(std::slice::from_ref(&sites), &shop), None);
+    }
+
+    #[test]
+    fn the_sites_folder_is_the_projects_own_or_none() {
+        let out = tempfile::tempdir().unwrap();
+        // Not there yet: the first site makes it.
+        assert_eq!(sites_root(out.path()), Some(out.path().join("sites")));
+        fs::create_dir_all(out.path().join("sites")).unwrap();
+        assert_eq!(sites_root(out.path()), Some(out.path().join("sites")));
+
+        // A file of that name holds no site.
+        let odd = tempfile::tempdir().unwrap();
+        fs::write(odd.path().join("sites"), "not a folder").unwrap();
+        assert_eq!(sites_root(odd.path()), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_sites_folder_that_leads_elsewhere_holds_no_site() {
+        // Somebody else's folder, with a page in it.
+        let elsewhere = tempfile::tempdir().unwrap();
+        let theirs = elsewhere.path().join("shop");
+        fs::create_dir_all(&theirs).unwrap();
+        fs::write(theirs.join(INDEX), "<p>theirs</p>").unwrap();
+
+        let out = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(elsewhere.path(), out.path().join("sites")).unwrap();
+        let roots = [out.path().to_path_buf()];
+
+        assert_eq!(sites_root(out.path()), None);
+        let through_the_link = out.path().join("sites").join("shop");
+        assert_eq!(site_folder(&roots, &through_the_link.join(INDEX)), None);
+        assert_eq!(site_folder(&roots, &through_the_link), None);
+        assert_eq!(site_folder(&roots, &theirs.join(INDEX)), None);
+        // Nothing of theirs was touched.
+        assert_eq!(
+            fs::read_to_string(theirs.join(INDEX)).unwrap(),
+            "<p>theirs</p>"
+        );
+
+        // A site folder that is a link out of the project's own sites folder is none either.
+        let own = tempfile::tempdir().unwrap();
+        fs::create_dir_all(own.path().join("sites")).unwrap();
+        std::os::unix::fs::symlink(&theirs, own.path().join("sites").join("shop")).unwrap();
+        let linked = own.path().join("sites").join("shop");
+        assert_eq!(
+            site_folder(&[own.path().to_path_buf()], &linked.join(INDEX)),
+            None
+        );
     }
 
     #[test]

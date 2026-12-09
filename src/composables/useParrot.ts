@@ -257,7 +257,9 @@ export function useParrot(deps: ParrotDeps) {
     if (!text || !shown || asking.value || loading.value || !askedModel.value) {
       return
     }
-    const team: ParrotShown = { picks: {}, effort: shown.effort }
+    // A team without a level says so: an answer may have taken the level
+    // back, and the rules must not bring it in again with the next question.
+    const team: ParrotShown = { picks: {}, effort: shown.effort ?? '' }
     for (const pick of shown.picks) {
       team.picks[pick.slot] = pick.id
     }

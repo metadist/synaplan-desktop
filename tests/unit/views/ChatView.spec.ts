@@ -1148,6 +1148,32 @@ describe('ChatView', () => {
     expect(api.sendAgentChat).not.toHaveBeenCalled()
   })
 
+  it('does not send a message into a chat it was not written in', async () => {
+    vi.mocked(api.listSkills).mockResolvedValue([skill('docx')])
+    const wrapper = await factory()
+    await flushPromises()
+    // The app is still reading what the message asks.
+    let read: (kind: 'site') => void = () => undefined
+    vi.mocked(api.classifyGeneration).mockReturnValueOnce(
+      new Promise((resolve) => {
+        read = resolve
+      }),
+    )
+    await say(wrapper, 'Create a website for my bakery')
+    await flushPromises()
+
+    // Meanwhile the person starts a new chat.
+    await wrapper.get('[data-testid="chat-new-thread"]').trigger('click')
+    await flushPromises()
+    read('site')
+    await flushPromises()
+
+    expect(api.sendSiteChat).not.toHaveBeenCalled()
+    expect(api.sendAgentChat).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="chat-consent"]').exists()).toBe(false)
+    expect(wrapper.findAll('.msg.user')).toHaveLength(0)
+  })
+
   it('does not show or open the site of a turn the person has left', async () => {
     const wrapper = await factory()
     await flushPromises()

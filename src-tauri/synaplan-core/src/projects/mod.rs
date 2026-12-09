@@ -483,6 +483,17 @@ impl ProjectStore {
         self.project_dir(project).join("out")
     }
 
+    /// The project's `out` when it is the project's own: a real folder in a
+    /// real project folder, both inside the projects home. `None` when a link
+    /// stands at either place, or one of them is missing. Nothing is created,
+    /// so a command that only reads can ask ([`Self::create_dirs`] is the
+    /// same proof for one that writes).
+    pub fn own_out_dir(&self, project: &Project) -> Option<PathBuf> {
+        let root = self.contained_project_dir(project).ok()?;
+        let out = root.join("out");
+        (self.is_own_dir(&root) && self.is_own_dir(&out)).then_some(out)
+    }
+
     // ---- index -------------------------------------------------------------
 
     /// Read the index. `Ok(None)` when it does not exist yet.
@@ -898,6 +909,13 @@ impl ProjectStore {
             }
         }
         self.assert_inside_projects(path)
+    }
+
+    /// A folder that is there, is no link, and resolves inside the projects home.
+    fn is_own_dir(&self, path: &Path) -> bool {
+        std::fs::symlink_metadata(path)
+            .is_ok_and(|meta| meta.is_dir() && !meta.file_type().is_symlink())
+            && self.assert_inside_projects(path).is_ok()
     }
 
     fn assert_inside_projects(&self, path: &Path) -> Result<(), ProjectError> {
@@ -1482,6 +1500,47 @@ updated_at = "2026-09-10T00:00:00Z"
         let p = s.get_project(&index.personal_id).unwrap();
         assert!(p.assistant_ids.is_empty());
         assert_eq!(p.default_assistant_id, None);
+    }
+
+    #[test]
+    fn the_out_folder_is_the_projects_own_or_none() {
+        let (_tmp, s) = store();
+        s.ensure_personal(&seed()).unwrap();
+        let work = s.create_project("Work", "en", None).unwrap();
+        // Before the folders exist there is nothing to read, and nothing is made.
+        std::fs::remove_dir_all(s.project_dir(&work)).ok();
+        assert_eq!(s.own_out_dir(&work), None);
+        assert!(!s.project_dir(&work).exists());
+
+        s.create_dirs(&work).unwrap();
+        assert_eq!(s.own_out_dir(&work), Some(s.out_dir(&work)));
+
+        // A file where the folder belongs is no folder.
+        std::fs::remove_dir_all(s.out_dir(&work)).unwrap();
+        std::fs::write(s.out_dir(&work), "not a folder").unwrap();
+        assert_eq!(s.own_out_dir(&work), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_out_folder_that_leads_elsewhere_is_not_the_projects_own() {
+        let (tmp, s) = store();
+        s.ensure_personal(&seed()).unwrap();
+        let outside = tmp.path().join("outside");
+        std::fs::create_dir_all(outside.join("out").join("sites")).unwrap();
+
+        // `out` is a link to another place.
+        let work = s.create_project("Work", "en", None).unwrap();
+        s.create_dirs(&work).unwrap();
+        std::fs::remove_dir_all(s.out_dir(&work)).unwrap();
+        std::os::unix::fs::symlink(outside.join("out"), s.out_dir(&work)).unwrap();
+        assert_eq!(s.own_out_dir(&work), None);
+
+        // The project's folder is a link to another place.
+        let moved = s.create_project("Moved", "en", None).unwrap();
+        std::fs::remove_dir_all(s.project_dir(&moved)).ok();
+        std::os::unix::fs::symlink(&outside, s.project_dir(&moved)).unwrap();
+        assert_eq!(s.own_out_dir(&moved), None);
     }
 
     #[cfg(unix)]

@@ -796,7 +796,8 @@
     "parrot_no_question": "Önce bir soru yaz.",
     "parrot_timeout": "Model yanıt vermek için çok uzun sürdü. Yeniden dene.",
     "parrot_no_answer": "Model yanıt vermedi. Yeniden dene ya da soruyu başka sözcüklerle sor.",
-    "site_missing": "Bu web sitesi artık projenin klasöründe değil."
+    "site_missing": "Bu web sitesi artık projenin klasöründe değil.",
+    "site_folder_elsewhere": "Bu projenin web siteleri klasörü bu bilgisayarda başka bir yere gidiyor. Uygulama bir siteyi yalnızca projenin kendi klasöründe oluşturur."
   },
   "assistants": {
     "title": "Asistanlar",

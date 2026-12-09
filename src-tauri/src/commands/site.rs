@@ -33,6 +33,7 @@ use super::{
 const CHECK_STEP: &str = "check_site";
 /// The path is in no project's `out/sites`, or the site is gone.
 const SITE_MISSING: &str = "site_missing";
+const SITES_FOLDER_ELSEWHERE: &str = "site_folder_elsewhere";
 
 /// A site as the window shows it.
 #[derive(Debug, Clone, Serialize)]
@@ -55,20 +56,32 @@ fn view(folder: &Path, report: SiteReport) -> SiteView {
 }
 
 /// The site a path belongs to. Only a path inside a project's `out/sites`
-/// names one, whatever the window sends.
+/// names one, whatever the window sends. A project whose folder or whose
+/// `out` is a link to another place has no site: reading, sealing and opening
+/// all start here, so none of them reaches through such a link.
 fn site_of(state: &AppState, path: &str) -> Result<PathBuf, CommandError> {
     let store = state.project_store();
-    let roots: Vec<PathBuf> = store
+    let out_dirs: Vec<PathBuf> = store
         .list_projects()?
         .iter()
-        .map(|project| store.out_dir(project).join(site::SITES_FOLDER))
+        .filter_map(|project| store.own_out_dir(project))
         .collect();
-    site::site_folder(&roots, Path::new(path.trim())).ok_or_else(|| {
+    site::site_folder(&out_dirs, Path::new(path.trim())).ok_or_else(|| {
         CommandError::new(
             SITE_MISSING,
             "That website is no longer in the project's folder.",
         )
     })
+}
+
+/// The project's folder for websites, or the folder of this turn in it, is a
+/// link to another place.
+fn sites_folder_elsewhere() -> CommandError {
+    CommandError::new(
+        SITES_FOLDER_ELSEWHERE,
+        "The websites folder of this project leads to another place on this computer. The app \
+builds a site only inside the project's own folder.",
+    )
 }
 
 /// The site as it is on disk now: its pages, and what keeps it from opening.
@@ -216,9 +229,16 @@ pub async fn send_site_chat(
         .find(|message| message.role == "user")
         .map(|message| message.content.as_str())
         .unwrap_or("");
-    let sites = outbox.join(site::SITES_FOLDER);
+    // A sites folder that is a link to another place is not the project's:
+    // nothing is written, sealed or opened through it.
+    let sites = site::sites_root(&outbox).ok_or_else(sites_folder_elsewhere)?;
     let (folder, continues) = turn_folder(&state, &sites, &outbox, request, site.as_deref());
     std::fs::create_dir_all(&folder).map_err(|e| CommandError::new("project_io", e.to_string()))?;
+    // The folder of this turn is a site of this project, and nothing else: a
+    // name that is a link out of the sites folder is none.
+    if site::site_folder(std::slice::from_ref(&outbox), &folder).as_ref() != Some(&folder) {
+        return Err(sites_folder_elsewhere());
+    }
     let written_to = std::fs::canonicalize(&folder).unwrap_or_else(|_| folder.clone());
     let before = snapshot_files(&folder);
 
