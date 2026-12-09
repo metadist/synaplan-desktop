@@ -13,8 +13,8 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use synaplan_core::agent::{self, AgentEvent, TurnExtras};
 use synaplan_core::agent_tools::{
-    build_folder_tool_policy, file_exists_in, files_written_since, prompt_today_local,
-    snapshot_files, tool_log_line, FileSnapshot,
+    build_folder_tool_policy, dispatch_site_tool, file_exists_in, files_written_since,
+    prompt_today_local, snapshot_files, tool_log_line, FileSnapshot,
 };
 use synaplan_core::catalog;
 use synaplan_core::config::DesktopConfig;
@@ -24,9 +24,8 @@ use synaplan_core::steps::StepTracker;
 use tauri::{AppHandle, Emitter, State};
 
 use super::{
-    build_system_prompt, classify_turn_error, dispatch_tool, emit_agent_event, emit_steps,
-    list_files_tool, read_file_tool, write_file_tool, AppState, CommandError, LocalDay,
-    PromptContext, StreamError,
+    build_system_prompt, classify_turn_error, emit_agent_event, emit_steps, list_files_tool,
+    read_file_tool, write_file_tool, AppState, CommandError, LocalDay, PromptContext, StreamError,
 };
 
 /// The name the check goes by in the steps of a turn.
@@ -367,7 +366,9 @@ pub async fn send_site_chat(
         |name: &str| file_exists_in(&outbox, &fs_policy.read, name),
         |name, input| {
             log.log("tool", &format!("start {}", tool_log_line(name, input)));
-            let mut result = dispatch_tool(&policy, &outbox, name, input);
+            // A page is sealed before it is on disk, and a write beside the
+            // site is told where this turn writes.
+            let mut result = dispatch_site_tool(&policy, &outbox, &folder, name, input);
             log.log(
                 "tool",
                 &format!(
@@ -375,11 +376,6 @@ pub async fn send_site_chat(
                     !result.is_error, result.summary
                 ),
             );
-            // A write beside the site was refused: the model is told where
-            // this turn writes.
-            if name == "write_file" && result.is_error {
-                result.content.push_str(&site::only_this_folder(&folder));
-            }
             // The pages are shown as one site, not as a card for each file.
             let part_of_the_site = result.artifact.as_deref().is_some_and(|path| {
                 Path::new(path).starts_with(&written_to) || Path::new(path).starts_with(&folder)
