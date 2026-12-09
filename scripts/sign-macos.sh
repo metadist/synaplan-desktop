@@ -122,6 +122,22 @@ security import "$P12" -k "$KEYCHAIN" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/b
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$CHAIN_PASS" "$KEYCHAIN" >/dev/null
 security list-keychains -d user -s "$KEYCHAIN" "${PREVIOUS[@]}" >/dev/null
 
+# Sign the included Python inside-out, then the app. A hardened-runtime app
+# will not launch an interpreter in Resources that still carries someone
+# else's signature.
+RUNTIME="$APP/Contents/Resources/runtime"
+if [ -d "$RUNTIME" ]; then
+  echo "Signing the included Python"
+  while IFS= read -r -d '' bin; do
+    if file -b "$bin" | grep -q 'Mach-O'; then
+      codesign --force --options runtime --timestamp \
+        --sign "$APPLE_SIGNING_IDENTITY" \
+        --keychain "$KEYCHAIN" \
+        "$bin"
+    fi
+  done < <(find "$RUNTIME" -type f -print0)
+fi
+
 echo "Signing $(basename "$APP")"
 codesign --force --options runtime --timestamp \
   --entitlements "$ENTITLEMENTS" \

@@ -710,6 +710,8 @@ pub struct RuntimeSnapshot {
     pub node: bool,
     pub libreoffice: bool,
     pub python_imports: Vec<String>,
+    /// Absolute interpreter the import check used, when one was found.
+    pub python_path: Option<String>,
 }
 
 /// Mark skills whose required runtime is missing. Blocked skills stay listed
@@ -717,28 +719,55 @@ pub struct RuntimeSnapshot {
 pub fn apply_runtime_blocks(skills: &mut [Skill], snapshot: &RuntimeSnapshot) {
     for skill in skills.iter_mut() {
         let mut reasons = Vec::new();
+        let mut missing_imports = Vec::new();
         if skill.needs_python && !snapshot.python {
-            reasons.push("Python");
+            reasons.push("Python".to_string());
         }
         for module in &skill.python_imports {
             if snapshot.python && !snapshot.python_imports.iter().any(|m| m == module) {
-                reasons.push(module.as_str());
+                missing_imports.push(module.clone());
+                reasons.push(module.clone());
             }
         }
         if skill.needs_node && !snapshot.node {
-            reasons.push("Node.js");
+            reasons.push("Node.js".to_string());
         }
         if skill.needs_libreoffice && !snapshot.libreoffice {
-            reasons.push("LibreOffice");
+            reasons.push("LibreOffice".to_string());
         }
         if reasons.is_empty() {
             skill.blocked = false;
             skill.blocked_reason = None;
         } else {
             skill.blocked = true;
-            skill.blocked_reason = Some(format!("Needs {}", reasons.join(", ")));
+            skill.blocked_reason = Some(blocked_reason(
+                &reasons,
+                &missing_imports,
+                snapshot.python_path.as_deref(),
+            ));
         }
     }
+}
+
+/// `Needs …`, plus the interpreter path when a package is missing there.
+///
+/// After an upgrade the included Python is selected ahead of a system
+/// interpreter that already has the package. The block has to name that path
+/// and the `tools.python` setting that points at the other one.
+fn blocked_reason(
+    reasons: &[String],
+    missing_imports: &[String],
+    python_path: Option<&str>,
+) -> String {
+    let needs = format!("Needs {}", reasons.join(", "));
+    if missing_imports.is_empty() {
+        return needs;
+    }
+    let path = python_path.unwrap_or("the selected Python");
+    format!(
+        "{needs}. {path} does not have {}. Set tools.python to the interpreter that already has the package.",
+        missing_imports.join(", ")
+    )
 }
 
 /// Drop a user skill from the catalog after its folder is deleted.
@@ -890,6 +919,7 @@ mod tests {
             node: false,
             libreoffice: false,
             python_imports: vec![],
+            python_path: None,
         };
         apply_runtime_blocks(&mut skills, &snapshot);
         for name in ["pptx", "docx", "xlsx"] {
@@ -904,6 +934,30 @@ mod tests {
                 "{name} must not be blocked with plain Python"
             );
         }
+    }
+
+    #[test]
+    fn a_missing_package_names_the_python_and_how_to_replace_it() {
+        let mut skill = bare_skill("custom", true, false);
+        skill.needs_python = true;
+        skill.python_imports = vec!["pptx".to_string()];
+        let mut skills = vec![skill];
+        let snapshot = RuntimeSnapshot {
+            python: true,
+            node: false,
+            libreoffice: false,
+            python_imports: vec![],
+            python_path: Some("/app/runtime/python/bin/python3".to_string()),
+        };
+        apply_runtime_blocks(&mut skills, &snapshot);
+        let reason = skills[0].blocked_reason.as_deref().expect("blocked");
+        assert!(skills[0].blocked);
+        assert!(reason.contains("/app/runtime/python/bin/python3"));
+        assert!(reason.contains("pptx"));
+        assert!(
+            reason.contains("tools.python"),
+            "the block must say how to point at the interpreter that has the package"
+        );
     }
 
     #[test]

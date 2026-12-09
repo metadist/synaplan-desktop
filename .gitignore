@@ -12,6 +12,10 @@ dist-ssr
 **/target
 src-tauri/gen/schemas
 
+# Included CPython trees. The pin is src-tauri/runtime/python.lock.json.
+# Download with: node scripts/python-runtime.mjs fetch
+src-tauri/runtime/python/
+
 # Test / coverage
 coverage
 .vitest

@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import * as api from '@/services/tauri'
 import ChatActivity, { type ActivityPhase } from '@/components/ChatActivity.vue'
 import MessageText from '@/components/MessageText.vue'
+import PagePreview from '@/components/PagePreview.vue'
 import TaskStudio from '@/components/TaskStudio.vue'
 import type { TaskCard } from '@/composables/useTaskStudio'
 import type { UiMessage } from '@/composables/useChatActivity'
@@ -197,9 +198,11 @@ defineExpose({ scrollToBottom })
           v-for="(a, ai) in m.artifacts"
           :key="ai"
           class="artifact-card"
+          :class="{ 'artifact-page-card': a.kind === 'page' }"
           :title="t('chat.open')"
           @click="openArtifact(a)"
         >
+          <PagePreview v-if="a.kind === 'page'" :path="a.path" :name="a.name" />
           <img
             v-if="a.kind === 'image' && previewSrc(a)"
             :src="previewSrc(a)"
@@ -222,6 +225,15 @@ defineExpose({ scrollToBottom })
           />
           <span v-else class="artifact-icon" aria-hidden="true">📄</span>
           <span class="artifact-name">{{ a.name }}</span>
+          <button
+            v-if="a.kind === 'page'"
+            class="btn-link artifact-reveal"
+            type="button"
+            :data-testid="`artifact-open-${ai}`"
+            @click.stop="openArtifact(a)"
+          >
+            {{ t('chat.open') }}
+          </button>
           <button class="btn-link artifact-reveal" type="button" @click.stop="revealFolder(a.path)">
             {{ t('chat.reveal') }}
           </button>
@@ -491,6 +503,20 @@ defineExpose({ scrollToBottom })
 .artifact-card:has(.artifact-video),
 .artifact-card:has(.artifact-audio) {
   flex-wrap: wrap;
+}
+
+.artifact-page-card {
+  flex-direction: column;
+  align-items: stretch;
+  width: min(640px, 100%);
+}
+
+.artifact-page {
+  width: 100%;
+  height: 360px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--bg);
 }
 
 .artifact-name {

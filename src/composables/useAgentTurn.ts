@@ -35,6 +35,9 @@ export function useAgentTurn(deps: AgentTurnDeps) {
     if (['mp4', 'webm', 'mov', 'avi', 'mkv'].includes(ext)) {
       return 'video'
     }
+    if (ext === 'html' || ext === 'htm') {
+      return 'page'
+    }
     if (
       [
         'pdf',

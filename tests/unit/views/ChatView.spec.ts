@@ -85,6 +85,7 @@ vi.mock('@/services/tauri', () => ({
   saveTextArtifact: vi.fn(),
   attachLocalArtifact: vi.fn(),
   localFileUrl: vi.fn((path: string) => path),
+  readOutHtml: vi.fn(async () => ''),
   listAssistants: vi.fn().mockResolvedValue([]),
   cancelChat: vi.fn().mockResolvedValue(undefined),
   listSkills: vi.fn().mockResolvedValue([]),

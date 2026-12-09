@@ -12,6 +12,10 @@ const tools = ref<api.Tool[]>([])
 const loading = ref(true)
 const error = ref('')
 
+function optionalTool(tool: api.Tool): boolean {
+  return !tool.found && (tool.id === 'node' || tool.id === 'libreoffice')
+}
+
 onMounted(check)
 
 async function check(): Promise<void> {
@@ -48,14 +52,25 @@ async function check(): Promise<void> {
 
       <div v-else class="tools">
         <div v-for="tool in tools" :key="tool.id" class="card tool">
-          <div class="tool-status" :class="{ ok: tool.found }" aria-hidden="true">
-            {{ tool.found ? '✓' : '✕' }}
+          <div
+            class="tool-status"
+            :class="{ ok: tool.found, optional: optionalTool(tool) }"
+            aria-hidden="true"
+          >
+            {{ tool.found ? '✓' : optionalTool(tool) ? '–' : '✕' }}
           </div>
           <div class="tool-main">
             <div class="tool-head">
               <span class="tool-name">{{ tool.name }}</span>
-              <span class="tool-state" :class="{ ok: tool.found }">
-                {{ tool.found ? t('doctor.found') : t('doctor.missing') }}
+              <span v-if="tool.bundled" class="tool-included">{{ t('doctor.included') }}</span>
+              <span class="tool-state" :class="{ ok: tool.found, optional: optionalTool(tool) }">
+                {{
+                  tool.found
+                    ? t('doctor.found')
+                    : optionalTool(tool)
+                      ? t('doctor.optional')
+                      : t('doctor.missing')
+                }}
               </span>
             </div>
             <div v-if="tool.found" class="tool-detail muted">
@@ -134,6 +149,11 @@ async function check(): Promise<void> {
   color: var(--ok);
   background: color-mix(in srgb, var(--ok) 15%, transparent);
 }
+.tool-status.optional {
+  color: var(--txt-secondary);
+  background: transparent;
+  border: 1px solid var(--border);
+}
 .tool-main {
   flex: 1;
   min-width: 0;
@@ -152,6 +172,13 @@ async function check(): Promise<void> {
 }
 .tool-state.ok {
   color: var(--ok);
+}
+.tool-state.optional {
+  color: var(--txt-secondary);
+}
+.tool-included {
+  font-size: 0.72rem;
+  color: var(--accent);
 }
 .tool-detail {
   margin-top: 0.25rem;

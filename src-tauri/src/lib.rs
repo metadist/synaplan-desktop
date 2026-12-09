@@ -19,6 +19,31 @@ mod tray;
 
 use commands::AppState;
 
+/// Remember where the included Python lives. An installed app only trusts
+/// its own resources. The checkout tree is a dev fallback: `cfg(dev)` is off
+/// for a packaged build, so that absolute build-machine path is not compiled
+/// in and cannot be probed on someone else's computer.
+fn remember_bundled_runtime(app: &tauri::App) {
+    let mut roots = Vec::new();
+    if let Ok(dir) = app.path().resource_dir() {
+        roots.push(dir.join("runtime"));
+    }
+    #[cfg(dev)]
+    roots.push(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("runtime"));
+    let found = synaplan_core::platform::runtime::find_python_root(&roots);
+    let state = app.state::<AppState>();
+    if let Some(path) = found.as_ref() {
+        state
+            .debug_log
+            .log("app", &format!("included python root {}", path.display()));
+    }
+    let mut slot = state
+        .bundled_runtime
+        .lock()
+        .unwrap_or_else(|err| err.into_inner());
+    *slot = found;
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app_dirs = AppDirs::from_system().expect("failed to resolve application directories");
@@ -62,8 +87,10 @@ pub fn run() {
             poll_status: Arc::new(Mutex::new(PollStatus::default())),
             debug_log,
             connect: synaplan_core::connect::Attempts::new(),
+            bundled_runtime: Mutex::new(None),
         })
         .setup(|app| {
+            remember_bundled_runtime(app);
             tray::setup(app)?;
             microphone::setup(app.handle());
             // First-launch Personal project (idempotent). A failure here is
@@ -157,6 +184,7 @@ pub fn run() {
             commands::projects::apply_default_models,
             commands::projects::list_assistants,
             commands::projects::list_out_files,
+            commands::projects::read_out_html,
             commands::dictation::dictation_start,
             commands::dictation::dictation_chunk,
             commands::dictation::dictation_poll,

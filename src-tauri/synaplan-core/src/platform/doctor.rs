@@ -24,6 +24,8 @@ pub struct Tool {
     pub path: Option<String>,
     pub version: Option<String>,
     pub hint: String,
+    /// True when `path` is the interpreter shipped inside the app.
+    pub bundled: bool,
 }
 
 /// Resolve an executable on `PATH`, honouring `PATHEXT` on Windows.
@@ -66,8 +68,10 @@ pub fn is_store_stub(path: &Path) -> bool {
     s.contains("\\windowsapps\\") && name.starts_with("python") && name.ends_with(".exe")
 }
 
-/// Probe a program's version line with a short timeout.
-fn probe_version(program: &Path, args: &[&str]) -> Option<String> {
+/// Run a program with a short timeout. `None` when it fails, times out, or
+/// cannot be started. Empty output is still success: `python -c "import x"`
+/// prints nothing when the import works.
+fn probe(program: &Path, args: &[&str]) -> Option<exec::RunResult> {
     let scratch = std::env::temp_dir();
     let tool_dir = program
         .parent()
@@ -81,11 +85,17 @@ fn probe_version(program: &Path, args: &[&str]) -> Option<String> {
     };
     let args_owned: Vec<String> = args.iter().map(|s| s.to_string()).collect();
     let res = exec::run(program, &args_owned, &opts).ok()?;
-    // A program that fails its own `--version` is not a working tool, whatever
-    // it printed (the Store alias prints an install hint and exits 9009).
+    // A program that fails its own check is not a working tool, whatever it
+    // printed (the Store alias prints an install hint and exits 9009).
     if res.timed_out || res.code != Some(0) {
         return None;
     }
+    Some(res)
+}
+
+/// Probe a program's version line with a short timeout.
+fn probe_version(program: &Path, args: &[&str]) -> Option<String> {
+    let res = probe(program, args)?;
     let text = if res.stdout.trim().is_empty() {
         res.stderr
     } else {
@@ -95,6 +105,11 @@ fn probe_version(program: &Path, args: &[&str]) -> Option<String> {
         .map(str::trim)
         .find(|l| !l.is_empty())
         .map(str::to_string)
+}
+
+/// True when the program exits 0. Used for import checks, which print nothing.
+fn probe_ok(program: &Path, args: &[&str]) -> bool {
+    probe(program, args).is_some()
 }
 
 /// macOS `/usr/bin/python3` is a Command Line Tools stub that can pop an
@@ -116,12 +131,86 @@ fn push_if_file(out: &mut Vec<PathBuf>, path: PathBuf) {
     }
 }
 
-fn detect_python_with(configured: Option<&Path>) -> Tool {
-    let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Some(p) = configured {
-        push_if_file(&mut candidates, p.to_path_buf());
+/// A configured path, then the included interpreter, are probed before any
+/// search of the machine. The Windows `py` launcher in particular can sit for
+/// the whole timeout even when the included copy is fine.
+fn detect_python_with(configured: Option<&Path>, bundled_root: Option<&Path>) -> Tool {
+    if let Some(path) = configured {
+        if let Some(tool) = python_from_path(path, false) {
+            return tool;
+        }
+    }
+    // The copy shipped with the app comes before any Python on the machine,
+    // so a Store stub or a half-installed interpreter cannot hide it. A tree
+    // that answers `--version` but cannot import the standard library is not
+    // that copy: skills would fail, and a working system Python should win.
+    let bundled_path = bundled_root.and_then(crate::platform::runtime::bundled_python);
+    if let Some(path) = &bundled_path {
+        if let Some(tool) = python_from_path(path, true) {
+            return tool;
+        }
     }
 
+    for cand in system_python_candidates() {
+        if bundled_path
+            .as_ref()
+            .is_some_and(|bundled| bundled == &cand)
+        {
+            continue;
+        }
+        if let Some(tool) = python_from_path(&cand, false) {
+            return tool;
+        }
+    }
+
+    Tool {
+        id: "python".into(),
+        name: "Python".into(),
+        found: false,
+        path: None,
+        version: None,
+        hint: "doctor.hintPythonMissing".into(),
+        bundled: false,
+    }
+}
+
+/// Accept `path` as Python. The included tree must import `zipfile` and `html`
+/// (what the shipped skills use) before it can hide a system interpreter.
+fn python_from_path(path: &Path, bundled: bool) -> Option<Tool> {
+    if !path.is_file() || is_store_stub(path) || is_macos_clt_shim(path) {
+        return None;
+    }
+    let version = if bundled {
+        probe_version(
+            path,
+            &[
+                "-c",
+                "import zipfile, html, sys; sys.stdout.write(sys.version)",
+            ],
+        )?
+    } else {
+        probe_version(path, &["--version"])?
+    };
+    let hint = if probe_ok(path, &["-m", "venv", "--help"]) {
+        String::new()
+    } else {
+        "doctor.hintPythonVenv".into()
+    };
+    Some(Tool {
+        id: "python".into(),
+        name: "Python".into(),
+        found: true,
+        path: Some(path.to_string_lossy().to_string()),
+        version: Some(version),
+        hint,
+        bundled,
+    })
+}
+
+/// Interpreters already installed on the machine. Not called until the
+/// configured path and the included tree have both failed.
+fn system_python_candidates() -> Vec<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
     #[cfg(windows)]
     {
         if let Some(py) = resolve_on_path("py") {
@@ -170,36 +259,7 @@ fn detect_python_with(configured: Option<&Path>) -> Tool {
             }
         }
     }
-
-    for cand in candidates {
-        if is_store_stub(&cand) || is_macos_clt_shim(&cand) {
-            continue;
-        }
-        if let Some(version) = probe_version(&cand, &["--version"]) {
-            let hint = if probe_version(&cand, &["-m", "venv", "--help"]).is_none() {
-                "doctor.hintPythonVenv".into()
-            } else {
-                String::new()
-            };
-            return Tool {
-                id: "python".into(),
-                name: "Python".into(),
-                found: true,
-                path: Some(cand.to_string_lossy().to_string()),
-                version: Some(version),
-                hint,
-            };
-        }
-    }
-
-    Tool {
-        id: "python".into(),
-        name: "Python".into(),
-        found: false,
-        path: None,
-        version: None,
-        hint: python_hint_key(),
-    }
+    candidates
 }
 
 fn detect_node_with(configured: Option<&Path>) -> Tool {
@@ -232,6 +292,7 @@ fn detect_node_with(configured: Option<&Path>) -> Tool {
                     path: Some(cand.to_string_lossy().to_string()),
                     version: Some(version),
                     hint: String::new(),
+                    bundled: false,
                 };
             }
         }
@@ -243,6 +304,7 @@ fn detect_node_with(configured: Option<&Path>) -> Tool {
         path: None,
         version: None,
         hint: "doctor.hintNode".into(),
+        bundled: false,
     }
 }
 
@@ -303,6 +365,7 @@ fn detect_libreoffice_with(configured: Option<&Path>) -> Tool {
                     path: Some(cand.to_string_lossy().to_string()),
                     version: Some(version),
                     hint,
+                    bundled: false,
                 };
             }
         }
@@ -314,35 +377,21 @@ fn detect_libreoffice_with(configured: Option<&Path>) -> Tool {
         path: None,
         version: None,
         hint: "doctor.hintLibreoffice".into(),
-    }
-}
-
-fn python_hint_key() -> String {
-    #[cfg(windows)]
-    {
-        "doctor.hintPythonWindows".into()
-    }
-    #[cfg(target_os = "macos")]
-    {
-        "doctor.hintPythonMac".into()
-    }
-    #[cfg(target_os = "linux")]
-    {
-        "doctor.hintPythonLinux".into()
-    }
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-    {
-        "doctor.hintPythonLinux".into()
+        bundled: false,
     }
 }
 
 /// Detect all supported tools using optional user-configured paths.
-pub fn detect_all_with(tools: &ToolsConfig) -> Vec<Tool> {
+///
+/// `bundled_root` is the app's `runtime/` directory. Its Python is preferred
+/// over a Python found on the computer. A path in `tools` still wins, so an
+/// explicit override is honoured.
+pub fn detect_all_with(tools: &ToolsConfig, bundled_root: Option<&Path>) -> Vec<Tool> {
     let python = tools.python.as_deref().map(Path::new);
     let node = tools.node.as_deref().map(Path::new);
     let lo = tools.libreoffice.as_deref().map(Path::new);
     vec![
-        detect_python_with(python),
+        detect_python_with(python, bundled_root),
         detect_node_with(node),
         detect_libreoffice_with(lo),
     ]
@@ -350,17 +399,18 @@ pub fn detect_all_with(tools: &ToolsConfig) -> Vec<Tool> {
 
 /// Detect all supported tools (no user-configured paths).
 pub fn detect_all() -> Vec<Tool> {
-    detect_all_with(&ToolsConfig::default())
+    detect_all_with(&ToolsConfig::default(), None)
 }
 
 /// The resolved absolute interpreter paths that form the binary allowlist.
 pub fn allowlisted_programs() -> Vec<PathBuf> {
-    allowlisted_programs_with(&ToolsConfig::default())
+    allowlisted_programs_with(&ToolsConfig::default(), None)
 }
 
-/// Like [`allowlisted_programs`], honouring optional configured paths.
-pub fn allowlisted_programs_with(tools: &ToolsConfig) -> Vec<PathBuf> {
-    detect_all_with(tools)
+/// Like [`allowlisted_programs`], honouring optional configured paths and the
+/// interpreter shipped with the app.
+pub fn allowlisted_programs_with(tools: &ToolsConfig, bundled_root: Option<&Path>) -> Vec<PathBuf> {
+    detect_all_with(tools, bundled_root)
         .into_iter()
         .filter_map(|t| t.path.map(PathBuf::from))
         .collect()
@@ -376,12 +426,15 @@ pub fn is_flatpak_libreoffice(path: &Path) -> bool {
 }
 
 /// Probe whether `python` can `import module` (doctor only — not a skill run).
+///
+/// Exit status decides. A successful import prints nothing, so a version-line
+/// probe would report every installed package as missing.
 pub fn python_has_import(python: &Path, module: &str) -> bool {
     if !is_valid_module_name(module) {
         return false;
     }
     let code = format!("import {module}");
-    probe_version(python, &["-c", &code]).is_some()
+    probe_ok(python, &["-c", &code])
 }
 
 fn is_valid_module_name(module: &str) -> bool {
@@ -392,15 +445,20 @@ fn is_valid_module_name(module: &str) -> bool {
 }
 
 /// Build the snapshot used to block skills whose runtime is missing.
-pub fn runtime_snapshot(tools: &ToolsConfig, imports: &[String]) -> RuntimeSnapshot {
-    let detected = detect_all_with(tools);
+pub fn runtime_snapshot(
+    tools: &ToolsConfig,
+    imports: &[String],
+    bundled_root: Option<&Path>,
+) -> RuntimeSnapshot {
+    let detected = detect_all_with(tools, bundled_root);
     let python = detected.iter().find(|t| t.id == "python");
     let node = detected.iter().find(|t| t.id == "node");
     let lo = detected.iter().find(|t| t.id == "libreoffice");
     let python_found = python.is_some_and(|t| t.found);
+    let python_path = python.and_then(|t| t.path.clone());
     let mut ok_imports = Vec::new();
     if python_found {
-        if let Some(path) = python.and_then(|t| t.path.as_deref()) {
+        if let Some(path) = python_path.as_deref() {
             let p = Path::new(path);
             for module in imports {
                 if python_has_import(p, module) {
@@ -414,6 +472,7 @@ pub fn runtime_snapshot(tools: &ToolsConfig, imports: &[String]) -> RuntimeSnaps
         node: node.is_some_and(|t| t.found),
         libreoffice: lo.is_some_and(|t| t.found),
         python_imports: ok_imports,
+        python_path,
     }
 }
 
@@ -525,9 +584,151 @@ mod tests {
         // A file that does not answer `--version` must not win. PATH may still
         // supply a real interpreter afterwards — that is discovery, not trust
         // of the silent configured path.
-        let tool = detect_python_with(Some(&fake));
+        let tool = detect_python_with(Some(&fake), None);
         if let Some(path) = tool.path.as_deref() {
             assert_ne!(Path::new(path), fake.as_path());
         }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn the_included_python_wins_over_a_later_interpreter() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("runtime");
+        let bundled = crate::platform::runtime::host_triple();
+        let exe = root
+            .join("python")
+            .join(bundled)
+            .join("bin")
+            .join("python3");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::write(&exe, b"#!/bin/sh\nprintf 'Python 3.12.16\\n'\nexit 0\n").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = std::fs::metadata(&exe).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&exe, perms).unwrap();
+
+        let tool = detect_python_with(None, Some(&root));
+        assert!(tool.found, "the included interpreter must count as Python");
+        assert!(tool.bundled);
+        assert_eq!(tool.path.as_deref(), Some(exe.to_str().unwrap()));
+        assert!(tool.version.unwrap().contains("3.12.16"));
+
+        let override_path = dir.path().join("override-python");
+        std::fs::write(
+            &override_path,
+            b"#!/bin/sh\nprintf 'Python 3.11.0\\n'\nexit 0\n",
+        )
+        .unwrap();
+        let mut perms = std::fs::metadata(&override_path).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&override_path, perms).unwrap();
+        let chosen = detect_python_with(Some(&override_path), Some(&root));
+        assert!(!chosen.bundled, "an explicit path still wins");
+        assert!(chosen.version.unwrap().contains("3.11.0"));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_silent_included_python_does_not_count_as_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("runtime");
+        let exe = root
+            .join("python")
+            .join(crate::platform::runtime::host_triple())
+            .join("bin")
+            .join("python3");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::write(&exe, b"").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = std::fs::metadata(&exe).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&exe, perms).unwrap();
+        let tool = detect_python_with(None, Some(&root));
+        if tool.found {
+            assert!(!tool.bundled);
+            let path = tool.path.unwrap();
+            assert_ne!(Path::new(&path), exe.as_path());
+        }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_bundled_python_without_the_standard_library_is_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("runtime");
+        let exe = root
+            .join("python")
+            .join(crate::platform::runtime::host_triple())
+            .join("bin")
+            .join("python3");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        // `--version` succeeds, but the import the included skills need does not.
+        std::fs::write(
+            &exe,
+            b"#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then printf 'Python 3.12.16\\n'; exit 0; fi\nexit 1\n",
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = std::fs::metadata(&exe).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&exe, perms).unwrap();
+
+        let tool = detect_python_with(None, Some(&root));
+        assert!(
+            !tool.bundled,
+            "a tree without the standard library is not included Python"
+        );
+        assert_ne!(tool.path.as_deref(), Some(exe.to_str().unwrap()));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn an_explicit_python_is_used_before_the_included_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("runtime");
+        let bundled = root
+            .join("python")
+            .join(crate::platform::runtime::host_triple())
+            .join("bin")
+            .join("python3");
+        std::fs::create_dir_all(bundled.parent().unwrap()).unwrap();
+        std::fs::write(&bundled, b"#!/bin/sh\nprintf 'Python 3.12.16\\n'\nexit 0\n").unwrap();
+        let configured = dir.path().join("configured-python");
+        std::fs::write(
+            &configured,
+            b"#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then printf 'Python 3.11.0\\n'; exit 0; fi\nexit 1\n",
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        for path in [&bundled, &configured] {
+            let mut perms = std::fs::metadata(path).unwrap().permissions();
+            perms.set_mode(0o755);
+            std::fs::set_permissions(path, perms).unwrap();
+        }
+
+        let tool = detect_python_with(Some(&configured), Some(&root));
+        assert!(!tool.bundled);
+        assert_eq!(tool.path.as_deref(), Some(configured.to_str().unwrap()));
+        assert!(tool.version.unwrap().contains("3.11.0"));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn import_check_follows_the_exit_status() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("python3");
+        std::fs::write(&exe, b"#!/bin/sh\nexit 0\n").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = std::fs::metadata(&exe).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&exe, perms.clone()).unwrap();
+        assert!(
+            python_has_import(&exe, "zipfile"),
+            "a silent successful import counts"
+        );
+        std::fs::write(&exe, b"#!/bin/sh\nexit 1\n").unwrap();
+        std::fs::set_permissions(&exe, perms).unwrap();
+        assert!(!python_has_import(&exe, "zipfile"));
     }
 }

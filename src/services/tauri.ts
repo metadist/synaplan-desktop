@@ -285,6 +285,8 @@ export interface Tool {
   path: string | null
   version: string | null
   hint: string
+  /** True when this is the Python shipped inside the app. */
+  bundled: boolean
 }
 
 export function runDoctor(): Promise<Tool[]> {
@@ -757,6 +759,11 @@ export interface ChatArtifact {
   name: string
   kind: string
   fileId?: number | null
+}
+
+/** HTML from a project's out folder, for the offline page preview. */
+export function readOutHtml(path: string): Promise<string> {
+  return invoke<string>('read_out_html', { path })
 }
 
 /** Webview URL for a file this app wrote (project out folder). */

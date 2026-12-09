@@ -7,6 +7,7 @@
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
     "beforeBuildCommand": "npm run build",
+    "beforeBundleCommand": "node scripts/python-runtime.mjs check",
     "frontendDist": "../dist"
   },
   "app": {
@@ -31,6 +32,9 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "resources": {
+      "runtime/": "runtime/"
+    },
     "category": "Productivity",
     "shortDescription": "Pair a computer with Synaplan and run skills locally.",
     "longDescription": "Synaplan Desktop pairs a computer with your Synaplan workspace, lets you chat with your Synaplan account, and runs installed Agent Skills locally under a filesystem allowlist.",

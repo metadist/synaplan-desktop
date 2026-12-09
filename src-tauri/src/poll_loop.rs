@@ -288,10 +288,12 @@ async fn run_job(
     let _ = std::fs::create_dir_all(&outbox);
 
     let tools_cfg = cfg.tools.clone();
-    let programs =
-        tauri::async_runtime::spawn_blocking(move || doctor::allowlisted_programs_with(&tools_cfg))
-            .await
-            .unwrap_or_default();
+    let bundled = state.bundled_root();
+    let programs = tauri::async_runtime::spawn_blocking(move || {
+        doctor::allowlisted_programs_with(&tools_cfg, bundled.as_deref())
+    })
+    .await
+    .unwrap_or_default();
     let allow_exec = !programs.is_empty();
     let policy = build_tool_policy(&fs_policy, &skills_dir, &outbox, programs).map_err(|e| {
         JobRun::Failed(poll::JobRefusal {

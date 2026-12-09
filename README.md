@@ -98,9 +98,10 @@ instead*:
 
 ## Bundled skills
 
-These ship with the app (`skills/bundled/`). Eleven need **Python 3** (standard
-library only). **pptx** needs `python-pptx` and stays blocked until that
-import works — the app never runs `pip`. See [`docs/BUNDLED_SKILLS.md`](docs/BUNDLED_SKILLS.md).
+These ship with the app (`skills/bundled/`). They use **Python 3** from the
+standard library, and that Python ships inside the installer for Windows,
+macOS and Linux — a new computer does not need its own. The app never runs
+`pip`. See [`docs/BUNDLED_SKILLS.md`](docs/BUNDLED_SKILLS.md).
 
 | Skill | What it creates |
 | ----- | --------------- |

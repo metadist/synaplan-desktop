@@ -12,6 +12,10 @@ Passed** job.
 | macOS | 13 Ventura | universal (arm64 + x64) | Signed + notarized `.dmg` |
 | Linux | glibc 2.31+ (Ubuntu 22.04 baseline) | x64 (arm64 build-only) | AppImage + `.deb` |
 
+Each installer also carries CPython 3.12 for its own architecture (both slices
+on the universal Mac build). The included skills run on that copy. See
+`src-tauri/runtime/README.md`.
+
 Windows-on-ARM and Linux-on-ARM build in CI but are **not** part of the manual
 acceptance matrix in v1.
 

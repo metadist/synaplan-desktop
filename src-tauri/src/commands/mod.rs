@@ -57,6 +57,20 @@ pub struct AppState {
     pub debug_log: DebugLog,
     /// The connect-from-the-browser attempt that is waiting, if any.
     pub connect: synaplan_core::connect::Attempts,
+    /// `runtime/` directory that holds the Python shipped with this app.
+    /// Filled in `setup` once the resource path is known. `None` in a dev
+    /// build that has not downloaded it; discovery then uses a system Python.
+    pub bundled_runtime: Mutex<Option<PathBuf>>,
+}
+
+impl AppState {
+    /// The included-Python directory, if this build has one.
+    pub(crate) fn bundled_root(&self) -> Option<PathBuf> {
+        self.bundled_runtime
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
+    }
 }
 
 /// A serialisable error the frontend maps to a localized message by `code`.
@@ -429,7 +443,8 @@ pub(crate) fn listed_skills(state: &AppState) -> Vec<Skill> {
         .iter()
         .flat_map(|s| s.python_imports.iter().cloned())
         .collect();
-    let snapshot = doctor::runtime_snapshot(&cfg.tools, &imports);
+    let bundled = state.bundled_root();
+    let snapshot = doctor::runtime_snapshot(&cfg.tools, &imports, bundled.as_deref());
     skills::apply_runtime_blocks(&mut skills, &snapshot);
     skills
 }
@@ -442,10 +457,19 @@ pub fn list_skills(state: State<'_, AppState>) -> Vec<Skill> {
 /// Probe the local tools skills rely on (Python/Node/LibreOffice). Runs on a
 /// blocking thread because it spawns short `--version` subprocesses.
 #[tauri::command]
-pub async fn run_doctor() -> Vec<synaplan_core::platform::doctor::Tool> {
-    tauri::async_runtime::spawn_blocking(synaplan_core::platform::doctor::detect_all)
-        .await
-        .unwrap_or_default()
+pub async fn run_doctor(
+    state: State<'_, AppState>,
+) -> Result<Vec<synaplan_core::platform::doctor::Tool>, CommandError> {
+    let tools = DesktopConfig::load(&state.app_dirs.config_file())
+        .map(|cfg| cfg.tools)
+        .unwrap_or_default();
+    let bundled = state.bundled_root();
+    let found = tauri::async_runtime::spawn_blocking(move || {
+        doctor::detect_all_with(&tools, bundled.as_deref())
+    })
+    .await
+    .unwrap_or_default();
+    Ok(found)
 }
 
 #[tauri::command]
@@ -810,17 +834,20 @@ pub async fn send_agent_chat(
         .iter()
         .flat_map(|s| s.python_imports.iter().cloned())
         .collect();
-    let snapshot = doctor::runtime_snapshot(&cfg.tools, &imports);
+    let bundled = state.bundled_root();
+    let snapshot = doctor::runtime_snapshot(&cfg.tools, &imports, bundled.as_deref());
     skills::apply_runtime_blocks(&mut loaded, &snapshot);
     // Only the skills this project enabled — a project narrows the computer's set.
     let enabled: Vec<Skill> = skills::project_overlay(loaded, &project.enabled_skills);
 
     // Interpreter allowlist (blocking discovery on a worker thread).
     let tools_cfg = cfg.tools.clone();
-    let programs =
-        tauri::async_runtime::spawn_blocking(move || doctor::allowlisted_programs_with(&tools_cfg))
-            .await
-            .unwrap_or_default();
+    let bundled = state.bundled_root();
+    let programs = tauri::async_runtime::spawn_blocking(move || {
+        doctor::allowlisted_programs_with(&tools_cfg, bundled.as_deref())
+    })
+    .await
+    .unwrap_or_default();
     let allow_exec =
         allow_exec && state.has_execution_consent() && !programs.is_empty() && !enabled.is_empty();
 

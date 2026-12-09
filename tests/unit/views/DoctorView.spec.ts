@@ -31,6 +31,7 @@ describe('DoctorView', () => {
         path: '/usr/bin/python3',
         version: '3.12.0',
         hint: '',
+        bundled: true,
       },
       {
         id: 'node',
@@ -39,6 +40,7 @@ describe('DoctorView', () => {
         path: null,
         version: null,
         hint: 'Install Node.js to run JavaScript skills.',
+        bundled: false,
       },
     ])
   })
@@ -47,9 +49,10 @@ describe('DoctorView', () => {
     const wrapper = await factory()
     expect(wrapper.text()).toContain('Python')
     expect(wrapper.text()).toContain('Found')
+    expect(wrapper.text()).toContain('Included with the app')
     expect(wrapper.text()).toContain('3.12.0')
     expect(wrapper.text()).toContain('Node.js')
-    expect(wrapper.text()).toContain('Missing')
+    expect(wrapper.text()).toContain('Optional')
     expect(wrapper.text()).toContain('Install Node.js')
   })
 })
