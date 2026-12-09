@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { PARROT_QUESTIONS } from '@/composables/useParrot'
+import { PARROT_MAX_QUESTION, PARROT_QUESTIONS } from '@/composables/useParrot'
 import { messages } from '@/i18n'
 import { EUROPE } from '@/lib/modelFacts'
 
@@ -70,6 +70,12 @@ describe('the consultant speaks the same words in the app and in the window', ()
         .parrot.reason
       expect(Object.keys(reasons).sort(), language).toEqual([...all].sort())
     }
+  })
+
+  it('the field takes as long a question as the app sends', () => {
+    const limit = /pub const MAX_QUESTION_CHARS: usize = (\d+);/.exec(RULES)?.[1]
+
+    expect(Number(limit)).toBe(PARROT_MAX_QUESTION)
   })
 
   it('"Europe" is the same list of countries on both sides', () => {

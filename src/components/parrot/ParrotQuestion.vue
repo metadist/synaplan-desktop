@@ -1,9 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-
-/** The longest question the app sends. */
-const MAX_CHARS = 1000
+import { PARROT_MAX_QUESTION } from '@/composables/useParrot'
 
 /**
  * A question about the choice, in the person's own words. It goes to the Chat
@@ -45,7 +43,7 @@ function submit(): void {
         v-model="question"
         class="input q-input"
         type="text"
-        :maxlength="MAX_CHARS"
+        :maxlength="PARROT_MAX_QUESTION"
         :placeholder="t('models.parrot.ask.placeholder')"
         :disabled="!model || asking"
         autocomplete="off"

@@ -312,6 +312,9 @@ says what is sent. `02` §5 has the rules as built.
   from further down because the work needs one that thinks says that.
 - The chat's "no Chat model" line has a second link, "Help me choose",
   which opens Models with the card unfolded.
+- "Undo" is offered only while the project still holds what the team
+  wrote. A model picked by hand afterwards is the newer wish, and Undo
+  would write the old models over it.
 
 Walked in Chromium against the dev server with the stand-in, which gives
 scripted teams (the rules themselves are held by the tests of
@@ -350,6 +353,6 @@ of the model's reply. `messages.rs` tests the body (the system text, no
 tools) and `consultant.rs` the table of facts, the refusal of a pick outside
 the place and the reading of the reply.
 
-Commands at the head of this step: `npx vitest run` 425 tests in 52 files;
+Commands at the head of this step: `npx vitest run` 427 tests in 52 files;
 `cargo test -p synaplan-core` 353 tests; `cargo clippy --workspace
 --all-targets -- -D warnings`; `make guard-no-shell`.

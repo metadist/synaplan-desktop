@@ -16,11 +16,31 @@ import { useErrorText } from '@/composables/useErrorText'
 import { isCatalogKey } from '@/composables/useModelCatalog'
 import { keptEffort } from '@/lib/modelFacts'
 
-/** What the project held before a team was put to use, so it can be given back. */
-interface Before {
-  projectId: string
+/** The models and the level of a project at one moment. */
+interface Held {
   models: ProjectModels
   thinkingEffort: string
+}
+
+/**
+ * What the project held before a team was put to use, so it can be given back,
+ * and what it held right after: the offer stands only while that is unchanged.
+ */
+interface Before extends Held {
+  projectId: string
+  after: Held
+}
+
+/** The longest question the app sends (`MAX_QUESTION_CHARS` in `consultant.rs`). */
+export const PARROT_MAX_QUESTION = 1000
+
+function held(project: Project): Held {
+  return { models: { ...project.models }, thinkingEffort: project.thinkingEffort ?? '' }
+}
+
+function same(a: Held, b: Held): boolean {
+  const keys = Object.keys(a.models) as Array<keyof ProjectModels>
+  return a.thinkingEffort === b.thinkingEffort && keys.every((k) => a.models[k] === b.models[k])
 }
 
 type Choices = { [K in keyof Required<ParrotAnswers>]: readonly Required<ParrotAnswers>[K][] }
@@ -151,24 +171,31 @@ export function useParrot(deps: ParrotDeps) {
       !asking.value &&
       !applying.value,
   )
-  const canUndo = computed(
-    () => before.value !== null && before.value.projectId === deps.project.value?.id,
-  )
+  /**
+   * Undo gives back everything the project held. It is offered only while the
+   * project still holds what "Use this team" wrote: a model picked by hand
+   * since then is the person's newer wish and is not taken back with it.
+   */
+  const canUndo = computed(() => {
+    const p = deps.project.value
+    const was = before.value
+    return !!p && was !== null && was.projectId === p.id && same(held(p), was.after)
+  })
   /** The model a typed question would go to, or '' when none fits. */
   const askedModel = computed(() => {
     const chat = advice.value?.picks.find((pick) => pick.slot === 'chat')
     return chat ? nameOf('chat', chat.id) : ''
   })
 
-  async function write(id: string, patch: ProjectPatch): Promise<boolean> {
+  /** One update of the project. The project as it was saved, or null when it was not. */
+  async function write(id: string, patch: ProjectPatch): Promise<Project | null> {
     applying.value = true
     applyError.value = ''
     try {
-      await projects.update(id, patch)
-      return true
+      return await projects.update(id, patch)
     } catch (e) {
       applyError.value = errorText(e)
-      return false
+      return null
     } finally {
       applying.value = false
     }
@@ -195,27 +222,24 @@ export function useParrot(deps: ParrotDeps) {
     if (levelChanges.value) {
       patch.thinkingEffort = levelWithTeam.value
     }
-    const held: Before = {
-      projectId: p.id,
-      models: { ...p.models },
-      thinkingEffort: p.thinkingEffort ?? '',
-    }
-    if (await write(p.id, patch)) {
-      before.value = held
+    const was = held(p)
+    const saved = await write(p.id, patch)
+    if (saved) {
+      before.value = { projectId: p.id, ...was, after: held(saved) }
     }
   }
 
   /** Give the project back what it held before the team was put to use. */
   async function undo(): Promise<void> {
-    const held = before.value
-    if (!held || !canUndo.value || applying.value) {
+    const was = before.value
+    if (!was || !canUndo.value || applying.value) {
       return
     }
-    const done = await write(held.projectId, {
-      models: held.models,
-      thinkingEffort: held.thinkingEffort,
+    const saved = await write(was.projectId, {
+      models: was.models,
+      thinkingEffort: was.thinkingEffort,
     })
-    if (done) {
+    if (saved) {
       before.value = null
     }
   }

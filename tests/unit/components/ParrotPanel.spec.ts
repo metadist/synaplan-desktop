@@ -355,6 +355,21 @@ describe('ParrotPanel', () => {
     expect(wrapper.get('[data-testid="parrot-apply"]').attributes('disabled')).toBeUndefined()
   })
 
+  it('does not take back a model the person picked by hand after using the team', async () => {
+    const { wrapper, store } = await factory()
+    await wrapper.get('[data-testid="parrot-apply"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="parrot-undo"]').exists()).toBe(true)
+
+    // The person picks another Chat model in the list below the card.
+    await store.update('p1', { models: { ...EMPTY_MODELS, chat: DALLAS, docs: READER } })
+    await flushPromises()
+
+    // Undo would write the old models over that pick: it is no longer offered.
+    expect(wrapper.find('[data-testid="parrot-undo"]').exists()).toBe(false)
+    expect(api.updateProject).toHaveBeenCalledTimes(2)
+  })
+
   it('has nothing to give back to another project', async () => {
     const { wrapper, store } = await factory(true, [START, project('p2', { chat: BERLIN })])
     await wrapper.get('[data-testid="parrot-apply"]').trigger('click')

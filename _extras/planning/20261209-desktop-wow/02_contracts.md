@@ -276,7 +276,7 @@ As built:
 | No answer | `parrot_no_model`: no Chat model fits the answers, nothing is sent. `parrot_no_question`: the question was empty. `parrot_timeout`: no answer within 90 seconds. `parrot_no_answer`: the model sent no words. The team stays on screen in every case |
 | The level | `effort` is named only when the Chat pick takes it. A team without one leaves the project's level alone where the new Chat model takes it, and clears it where it does not, as a pick made by hand does |
 | "Use this team" | One `update_project` with every pick of the team, and the level only when it changes. Uses the team does not fill keep what they had. The button is off while a team is worked out, while a question is on its way, when there is no pick, and when the project already holds the team |
-| Undo | One more `update_project` with the models and the level the project held before. Offered until it is used or another project is shown |
+| Undo | One more `update_project` with the models and the level the project held before. Offered while the project still holds what "Use this team" wrote: not after it was used, for another project, or once a model or the level was changed by hand, because it would take that newer pick back with it |
 | Where it is | A folded card at the top of Models, when the workspace sent a model list. The "no Chat model" line in Chat opens Models with the card unfolded |
 | Two sides | The answers, the reason codes and the Europe list are written in the app and in the window. `tests/unit/gates/parrotContract.spec.ts` reads `consultant.rs` and fails when they differ |
 
