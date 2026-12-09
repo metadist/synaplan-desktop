@@ -292,12 +292,27 @@ pub fn tool_write(policy: &ToolPolicy, path: &str, contents: &str) -> Result<Str
     if contents.len() as u64 > policy.max_file_bytes {
         return Err(ToolError::TooLarge);
     }
+    let resolved = write_destination(policy, path)?;
+    write_to(policy, &resolved, contents)
+}
+
+/// Where a write of `path` lands, when the policy allows it: the file itself,
+/// with every link on the way to it resolved. A caller that judges a write by
+/// the kind of its file judges this path, not the name the model gave.
+pub fn write_destination(policy: &ToolPolicy, path: &str) -> Result<PathBuf, ToolError> {
     let path = expand_tool_path(policy, path)?;
-    let resolved = policy.confinement.resolve(&path, Access::Write)?;
+    Ok(policy.confinement.resolve(&path, Access::Write)?)
+}
+
+/// Write to a place [`write_destination`] gave.
+pub fn write_to(policy: &ToolPolicy, resolved: &Path, contents: &str) -> Result<String, ToolError> {
+    if contents.len() as u64 > policy.max_file_bytes {
+        return Err(ToolError::TooLarge);
+    }
     if let Some(parent) = resolved.parent() {
         std::fs::create_dir_all(parent).map_err(|e| ToolError::Io(e.to_string()))?;
     }
-    std::fs::write(&resolved, contents).map_err(|e| ToolError::Io(e.to_string()))?;
+    std::fs::write(resolved, contents).map_err(|e| ToolError::Io(e.to_string()))?;
     Ok(resolved.to_string_lossy().to_string())
 }
 
