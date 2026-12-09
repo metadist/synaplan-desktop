@@ -304,6 +304,11 @@ pub struct Project {
     /// lists that level for the project's Chat model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thinking_effort: Option<String>,
+    /// What the project is for: one of [`PURPOSES`]. Unset: nothing in
+    /// particular. It picks the starters of an empty chat and the first
+    /// answer of the model consultant. It stays on this computer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<String>,
 }
 
 fn default_language() -> String {
@@ -343,6 +348,19 @@ pub struct ProjectPatch {
     /// A level name sets it; an empty text, or a name that is no level, clears it.
     #[serde(default)]
     pub thinking_effort: Option<String>,
+    /// One of [`PURPOSES`] sets it; an empty text, or any other word, clears it.
+    #[serde(default)]
+    pub purpose: Option<String>,
+}
+
+/// What a project can be for. The model consultant asks about the same kinds
+/// of work (`consultant::Work`), so a purpose is its first answer.
+pub const PURPOSES: [&str; 3] = ["study", "legal", "data"];
+
+/// The purpose as it is kept: a known name in lower case, or nothing.
+pub fn normalize_purpose(raw: &str) -> Option<String> {
+    let purpose = raw.trim().to_ascii_lowercase();
+    PURPOSES.contains(&purpose.as_str()).then_some(purpose)
 }
 
 /// The level as it is kept: a known name in lower case, or nothing.
@@ -571,6 +589,7 @@ impl ProjectStore {
             knowledge_folder: Project::knowledge_folder_for(&id),
             web_search: false,
             thinking_effort: None,
+            purpose: None,
         };
         self.write_project(&project)?;
         self.create_dirs(&project)?;
@@ -625,6 +644,18 @@ impl ProjectStore {
         dictation_language: &str,
         copy_models_from: Option<&str>,
     ) -> Result<Project, ProjectError> {
+        self.create_project_for(name, dictation_language, copy_models_from, None)
+    }
+
+    /// Create a project and say what it is for. A word that is no purpose is
+    /// left out; the project is made all the same.
+    pub fn create_project_for(
+        &self,
+        name: &str,
+        dictation_language: &str,
+        copy_models_from: Option<&str>,
+        purpose: Option<&str>,
+    ) -> Result<Project, ProjectError> {
         let name = name.trim();
         if name.is_empty() {
             return Err(ProjectError::InvalidName);
@@ -652,6 +683,7 @@ impl ProjectStore {
             knowledge_folder: Project::knowledge_folder_for(&id),
             web_search: false,
             thinking_effort: None,
+            purpose: purpose.and_then(normalize_purpose),
         };
         self.write_project(&project)?;
         if let Err(e) = self.create_dirs(&project) {
@@ -703,6 +735,9 @@ impl ProjectStore {
         }
         if let Some(effort) = patch.thinking_effort {
             project.thinking_effort = normalize_effort(&effort);
+        }
+        if let Some(purpose) = patch.purpose {
+            project.purpose = normalize_purpose(&purpose);
         }
         if let Some(default_id) = project.default_assistant_id {
             if !project.assistant_ids.contains(&default_id) {
@@ -1088,6 +1123,79 @@ mod tests {
         assert_eq!(set("max").as_deref(), Some("max"));
         assert_eq!(set(""), None);
         assert_eq!(s.get_project(&id).unwrap().thinking_effort, None);
+    }
+
+    #[test]
+    fn a_purpose_is_kept_with_the_project_and_cleared_by_an_empty_one() {
+        let (_tmp, s) = store();
+        s.ensure_personal(&seed()).unwrap();
+        let made = s
+            .create_project_for("Thesis", "en", None, Some(" Study "))
+            .unwrap();
+        assert_eq!(made.purpose.as_deref(), Some("study"));
+        // It is on disk, not only in the answer of the call.
+        assert_eq!(
+            s.get_project(&made.id).unwrap().purpose.as_deref(),
+            Some("study")
+        );
+
+        // A word that is no purpose makes a project without one.
+        let plain = s
+            .create_project_for("Chores", "en", None, Some("gardening"))
+            .unwrap();
+        assert_eq!(plain.purpose, None);
+        assert_eq!(s.create_project("Notes", "en", None).unwrap().purpose, None);
+
+        let set = |purpose: &str| {
+            s.update_project(
+                &made.id,
+                ProjectPatch {
+                    purpose: Some(purpose.to_string()),
+                    ..ProjectPatch::default()
+                },
+            )
+            .unwrap()
+            .purpose
+        };
+        assert_eq!(set("legal").as_deref(), Some("legal"));
+        // A patch that does not name the purpose leaves it alone.
+        let renamed = s
+            .update_project(
+                &made.id,
+                ProjectPatch {
+                    name: Some("Case file".into()),
+                    ..ProjectPatch::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(renamed.purpose.as_deref(), Some("legal"));
+        assert_eq!(set("data").as_deref(), Some("data"));
+        assert_eq!(set("everything"), None);
+        assert_eq!(set("data").as_deref(), Some("data"));
+        assert_eq!(set(""), None);
+        assert_eq!(s.get_project(&made.id).unwrap().purpose, None);
+    }
+
+    #[test]
+    fn a_project_written_before_the_purpose_existed_still_opens() {
+        let (_tmp, s) = store();
+        let id = s.ensure_personal(&seed()).unwrap().personal_id;
+        let project = s.get_project(&id).unwrap();
+        let text = toml::to_string(&project).unwrap();
+        assert!(!text.contains("purpose"), "an unset purpose is not written");
+
+        let back: Project = toml::from_str(&text).unwrap();
+        assert_eq!(back.purpose, None);
+    }
+
+    #[test]
+    fn a_purpose_is_one_of_the_kinds_of_work_the_consultant_asks_about() {
+        for purpose in PURPOSES {
+            let work: crate::consultant::Work =
+                serde_json::from_value(serde_json::Value::String(purpose.to_string()))
+                    .unwrap_or_else(|_| panic!("{purpose} is no kind of work"));
+            assert_ne!(work, crate::consultant::Work::Everyday);
+        }
     }
 
     #[test]

@@ -175,6 +175,9 @@ pub struct ProjectDto {
     pub web_search: bool,
     /// The thinking level the person set. `None`: the provider decides.
     pub thinking_effort: Option<String>,
+    /// What the project is for (`study`, `legal`, `data`). `None`: nothing in
+    /// particular.
+    pub purpose: Option<String>,
     pub project_dir: String,
     pub notes_dir: String,
     pub out_dir: String,
@@ -199,6 +202,11 @@ fn project_dto(store: &ProjectStore, p: Project) -> ProjectDto {
         knowledge_folder: p.knowledge_folder,
         web_search: p.web_search,
         thinking_effort: p.thinking_effort,
+        // A file changed by hand may hold any word: the window gets a purpose or none.
+        purpose: p
+            .purpose
+            .as_deref()
+            .and_then(synaplan_core::projects::normalize_purpose),
         project_dir,
         notes_dir,
         out_dir,
@@ -257,6 +265,9 @@ pub struct ProjectPatchDto {
     /// provider.
     #[serde(default)]
     pub thinking_effort: Option<String>,
+    /// `study`, `legal` or `data` sets it; an empty string clears it.
+    #[serde(default)]
+    pub purpose: Option<String>,
 }
 
 fn deserialize_double_option<'de, D>(de: D) -> Result<Option<Option<i64>>, D::Error>
@@ -277,6 +288,7 @@ impl From<ProjectPatchDto> for ProjectPatch {
             models: p.models.map(Into::into),
             web_search: p.web_search,
             thinking_effort: p.thinking_effort,
+            purpose: p.purpose,
         }
     }
 }
@@ -428,13 +440,15 @@ pub fn create_project(
     name: String,
     dictation_language: String,
     copy_models_from: Option<String>,
+    purpose: Option<String>,
 ) -> Result<ProjectDto, CommandError> {
     state.ensure_projects()?;
     let store = state.project_store();
-    let project = store.create_project(
+    let project = store.create_project_for(
         &name,
         &dictation_language,
         copy_models_from.as_deref().filter(|s| !s.is_empty()),
+        purpose.as_deref(),
     )?;
     Ok(project_dto(&store, project))
 }
@@ -808,6 +822,21 @@ mod tests {
     }
 
     #[test]
+    fn a_purpose_crosses_the_bridge_and_an_empty_one_clears() {
+        let set: ProjectPatchDto = serde_json::from_str(r#"{"purpose":"legal"}"#).unwrap();
+        let patch: ProjectPatch = set.into();
+        assert_eq!(patch.purpose.as_deref(), Some("legal"));
+
+        let cleared: ProjectPatchDto = serde_json::from_str(r#"{"purpose":""}"#).unwrap();
+        let patch: ProjectPatch = cleared.into();
+        assert_eq!(patch.purpose.as_deref(), Some(""));
+
+        let absent: ProjectPatchDto = serde_json::from_str(r#"{"name":"x"}"#).unwrap();
+        let patch: ProjectPatch = absent.into();
+        assert_eq!(patch.purpose, None);
+    }
+
+    #[test]
     fn models_dto_is_camel_case_on_the_wire() {
         let dto = ProjectModelsDto {
             chat: "ollama:llama3.2:chat".into(),
@@ -842,6 +871,7 @@ mod tests {
             knowledge_folder: "DESKTOP:01ARZ3NDEKTSV4RRFFQ69G5FAV".into(),
             web_search: false,
             thinking_effort: None,
+            purpose: None,
         }
     }
 

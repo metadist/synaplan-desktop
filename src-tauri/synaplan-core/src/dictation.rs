@@ -353,6 +353,7 @@ mod tests {
             knowledge_folder: "DESKTOP:01ARZ3NDEKTSV4RRFFQ69G5FAV".into(),
             web_search: false,
             thinking_effort: None,
+            purpose: None,
         }
     }
 
