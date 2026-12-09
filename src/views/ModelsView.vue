@@ -43,6 +43,10 @@ const worldOpen = ref(false)
 const researchOn = ref(false)
 /** How fast each Chat model answered here; empty until one has. */
 const speed = ref<SpeedByModel>({})
+/** A Chat model on the list was measured here: that alone is worth comparing. */
+const chatMeasured = computed(() =>
+  catalog.entries('chat').some((entry) => speed.value[entry.id] !== undefined),
+)
 /** The slot whose models are being compared. */
 const comparing = ref<ModelSlot | null>(null)
 
@@ -251,6 +255,7 @@ async function pick(slot: ModelSlot, value: string): Promise<void> {
           :disabled="saving !== null || catalog.loading.value || slot === 'embed'"
           :legacy="slot === 'chat' && project.models.chatLegacyProviderId !== null"
           :speed="slot === 'chat' ? (speed[project.models.chat] ?? null) : null"
+          :measured="slot === 'chat' && chatMeasured"
           @change="pick(slot, $event)"
           @compare="comparing = slot"
         />

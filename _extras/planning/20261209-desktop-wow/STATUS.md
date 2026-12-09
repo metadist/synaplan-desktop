@@ -269,3 +269,10 @@ Both requests for the model list at the start of a turn end on Stop (merged
 in from W1). `npx vitest run` 398 tests in 49 files; `cargo test -p
 synaplan-core` 335 tests.
 
+A third look at #62: with a list that carries no facts, "Compare models"
+stayed hidden even when Chat models had a speed measured here, so the
+comparison by speed could not be reached. The button is now offered when
+any Chat model on the list was measured, the pick or another. Held by a
+test in `ModelsView.spec.ts` and walked in the browser: no button with
+nothing measured; with one other model measured, compare, filter by "Fast
+here", use it, pick the earlier model again.

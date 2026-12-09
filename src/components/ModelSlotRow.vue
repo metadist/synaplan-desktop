@@ -22,6 +22,8 @@ const props = defineProps<{
   legacy: boolean
   /** How fast the current pick answered here; Chat only. */
   speed?: SpeedFigures | null
+  /** A model of this use has a speed measured here, the current pick or another. */
+  measured?: boolean
 }>()
 
 const emit = defineEmits<{ change: [value: string]; compare: [] }>()
@@ -58,8 +60,13 @@ const hasChoices = computed(() => props.entries.length > 0)
 const showFacts = computed(
   () => current.value !== null && (hasFacts(current.value) || !!props.speed),
 )
-/** Comparing is worth a click when there is a choice and something to compare by. */
-const canCompare = computed(() => props.entries.length > 1 && props.entries.some(hasFacts))
+/**
+ * Comparing is worth a click when there is a choice and something to compare
+ * by: a published fact, or a speed measured here for any model of this use.
+ */
+const canCompare = computed(
+  () => props.entries.length > 1 && (props.entries.some(hasFacts) || props.measured === true),
+)
 
 const statusText = computed(() => {
   if (props.value === '') {

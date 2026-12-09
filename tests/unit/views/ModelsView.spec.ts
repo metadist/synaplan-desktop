@@ -524,6 +524,29 @@ describe('ModelsView', () => {
     ).toBe(false)
   })
 
+  it('offers the comparison by speed when another model was measured here', async () => {
+    vi.mocked(api.getModelSpeed).mockResolvedValue({
+      'openai:gpt-4o-mini:chat': { firstWordMs: 500, wordsPerSecond: 52, turns: 6 },
+    })
+    // The pick itself was never measured, and the list carries no facts.
+    const wrapper = await factory(project('p1', { chat: 'ollama:llama3.2:chat' }))
+
+    expect(wrapper.find('[data-testid="models-no-facts"]').exists()).toBe(true)
+    // Documents has no measured speed: still nothing to compare by.
+    expect(wrapper.find('[data-testid="slot-docs-compare"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="slot-chat-compare"]').trigger('click')
+
+    const picker = wrapper.get('[data-testid="model-picker"]')
+    expect(picker.find('[data-testid="model-filter-fastHere"]').exists()).toBe(true)
+    expect(
+      picker
+        .get('[data-testid="model-option-openai:gpt-4o-mini:chat"]')
+        .get('[data-testid="fact-speed"]')
+        .text(),
+    ).toContain('about 52 words a second')
+  })
+
   it('does not blame missing facts when there is no list at all', async () => {
     vi.mocked(api.getModelCatalog).mockResolvedValue({
       catalog: catalog({}, true),

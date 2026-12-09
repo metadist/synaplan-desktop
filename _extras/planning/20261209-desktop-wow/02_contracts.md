@@ -202,6 +202,7 @@ comes from a table in the app:
 | Speed figures | Read when the Models screen opens and again each time the person comes back to it. A read that fails keeps the figures on screen |
 | The comparison | A dialog over the page: the page behind it cannot be reached or read (`inert`), Tab goes round inside it, Escape closes it, and the focus returns to the button that opened it. It closes by itself when the app asks what to do on closing the window, because that question is drawn inside the page |
 | The card | Shown for a model with at least one published fact, and for a Chat model with a speed measured here even when nothing else is published |
+| "Compare models" | Offered for a use with more than one model and something to compare by: a published fact of any model, or for Chat a speed measured here for any model on the list, the pick or another |
 | The list in Chat | Read when the project changes. A read that failed is repeated when the person comes back to the chat |
 
 The level in the window: the composer shows a control only when the
