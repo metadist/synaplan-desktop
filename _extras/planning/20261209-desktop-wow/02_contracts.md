@@ -355,7 +355,10 @@ a name after them ("J.R. Smith", "J.R.R. Tolkien"). `x.R`, `"X.R"` and
 `X.R` at the end of a sentence are files, and so is the `X.R` of "Run
 X.R. Then plot it": after a word that asks for a program or a file
 (`BEFORE_A_FILE`, five languages) capitals name a file. A file name may
-stand in plain or typographic quotes, or in the backticks of code.
+stand in plain or typographic quotes, or in the backticks of code. A
+script (`.js`, `.mjs`, `.cjs`) is other work only after such a word ("Run
+analyze.js", "Run node analyze.mjs"): a site could hold a script file
+too, and prose names "Node.js" without meaning a file.
 
 - Folder: `<project>/out/sites/<slug>/`, slug from the first words of the
   request, made unique with `-2`, `-3`, up to `-999`. A name held by
@@ -509,7 +512,7 @@ As built:
 | Events | A site turn emits what a skill turn emits, and `turn://site` with the checked site before `agent://done`, only when the turn wrote into the folder and the folder holds a page. The files of the site get no card of their own |
 | The tools | List, read and write a file, and the web tools when the project has web search on. No program |
 | Where a site turn writes | Into the folder of its site and nowhere else (`build_folder_tool_policy`). What the project may read, and what it denies, stays. A write beside the folder is refused, and the model is told where this turn writes: a page in `out` itself would get a card of its own and open without the seal and the check |
-| What a site turn writes | A browser may have the site open from an earlier turn, and the check runs only when the model stops. So a file is fit to be loaded from the moment it is on disk (`site::for_disk`, through `dispatch_site_tool`). A page is sealed before it is written; one that cannot be sealed is refused and the page on disk stays. A style sheet, a script file and plain text (`.txt`, `.md`, `.json`, `.csv`) are written as they are: a browser shows them as text. A drawing is not written as a file of its own: opened by itself it is a document with no place for the line, so it stands in its page as inline `<svg>`. A file of any other kind (`.xhtml`, `.xml`, `.pdf`, a name without an ending) is refused. The rules go by where the write lands, with every link resolved, not by the name the model gave. The model is told why, by name |
+| What a site turn writes | A browser may have the site open from an earlier turn, and the check runs only when the model stops. So a file is fit to be loaded from the moment it is on disk (`site::for_disk`, through `dispatch_site_tool`). A page is sealed before it is written; one that cannot be sealed is refused and the page on disk stays. A style sheet, a script file and plain text (`.txt`, `.md`, `.json`, `.csv`) are written as they are: a browser shows them as text. A drawing is not written as a file of its own: opened by itself it is a document with no place for the line, so it stands in its page as inline `<svg>`. A file of any other kind (`.xhtml`, `.xml`, `.pdf`, a name without an ending) is refused. The rules go by where the write lands, with every link resolved, not by the name the model gave. While the folder holds a link (a symbolic link or a junction, anywhere in it, hidden or not) the turn writes nothing and names the link (`site::free_of_links`): a link gives a file a second name, of another kind. The model is told why, by name |
 | The hook | `TurnExtras { max_tokens, after_stop }` on `run_agent_turn_with`: `after_stop` may hand the model one more message when it stops. A site turn uses it for the fix list; an ordinary skill turn passes nothing and runs as before |
 | A turn that wrote nothing | No card and no browser: the model asked back or answered a question. A folder made for a new site is removed when it stayed empty |
 | A stopped or failed turn | What was written is sealed all the same. The folder is the person's, and a page opened from there by hand is then a sealed one |

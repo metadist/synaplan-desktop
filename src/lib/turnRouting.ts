@@ -90,8 +90,19 @@ function fileNamePattern(extensions: readonly string[]): RegExp {
   )
 }
 
+/**
+ * Script of a kind a site could hold too, and that prose names without
+ * meaning a file ("in Node.js style"). Such a name is other work than the
+ * site only after a word that asks for a program: "Run analyze.js".
+ */
+const SCRIPT_EXTENSIONS = ['js', 'mjs', 'cjs'] as const
+
 const EXTENSION_PATTERN = fileNamePattern(FILE_EXTENSIONS)
-const ANY_FILE_PATTERN = fileNamePattern([...FILE_EXTENSIONS, ...WORK_EXTENSIONS])
+const ANY_FILE_PATTERN = fileNamePattern([
+  ...FILE_EXTENSIONS,
+  ...WORK_EXTENSIONS,
+  ...SCRIPT_EXTENSIONS,
+])
 
 export function namedFiles(text: string): string[] {
   return filesNamed(text, EXTENSION_PATTERN)
@@ -139,12 +150,17 @@ const BEFORE_A_FILE = new Set([
   'çalıştır',
   'aç',
   'dosya',
+  // The program that runs a script: "Run node analyze.mjs".
+  'node',
+  'nodejs',
+  'deno',
+  'bun',
 ])
 
-/** The last word of a text, in lower case and without what is not a letter. */
+/** The last word of a text, in lower case. A quote or a bracket after it is no word. */
 function lastWord(text: string): string {
-  const words = text.trim().split(/\s+/)
-  return (words[words.length - 1] ?? '').toLocaleLowerCase().replace(/[^\p{L}]/gu, '')
+  const words = text.toLocaleLowerCase().match(/\p{L}+/gu)
+  return words ? words[words.length - 1] : ''
 }
 
 /**
@@ -162,6 +178,10 @@ function areInitials(stem: string, extension: string, before: string, after: str
   )
 }
 
+function isScript(extension: string): boolean {
+  return (SCRIPT_EXTENSIONS as readonly string[]).includes(extension.toLowerCase())
+}
+
 function filesNamed(text: string, pattern: RegExp): string[] {
   const found: string[] = []
   for (const match of text.matchAll(pattern)) {
@@ -171,8 +191,11 @@ function filesNamed(text: string, pattern: RegExp): string[] {
       continue
     }
     const end = match.index + match[0].length
-    const start = end - extension.length - 1 - stem.length
-    if (areInitials(stem, extension, text.slice(0, start), text.slice(end))) {
+    const before = text.slice(0, end - extension.length - 1 - stem.length)
+    if (areInitials(stem, extension, before, text.slice(end))) {
+      continue
+    }
+    if (isScript(extension) && !BEFORE_A_FILE.has(lastWord(before))) {
       continue
     }
     const name = `${stem}.${extension}`

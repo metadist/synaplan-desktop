@@ -150,6 +150,27 @@ describe('siteTurnFor', () => {
     }
   })
 
+  it('takes a script for a program only where the message asks to run it', () => {
+    for (const text of [
+      'Run analyze.js',
+      'Run node analyze.mjs',
+      'Execute `build.cjs` and show me the output',
+      'Starte auswertung.js',
+    ]) {
+      expect(turn({ messages: built, text })).toBeNull()
+    }
+    // Named in a sentence about the site, a script is no other work.
+    for (const text of [
+      'Write it in Node.js style, but calmer',
+      'The menu must work without menu.js',
+      'Make it look like the Next.js homepage',
+    ]) {
+      expect(turn({ messages: built, text })).toEqual({ site: site.path })
+    }
+    // And no script switches the file tools on.
+    expect(turnNeedsFileTools('Run analyze.js')).toBe(false)
+  })
+
   it('sees a file name in the quotes people and code use', () => {
     for (const text of [
       'Run `analyze.py`',
