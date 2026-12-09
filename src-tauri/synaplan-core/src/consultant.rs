@@ -151,6 +151,8 @@ pub struct Shown {
     /// Slot id to catalog key.
     #[serde(default)]
     pub picks: BTreeMap<String, String>,
+    /// The level on screen. An empty text says that the team is shown
+    /// without one; nothing at all leaves the level to the rules.
     #[serde(default)]
     pub effort: Option<String>,
 }
@@ -626,6 +628,12 @@ fn put(catalog: &ModelCatalog, answers: &Answers, advice: &mut Advice, slot_id: 
     }
 }
 
+/// An empty text is an answer of its own: no level is to be set. That is not
+/// the same as no answer, which leaves the level that was there.
+fn says_no_level(effort: Option<&str>) -> bool {
+    effort.is_some_and(|level| level.trim().is_empty())
+}
+
 /// The first of `wanted` that the Chat pick, as it now stands, takes.
 fn level_taken(
     catalog: &ModelCatalog,
@@ -661,7 +669,13 @@ pub fn shown_team(
     for (slot_id, id) in &shown.picks {
         put(catalog, answers, &mut advice, slot_id, id);
     }
-    advice.effort = level_taken(catalog, &advice, [shown.effort.clone(), rules_effort]);
+    // A team shown without a level stays without one: an earlier answer took
+    // it back, and the rules do not bring it in again behind the person.
+    advice.effort = if says_no_level(shown.effort.as_deref()) {
+        None
+    } else {
+        level_taken(catalog, &advice, [shown.effort.clone(), rules_effort])
+    };
     advice
 }
 
@@ -694,8 +708,15 @@ pub fn merge_reply(
             .map(str::to_string);
     }
 
-    // A level is kept only when the Chat pick, as it now stands, takes it.
-    advice.effort = level_taken(catalog, &advice, [wanted_effort, team_effort]);
+    // The model was told to leave the level empty when none should be set:
+    // an empty one takes the team's level back. A level it names is kept only
+    // when the Chat pick, as it now stands, takes it; without a word about
+    // the level, the team's stays.
+    advice.effort = if says_no_level(wanted_effort.as_deref()) {
+        None
+    } else {
+        level_taken(catalog, &advice, [wanted_effort, team_effort])
+    };
 
     advice.reply = Some(text).filter(|text| !text.is_empty());
     advice.answered_by = Some(answered_by.to_string()).filter(|name| !name.is_empty());
@@ -1229,10 +1250,49 @@ mod tests {
         let unknown = "Go to the top.\n```json\n{\"effort\":\"max\"}\n```";
         let advice = merge_reply(&catalog, &europe, rules.clone(), unknown, "Thinker");
         assert_eq!(advice.effort.as_deref(), Some("high"));
+        // So does a block that says nothing about the level, or nothing usable.
+        for silent in ["{\"picks\":{}}", "{\"effort\":null}", "{\"effort\":3}"] {
+            let reply = format!("As it is.\n```json\n{silent}\n```");
+            let advice = merge_reply(&catalog, &europe, rules.clone(), &reply, "Thinker");
+            assert_eq!(advice.effort.as_deref(), Some("high"), "{silent}");
+        }
         // The model agreed with the rules about Chat: their reasons stay.
         let agree = format!("Stay.\n```json\n{{\"picks\":{{\"chat\":\"{THINKER}\"}}}}\n```");
         let advice = merge_reply(&catalog, &europe, rules.clone(), &agree, "Thinker");
         assert_eq!(chat(&advice).reasons, chat(&rules).reasons);
+    }
+
+    #[test]
+    fn a_reply_may_take_the_level_back_and_the_next_question_keeps_it_so() {
+        let catalog = catalog();
+        let europe = answers(Work::Legal, Place::Europe, Priority::Best);
+        let rules = advise(&catalog, &Speed::new(), &europe);
+        assert_eq!(rules.effort.as_deref(), Some("high"));
+
+        // The model was told to leave the level empty when none should be set.
+        for empty in ["", "  "] {
+            let reply = format!(
+                "No extra thinking.\n```json\n{{\"picks\":{{}},\"effort\":\"{empty}\"}}\n```"
+            );
+            let advice = merge_reply(&catalog, &europe, rules.clone(), &reply, "Thinker");
+            assert_eq!(advice.effort, None, "an empty level sets none");
+            assert_eq!(advice.picks, rules.picks, "the picks stay");
+        }
+
+        // The window then shows a team without a level and says so with the
+        // next question: the rules do not bring their level back.
+        let without = shown_team(&catalog, &europe, rules.clone(), &shown(&[], Some("")));
+        assert_eq!(without.effort, None);
+        assert_eq!(without.picks, rules.picks);
+        let prompt = question_prompt(&catalog, &Speed::new(), &europe, &without, "en");
+        assert!(prompt.contains("Thinking level: not set."));
+        // A reply to that question which says nothing about the level leaves it unset.
+        let second = merge_reply(&catalog, &europe, without, "Fine as it is.", "Thinker");
+        assert_eq!(second.effort, None);
+
+        // A window that says nothing about the level gets the rules' level.
+        let silent = shown_team(&catalog, &europe, rules.clone(), &shown(&[], None));
+        assert_eq!(silent.effort.as_deref(), Some("high"));
     }
 
     #[test]
@@ -1361,6 +1421,10 @@ mod tests {
         assert_eq!(sent, shown(&[("chat", SWIFT)], None));
         let bare: Shown = serde_json::from_str("{}").expect("an empty team parses");
         assert_eq!(bare, Shown::default());
+        // A team shown without a level says so with an empty text.
+        let without: Shown = serde_json::from_str(r#"{"picks":{},"effort":""}"#)
+            .expect("a team without a level parses");
+        assert_eq!(without, shown(&[], Some("")));
     }
 
     #[test]

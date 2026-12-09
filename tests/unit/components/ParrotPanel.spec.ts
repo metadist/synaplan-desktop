@@ -515,9 +515,10 @@ describe('ParrotPanel', () => {
       picks: { chat: BERLIN, docs: READER },
       effort: 'high',
     })
+    // The answer left the team without a level, and the window says so.
     expect(vi.mocked(api.parrotAsk).mock.calls[1][3]).toEqual({
       picks: { chat: DALLAS, docs: READER },
-      effort: null,
+      effort: '',
     })
   })
 
