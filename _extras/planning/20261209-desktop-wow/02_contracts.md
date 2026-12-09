@@ -349,7 +349,10 @@ message in a chat that built a site is a change of that site too
 kind of request, names a file that is no part of a site (a document, a
 program such as `analyze.py`, a data file such as `data.parquet`), or
 speaks of the project's folder. Such a message is a turn like in any
-other chat, with the project's skills where it has them.
+other chat, with the project's skills where it has them. The initials of
+a person end like a file of R and are none: capitals with full stops and
+a name after them ("J.R. Smith", "J.R.R. Tolkien"). `x.R`, `"X.R"` and
+`X.R` at the end of a sentence are files.
 
 - Folder: `<project>/out/sites/<slug>/`, slug from the first words of the
   request, made unique with `-2`, `-3`, up to `-999`. A name held by
@@ -503,6 +506,7 @@ As built:
 | Events | A site turn emits what a skill turn emits, and `turn://site` with the checked site before `agent://done`, only when the turn wrote into the folder and the folder holds a page. The files of the site get no card of their own |
 | The tools | List, read and write a file, and the web tools when the project has web search on. No program |
 | Where a site turn writes | Into the folder of its site and nowhere else (`build_folder_tool_policy`). What the project may read, and what it denies, stays. A write beside the folder is refused, and the model is told where this turn writes: a page in `out` itself would get a card of its own and open without the seal and the check |
+| What a site turn writes | A browser may have the site open from an earlier turn, and the check runs only when the model stops. So a file is fit to be loaded from the moment it is on disk (`site::for_disk`, through `dispatch_site_tool`). A page is sealed before it is written; one that cannot be sealed is refused and the page on disk stays. A drawing is written only when it holds no script and loads nothing. A style sheet, a script file and plain text are written as they are. A file of any other kind (`.xhtml`, `.xml`, a name without an ending) is refused. The model is told why, by name |
 | The hook | `TurnExtras { max_tokens, after_stop }` on `run_agent_turn_with`: `after_stop` may hand the model one more message when it stops. A site turn uses it for the fix list; an ordinary skill turn passes nothing and runs as before |
 | A turn that wrote nothing | No card and no browser: the model asked back or answered a question. A folder made for a new site is removed when it stayed empty |
 | A stopped or failed turn | What was written is sealed all the same. The folder is the person's, and a page opened from there by hand is then a sealed one |
