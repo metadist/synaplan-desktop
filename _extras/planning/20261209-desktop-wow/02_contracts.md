@@ -141,10 +141,14 @@ Three answers, all optional:
 | `place` | `anywhere`, `europe`, `own` |
 | `priority` | `best`, `fast`, `cheap` |
 
-`europe` keeps models whose `country` is an EU or EEA member, or `EU`, and
-models with `local: true`. `own` keeps only `local: true`. A model without
-the fact is left out as soon as `place` is not `anywhere`, and the card says
-how many were left out for that reason.
+`europe` keeps a model only when its `country` is an EU or EEA member, or
+`EU`. `local: true` does not stand in for a country: a workspace's own
+machines can stand anywhere, so a local model counts as Europe only when its
+row names such a country too. `own` keeps only `local: true`, wherever those
+machines stand; the card shows the country beside it when the row names one,
+and "location not published" when it names none. A model without the fact a
+choice asks for is left out as soon as `place` is not `anywhere`, and the
+card says how many were left out for that reason.
 
 ```ts
 interface ParrotAdvice {
@@ -165,7 +169,10 @@ Reason codes (translated in the window): `best_quality`, `fast_here`,
 `low_cost`, `in_europe`, `own_machines`, `thinks`, `reads_images`,
 `workspace_default`, `only_choice`.
 
-A typed question goes to one model call with the facts as a table in the
+A typed question goes to one model call. The model that answers is the chat
+pick of the team, so it is inside `place` like every other pick. With
+`europe` or `own` and no chat model that fits, no question is sent and the
+panel says why. The call carries the facts as a table in the
 system text and the instruction to answer in the person's language and to end
 with a fenced `json` block of `{ "picks": { "<slot>": "<id>" }, "effort":
 "<level>" }`. Rust parses the block, keeps a pick only when the id is in the

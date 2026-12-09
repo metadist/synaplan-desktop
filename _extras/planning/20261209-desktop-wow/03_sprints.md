@@ -104,8 +104,10 @@ file keeps the last 20 measurements per model, drops the oldest, gives the
 same figures after it is written and read again, and ignores turns with web
 search. TS: price and
 speed bands at their boundaries; the Europe filter keeps `DE`, `FR`, `EU`
-and local models and drops `US` and unknown; a catalog without facts hides
-the filters and shows the notice. Component: picking a model in the picker
+and a local model whose row names one of them, and drops `US`, a local model
+in `US`, a local model without a country, and a model without a place; the
+"own machines" filter keeps every local model, with or without a country; a
+catalog without facts hides the filters and shows the notice. Component: picking a model in the picker
 saves the slot; changing to a model without the stored level clears it.
 
 **Walk.** Open Models in a project with facts and in one without (mock with
@@ -129,8 +131,11 @@ parsing), `commands/` (`parrot_advise`, `parrot_ask`), `tauri.ts`, new
 elsewhere), five locale files, mock server (a scripted reply).
 
 **Tests first.** Rust: each `priority` orders the same catalog differently
-and as stated; `europe` and `own` filter as in `02` §5; a slot with no
-candidate lands in `unfilled`; a reply block with an unknown id, a wrong
+and as stated; `europe` and `own` filter as in `02` §5, so `europe` drops a
+local model in `US` or without a country and `own` keeps it; a typed
+question is sent to the chat pick and to no model outside `place`, and is
+not sent when no chat model fits; a slot with no candidate lands in
+`unfilled`; a reply block with an unknown id, a wrong
 slot and a good pick keeps only the good pick; a reply without a block
 keeps the rules' picks and the text. TS: the panel disables the button
 until there is a team; applying writes all picks in one update.
