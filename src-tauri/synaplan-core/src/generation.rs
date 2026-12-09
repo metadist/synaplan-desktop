@@ -1,6 +1,15 @@
 //! Detect when a chat turn is asking to *create* a file (image, sound,
 //! video, document) rather than just talk about one.
 
+use crate::site_request::{self, SiteAsk};
+
+/// What the window is told for a website: no file of one kind, a turn of its
+/// own.
+pub const SITE_KIND: &str = "site";
+/// The same for a message that speaks of a website that is there ("make the
+/// website blue"): the site this chat built, when it built one.
+pub const SITE_AT_HAND_KIND: &str = "site_change";
+
 /// What the user is asking the project to create.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GenerationKind {
@@ -40,17 +49,8 @@ pub fn classify(text: &str) -> Option<GenerationKind> {
     }
     let lower = trimmed.to_lowercase();
 
-    if looks_like_slash(&lower, "pic") || looks_like_slash(&lower, "img") {
-        return Some(GenerationKind::Image);
-    }
-    if looks_like_slash(&lower, "tts") || looks_like_slash(&lower, "speak") {
-        return Some(GenerationKind::Audio);
-    }
-    if looks_like_slash(&lower, "vid") {
-        return Some(GenerationKind::Video);
-    }
-    if looks_like_slash(&lower, "doc") {
-        return Some(GenerationKind::Document);
+    if let Some(kind) = commanded(&lower) {
+        return Some(kind);
     }
 
     if is_image_request(&lower) {
@@ -63,6 +63,40 @@ pub fn classify(text: &str) -> Option<GenerationKind> {
         return Some(GenerationKind::Video);
     }
     if is_document_request(&lower) {
+        return Some(GenerationKind::Document);
+    }
+    None
+}
+
+/// What a message asks the project to make, as the window is told: a kind of
+/// [`GenerationKind`], or one of the two for a website. A command decides
+/// before the words are read: `/tts Create a website for my bakery` is read
+/// aloud, not built. Without a command a website comes first: a request for
+/// one often names pictures too, and it is a site that is asked for.
+pub fn requested_kind(text: &str) -> Option<&'static str> {
+    if let Some(kind) = commanded(&text.trim().to_lowercase()) {
+        return Some(kind.as_str());
+    }
+    match site_request::site_request(text) {
+        Some(SiteAsk::New) => Some(SITE_KIND),
+        Some(SiteAsk::AtHand) => Some(SITE_AT_HAND_KIND),
+        None => classify(text).map(GenerationKind::as_str),
+    }
+}
+
+/// The kind a command at the start of a message names. The words after it do
+/// not change it.
+fn commanded(lower: &str) -> Option<GenerationKind> {
+    if looks_like_slash(lower, "pic") || looks_like_slash(lower, "img") {
+        return Some(GenerationKind::Image);
+    }
+    if looks_like_slash(lower, "tts") || looks_like_slash(lower, "speak") {
+        return Some(GenerationKind::Audio);
+    }
+    if looks_like_slash(lower, "vid") {
+        return Some(GenerationKind::Video);
+    }
+    if looks_like_slash(lower, "doc") {
         return Some(GenerationKind::Document);
     }
     None
@@ -264,6 +298,49 @@ fn has_token(haystack: &str, tokens: &[&str]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_decides_before_the_words_are_read() {
+        for (text, kind) in [
+            ("/tts Create a website for my bakery.", "audio"),
+            ("/speak Build a landing page for the choir", "audio"),
+            (
+                "/doc Write a website specification for a bakery.",
+                "document",
+            ),
+            ("/pic Design a website for my bakery", "image"),
+            ("/img Erstelle eine Webseite für meine Bäckerei", "image"),
+            ("/vid Create a website", "video"),
+            ("  /TTS Make the website blue", "audio"),
+        ] {
+            assert_eq!(requested_kind(text), Some(kind), "{text}");
+        }
+    }
+
+    #[test]
+    fn without_a_command_a_website_comes_before_a_file() {
+        for (text, kind) in [
+            ("/site a shop for chairs", Some(SITE_KIND)),
+            ("Create a website for my bakery", Some(SITE_KIND)),
+            // It names a picture too, and it is a site that is asked for.
+            (
+                "Create a website with a picture of bread on every page",
+                Some(SITE_KIND),
+            ),
+            ("Make the website blue", Some(SITE_AT_HAND_KIND)),
+            ("Generate an image of a cat", Some("image")),
+            ("/pic a red balloon", Some("image")),
+            // A sentence that says not to build is read for what else it asks.
+            (
+                "Do not create a website. Generate an image of a cat.",
+                Some("image"),
+            ),
+            ("What is oak?", None),
+            ("", None),
+        ] {
+            assert_eq!(requested_kind(text), kind, "{text}");
+        }
+    }
 
     #[test]
     fn cat_picture_is_image() {
