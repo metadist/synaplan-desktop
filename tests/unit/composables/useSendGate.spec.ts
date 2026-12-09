@@ -48,6 +48,11 @@ function gate(setup: Setup = {}) {
       : Promise.resolve(),
   )
   const focusComposer = vi.fn()
+  /** What the composer held each time a dictation was ended. */
+  const takesDropped: string[] = []
+  const dropTake = vi.fn(() => {
+    takesDropped.push(input.value)
+  })
   const made = useSendGate({
     projectId,
     messages,
@@ -62,6 +67,7 @@ function gate(setup: Setup = {}) {
     dispatch,
     keepConsent,
     focusComposer,
+    dropTake,
   })
   /** The app has read what the message asks. */
   const read = (): void => {
@@ -85,6 +91,7 @@ function gate(setup: Setup = {}) {
     isSiteTurn,
     keepConsent,
     focusComposer,
+    takesDropped,
     read,
     through,
     writing,
@@ -422,6 +429,31 @@ describe('useSendGate', () => {
       g.input.value = 'And beech?'
       void g.send()
       expect(contents(g.messages.value)).toEqual([...EXCHANGE, 'And beech?'])
+    })
+
+    it('ends a dictation before the composer gets another text', async () => {
+      // A take writes the text it began in back with every word it hears.
+      const g = gate({ typed: 'half a thought' })
+      g.edit()
+      // Ended while the composer still held what was typed, words of the take included.
+      expect(g.takesDropped).toEqual(['half a thought'])
+      g.input.value = 'What is beech, dictated'
+      g.cancelEdit()
+      // And again before the typed text came back.
+      expect(g.takesDropped).toEqual(['half a thought', 'What is beech, dictated'])
+      expect(g.input.value).toBe('half a thought')
+
+      // A change that ends by itself ends the take too.
+      g.edit()
+      g.messages.value = []
+      await nextTick()
+      expect(g.takesDropped).toHaveLength(4)
+
+      // An Edit that changes nothing leaves a take alone.
+      g.sending.value = true
+      g.edit()
+      g.cancelEdit()
+      expect(g.takesDropped).toHaveLength(4)
     })
 
     it('has nothing to change without an answer to a message, or while the chat is busy', async () => {

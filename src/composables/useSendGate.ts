@@ -55,6 +55,12 @@ export function useSendGate(deps: {
   dispatch: (text: string, useAgent: boolean, allowExec: boolean) => Promise<void>
   keepConsent: () => Promise<void>
   focusComposer: () => void
+  /**
+   * Ends a dictation that writes into the composer. A take keeps the text it
+   * began in and writes it back with every word it hears, so it is dropped
+   * before the composer is given another text.
+   */
+  dropTake: () => void
 }) {
   const showConsent = ref(false)
   /**
@@ -195,6 +201,8 @@ export function useSendGate(deps: {
     if (!last || isBusy() || changing.value) {
       return
     }
+    // What a take has written so far is part of what was typed, and is kept.
+    deps.dropTake()
     changing.value = { answer: last.answer, typedBefore: deps.input.value }
     deps.input.value = last.question.content
     deps.focusComposer()
@@ -206,6 +214,7 @@ export function useSendGate(deps: {
     if (!was) {
       return
     }
+    deps.dropTake()
     changing.value = null
     deps.input.value = was.typedBefore
   }

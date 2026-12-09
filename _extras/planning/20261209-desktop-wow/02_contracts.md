@@ -583,6 +583,7 @@ answer ended), and the next step "turn into a document".
 | Let it be | "Cancel" or Escape in the composer: the composer holds again what was typed before. Not taken while the changed message is read or the person is asked: it is already on its way |
 | When it ends by itself | Another chat or a new one, another project (before its draft is put away), or another message that becomes the last one. A starter from Agents and a research export are messages of their own and end it first |
 | Keyboard | The button is reached by Tab and shows with the focus, like "Copy" and "Keep" now do. Escape in the composer is taken only while a message is changed, and not the Escape that closes an input method's candidate |
+| Dictation | A take keeps the text it began in and writes it back with every word it hears. So a take that runs is ended before the composer is given another text: when the message goes in to be changed, and when what was typed comes back (`dropTake` in `useSendGate`). What the take had written so far counts as typed. A take that was ended writes nothing more, however late its last words arrive, and leaves the next take alone (`useDictation.stop` answers `null`) |
 | Not covered | Files a turn wrote stay on disk when its answer leaves, as with "Ask again". A message cannot be changed while its answer is still written: Stop first |
 
 ## 8. W6 — the local gateway

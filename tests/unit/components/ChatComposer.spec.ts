@@ -1,10 +1,23 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { defineComponent, h } from 'vue'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { messages } from '@/i18n'
 import ChatComposer from '@/components/ChatComposer.vue'
 
-function composer(props: { editing?: boolean; modelValue?: string } = {}) {
+const cancelDictation = vi.fn(async () => undefined)
+
+/** Stands in for the microphone: the test says what a take reports, and when. */
+const DictationButton = defineComponent({
+  name: 'DictationButton',
+  emits: ['start', 'interim', 'done', 'error'],
+  setup(_, { expose }) {
+    expose({ cancel: cancelDictation })
+    return () => h('div', { 'data-testid': 'dictation-stub' })
+  },
+})
+
+function composer(props: { editing?: boolean; modelValue?: string; hasVoiceModel?: boolean } = {}) {
   const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages })
   return mount(ChatComposer, {
     props: {
@@ -22,9 +35,50 @@ function composer(props: { editing?: boolean; modelValue?: string } = {}) {
       studioOpen: false,
       ...props,
     },
-    global: { plugins: [i18n], stubs: { ThinkingLevel: true } },
+    global: { plugins: [i18n], stubs: { ThinkingLevel: true, DictationButton } },
   })
 }
+
+describe('ChatComposer and a dictation that was dropped', () => {
+  function taking() {
+    const wrapper = composer({ hasVoiceModel: true, modelValue: 'What is beech?' })
+    const take = wrapper.getComponent(DictationButton)
+    const written = (): unknown[] =>
+      (wrapper.emitted('update:modelValue') ?? []).map((call) => call[0])
+    return { wrapper, take, written }
+  }
+
+  it('writes what a running take hears behind the text it began in', async () => {
+    const { take, written } = taking()
+    take.vm.$emit('start')
+    take.vm.$emit('interim', 'and')
+    take.vm.$emit('done', 'And oak?')
+    expect(written()).toEqual(['What is beech? and', 'What is beech? And oak?'])
+  })
+
+  it('lets a dropped take write nothing more, however late it reports', async () => {
+    cancelDictation.mockClear()
+    const { wrapper, take, written } = taking()
+    take.vm.$emit('start')
+    take.vm.$emit('interim', 'and')
+    expect(written()).toEqual(['What is beech? and'])
+
+    // Dropped at once, before the microphone has let go.
+    const dropped = (wrapper.vm as unknown as { cancelTake: () => Promise<void> }).cancelTake()
+    take.vm.$emit('interim', 'and oak')
+    await dropped
+    expect(cancelDictation).toHaveBeenCalledTimes(1)
+    take.vm.$emit('interim', 'and oak too')
+    take.vm.$emit('done', 'And oak too?')
+    expect(written()).toEqual(['What is beech? and'])
+
+    // The next take is a take like any other.
+    await wrapper.setProps({ modelValue: 'half a thought' })
+    take.vm.$emit('start')
+    take.vm.$emit('done', 'and more')
+    expect(written()).toEqual(['What is beech? and', 'half a thought and more'])
+  })
+})
 
 describe('ChatComposer while the last message is changed', () => {
   const bar = '[data-testid="composer-editing"]'

@@ -205,6 +205,43 @@ describe('useDictation take', () => {
     wrapper.unmount()
   })
 
+  it('lets a take that was given up while finishing say nothing, and leaves the next take alone', async () => {
+    let commitFirst: (text: string) => void = () => undefined
+    vi.mocked(api.dictationCommit).mockImplementation((id: string) =>
+      id === 's1'
+        ? new Promise<string>((done) => {
+            commitFirst = done
+          })
+        : Promise.resolve('second take'),
+    )
+    const { wrapper, fake, dictation } = harness(new Uint8Array([1, 2, 3]))
+    await dictation.start()
+    fake.speak(1)
+    const first = dictation.stop()
+    await flushPromises()
+    expect(dictation.state.value).toBe('finishing')
+
+    // Given up, and the next take begins before the first has finished.
+    await dictation.cancel()
+    vi.mocked(api.dictationStart).mockResolvedValue({ sessionId: 's2' })
+    expect(await dictation.start()).toBe(true)
+    dictation.interim.value = 'words of the second take'
+
+    commitFirst('words of the first take')
+    expect(await first).toBeNull()
+    // The second take still records, with its own words, and no error was raised.
+    expect(dictation.state.value).toBe('recording')
+    expect(dictation.interim.value).toBe('words of the second take')
+    expect(dictation.error.value).toBeNull()
+    // No correction pass ran for a take nobody waits for.
+    expect(api.dictationTranscribe).not.toHaveBeenCalled()
+
+    fake.speak(1)
+    expect(await dictation.stop()).not.toBeNull()
+    expect(dictation.state.value).toBe('idle')
+    wrapper.unmount()
+  })
+
   it('falls back to the live text when the correction pass yields nothing', async () => {
     vi.mocked(api.dictationCommit).mockImplementation(async (id: string) =>
       id === 's2' ? '' : 'live so far and more',

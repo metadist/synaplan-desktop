@@ -1122,6 +1122,46 @@ Limits, said plainly:
   first-steps card.
 - Walked in Chromium only.
 
-Commands at the head of this step: `npx vitest run` 616 tests in 63 files;
+Commands at the head of this step: `npx vitest run` 623 tests in 64 files;
 `npm run lint`; `npm run type-check`; `npm run build`. No Rust file
 changed.
+
+### W5, fourth part, after its review
+
+The review of #68 found one thing, and it was real: a dictation and a
+change did not know of each other.
+
+- **A take wrote the old text back.** A take remembers the text it began
+  in and writes that text, plus what it hears, with every word. Edit
+  while a take ran put the message into the composer, and the next word
+  wrote the draft over it. Escape or "Cancel" inside a change gave the
+  draft back, and the next word wrote the message over it. Now the take
+  is ended before the composer is given another text, in the one place
+  that does so (`useSendGate`, `dropTake`). The composer lets a take that
+  was ended write nothing more.
+- **Its last words came late.** A take that was ended while it was
+  finishing still handed its text over, and it set the microphone back to
+  idle although the next take was already recording. `useDictation.stop`
+  now answers `null` for such a take and touches nothing that belongs to
+  the next one; the button hands nothing over for it. This was there
+  before Edit: a change of project in that moment did the same.
+- **The bar of a change** announced its "Cancel" button with its
+  sentence. The sentence alone is the status now.
+
+Walked in Chromium with its fake microphone, against the dev server; the
+stand-in knows no dictation, so the walk plays one on top of it:
+
+1. A take writes what it hears behind what is typed.
+2. Edit while the take runs: the microphone is free, the message stands
+   in the composer, and words that come late write nothing.
+3. A take inside the change, then Escape: what was typed is back, the
+   words of the first take included, and stays.
+4. "Cancel" while a take is finishing: its last words arrive afterwards
+   and write nothing. The chat still holds one message.
+5. The next take records and hands its text over.
+
+The same walk against the code before the fix stops at step 2.
+
+Still open, said plainly: a take that is given up while it is only
+starting comes up after all, as a take of the text the composer holds by
+then. It writes no old text back.

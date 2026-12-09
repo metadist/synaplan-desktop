@@ -47,6 +47,8 @@ const composerInput = ref<HTMLTextAreaElement | null>(null)
 const dictationButton = ref<{ cancel: () => Promise<void> } | null>(null)
 const dictating = ref(false)
 let takeBase = ''
+/** The take that runs may write into the box. One that was dropped writes nothing, however late. */
+let takeLive = false
 
 const draft = computed({
   get: () => props.modelValue,
@@ -60,6 +62,7 @@ watch(
   () => props.hasVoiceModel,
   (on) => {
     if (!on) {
+      takeLive = false
       dictating.value = false
     }
   },
@@ -75,7 +78,9 @@ function select(start: number, end: number): void {
   composerInput.value?.setSelectionRange(start, end)
 }
 
+/** Drops the take that runs. From this call on it writes nothing more into the box. */
 async function cancelTake(): Promise<void> {
+  takeLive = false
   if (dictationButton.value) {
     await dictationButton.value.cancel()
   }
@@ -102,21 +107,27 @@ function onKeydown(event: KeyboardEvent): void {
 
 function onDictationStart(): void {
   dictating.value = true
+  takeLive = true
   takeBase = props.modelValue
 }
 
 function writeTake(text: string): void {
+  if (!takeLive) {
+    return
+  }
   const glue = takeBase !== '' && !/\s$/.test(takeBase) ? ' ' : ''
   emit('update:modelValue', text ? takeBase + glue + text : takeBase)
 }
 
 function onDictationDone(text: string): void {
   writeTake(text)
+  takeLive = false
   dictating.value = false
   void nextTick(() => composerInput.value?.focus())
 }
 
 function onDictationError(error: unknown): void {
+  takeLive = false
   dictating.value = false
   emit('dictationError', error)
 }

@@ -211,6 +211,7 @@ const gate = useSendGate({
   dispatch: stream.dispatchSend,
   keepConsent: () => api.setExecutionConsent(),
   focusComposer,
+  dropTake: () => void composerRef.value?.cancelTake(),
 })
 const { showConsent, editing, send, confirmConsent, dismissConsent } = gate
 const followUps = useFollowUps({ messages, sending, send: gate.sendAside })
