@@ -999,5 +999,14 @@ before it found that its own message no longer goes out, and the starter
 would have run as a plain turn. The mark is cleared only for a message
 that goes out. `npx vitest run` is at 551 tests in 60 files.
 
+A sixth review looked at a window that gets shorter. The list of messages
+then loses height, and the end of the last answer is out of view, without
+a scroll and without a message having changed. The view still counted as
+following, so "Jump to latest" stayed hidden. The list itself is watched
+now, once it holds a message, and a view that follows goes to the end
+again; a reader further up stays where they are, and the welcome of an
+empty chat is still read from its top. `npx vitest run` is at 558 tests
+in 60 files with the four the site rules gained.
+
 Commands: `npx vitest run` 541 tests in 60 files; `npm run lint`; `npm run
 type-check`.
