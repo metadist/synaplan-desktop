@@ -111,9 +111,10 @@ interface TurnStepEvent {
   its end, so that nothing of it reaches the next turn. The send command
   still returns, and the window ends a stopped turn there. The app does not
   wait for the next byte to notice the click: a waiting read looks at the
-  Stop flag every 150 ms, and so does the wait for the workspace's first
-  answer (a workspace that takes the connection and says nothing does not
-  hold the turn).
+  Stop flag every 150 ms, and so do the wait for the workspace's first
+  answer and the request for the model list at the start of a turn (a
+  workspace that takes the connection and says nothing does not hold the
+  turn).
 - Stop before the question went out: the window sends nothing when the click
   comes while the question is saved and read, and ends the turn as
   `stopped`. In the app a turn starts before its first wait, so a Stop

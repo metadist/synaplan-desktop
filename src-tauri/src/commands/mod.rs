@@ -639,7 +639,11 @@ pub async fn send_chat(
     let turn = state.begin_turn();
     // A catalog miss keeps the turn going at the unknown budget (8,192) and
     // without a thinking level: a level is sent only when the catalog lists it.
-    let catalog = catalog::fetch_catalog(&base, &key).await.ok();
+    // Stop ends the lookup too: a workspace that stalls here must not hold
+    // the turn.
+    let catalog = catalog::fetch_catalog_unless_cancelled(&base, &key, &state.cancel)
+        .await
+        .and_then(Result::ok);
     let advertised = catalog
         .as_ref()
         .and_then(|catalog| catalog.max_output_for(&project.models.chat));
@@ -886,10 +890,11 @@ pub async fn send_agent_chat(
 
     // The catalog is asked only when the project has a level: it alone says
     // whether the Chat model takes it. Without an answer no level is sent.
+    // Stop ends the lookup too.
     if let Some(wanted) = project.thinking_effort.as_deref() {
-        ctx.effort = catalog::fetch_catalog(&base, &key)
+        ctx.effort = catalog::fetch_catalog_unless_cancelled(&base, &key, &state.cancel)
             .await
-            .ok()
+            .and_then(Result::ok)
             .and_then(|catalog| catalog.effort_for(&project.models.chat, Some(wanted)));
     }
 

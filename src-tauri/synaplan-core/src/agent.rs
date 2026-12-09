@@ -818,6 +818,16 @@ impl AgentSseParser {
         Value::Array(self.blocks.values().cloned().collect())
     }
 
+    /// What the round holds so far. A round that Stop ended early is as
+    /// complete as it will get.
+    fn into_round(self) -> AgentRound {
+        AgentRound {
+            content: self.content(),
+            stop_reason: self.stop_reason,
+            server_tools: self.server_tools,
+        }
+    }
+
     fn consume_block(&mut self, block: &str) -> Result<Vec<RoundItem>, ChatError> {
         let mut data = String::new();
         for line in block.lines() {
@@ -981,18 +991,17 @@ where
     // never does: the round ends empty, and the turn sees the flag next.
     let sending = ctx.apply_headers(req).json(body).send();
     let Some(sent) = http::unless_cancelled(sending, cancel).await else {
-        return Ok(AgentRound {
-            content: parser.content(),
-            stop_reason: parser.stop_reason,
-            server_tools: parser.server_tools,
-        });
+        return Ok(parser.into_round());
     };
     let resp = sent.map_err(|_| ChatError::Network)?;
 
     let status = resp.status().as_u16();
     if !(200..300).contains(&status) {
-        let text = resp.text().await.unwrap_or_default();
-        return Err(error_from_response(status, &text));
+        // The text of a refusal is waited for with the same patience.
+        let Some(text) = http::unless_cancelled(resp.text(), cancel).await else {
+            return Ok(parser.into_round());
+        };
+        return Err(error_from_response(status, &text.unwrap_or_default()));
     }
 
     let mut stream = resp.bytes_stream();
@@ -1012,11 +1021,7 @@ where
         }
     }
 
-    Ok(AgentRound {
-        content: parser.content(),
-        stop_reason: parser.stop_reason,
-        server_tools: parser.server_tools,
-    })
+    Ok(parser.into_round())
 }
 
 /// Run one agentic turn. `messages` is the conversation so far (`{role, content}`

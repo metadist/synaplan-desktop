@@ -11,6 +11,7 @@
 //! chat (bare provider ids, remembered as legacy picks and rebound later).
 
 use std::collections::BTreeMap;
+use std::sync::atomic::AtomicBool;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -595,9 +596,40 @@ pub async fn fetch_catalog(base_url: &str, key: &str) -> Result<ModelCatalog, Ca
     Ok(catalog)
 }
 
+/// [`fetch_catalog`] for a turn the person can stop: `None` once `cancel` is
+/// set. The whole lookup ends there, wherever it waits: for the answer, for
+/// its text, or for one of the two older lists.
+pub async fn fetch_catalog_unless_cancelled(
+    base_url: &str,
+    key: &str,
+    cancel: &AtomicBool,
+) -> Option<Result<ModelCatalog, CatalogError>> {
+    http::unless_cancelled(fetch_catalog(base_url, key), cancel).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn stop_ends_a_lookup_the_workspace_never_answers() {
+        use std::sync::atomic::Ordering;
+        let (base, _over) = http::silent_server();
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+            flag.store(true, Ordering::Relaxed);
+        });
+
+        let ended = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            fetch_catalog_unless_cancelled(&base, "not-a-key", &cancel),
+        )
+        .await;
+
+        assert_eq!(ended, Ok(None), "Stop must not wait for the list");
+    }
 
     #[test]
     fn catalog_groups_map_onto_the_eight_slots_and_extras_are_ignored() {
