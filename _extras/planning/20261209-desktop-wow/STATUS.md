@@ -892,3 +892,44 @@ Commands at the head of this step: `npx vitest run` 582 tests in 62 files;
 clippy --workspace --all-targets -- -D warnings`; `cargo test -p
 synaplan-core` 413 tests; `cargo test -p synaplan-desktop` 8 tests; `make
 guard-no-shell`.
+
+### W5, second part, after its review
+
+The review of #66 found two things in "Help me choose". Both are about the
+first question following the project, and both were real.
+
+- **A team still on its way.** The help, opened in a project for legal
+  work, asks for a team. When a project for data analysis was opened
+  before that team arrived, the first question stayed at "legal" and the
+  late team was shown for the new project: the rule that follows the
+  project looked only at a team on screen. It now looks at one on its way
+  as well. The question follows, the team is asked for again, and the
+  late reply is dropped by the count that already drops replies to older
+  answers. Where no team could be worked out, the question follows and
+  nothing is asked by itself; "Try again" asks for the project on screen.
+- **A click on the answer already set.** The contract says that a click on
+  the answer the project gave makes it the person's own. A choice sends
+  `change` only when it changes, so that click never reached the rule.
+  The choices now take `click` as well as `change`. A click on another
+  answer sends both; the second finds the answer in place and works
+  nothing out again.
+
+Walked in Chromium against the dev server with the stand-in, with a gate
+in front of the bridge that holds the consultant's reply and lists every
+question to it:
+
+1. A project for legal work: "Legal work" is set. A click on it asks
+   nothing. With the project changed to "Data analysis" in its dialog
+   afterwards, the answer and the team stay, and no question goes out.
+2. Without that click, another project moves the answer to "Data
+   analysis" with one question. A click on "Studying and writing" asks
+   once, and so does the arrow key that moves the choice on.
+3. Another project while the first team is held: the question moves, the
+   second team is asked for, the first one arrives and is not shown, the
+   second one is.
+
+The unit tests send `click` and `change` by hand: their page is not part
+of a document, and there a click on a choice sends no `change`.
+
+Commands at this head: `npx vitest run` 586 tests in 62 files; `npm run
+lint`; `npm run type-check`. No Rust changed.

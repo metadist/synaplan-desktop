@@ -317,13 +317,20 @@ export function useParrot(deps: ParrotDeps) {
     },
   )
 
-  // A team on screen follows when the project says something else about what
-  // it is for: another project, or a new answer in this one.
+  // The first question follows when the project says something else about
+  // what it is for: another project, or a new answer in this one. A team on
+  // screen is worked out again, and so is one still on its way: its reply was
+  // for the other answer and is dropped (`asked`).
   watch(
     () => `${deps.project.value?.id ?? ''}:${deps.project.value?.purpose ?? ''}`,
     () => {
-      if (advice.value && !workIsThePersons && answers.value.work !== workOfProject()) {
+      if (workIsThePersons || answers.value.work === workOfProject()) {
+        return
+      }
+      if (advice.value || loading.value) {
         void load()
+      } else {
+        followPurpose()
       }
     },
   )
