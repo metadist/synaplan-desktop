@@ -39,10 +39,12 @@ describe('ChatComposer while the last message is changed', () => {
 
   it('says what a send does, and lets the message be on Cancel', async () => {
     const wrapper = composer({ editing: true })
-    expect(wrapper.get(bar).text()).toContain(
+    // The sentence is announced; the button beside it is not part of the announcement.
+    const said = wrapper.get(`${bar} [role="status"]`)
+    expect(said.text()).toContain(
       'You are changing your last message. Sending replaces it and its answer.',
     )
-    expect(wrapper.get(bar).attributes('role')).toBe('status')
+    expect(said.find('button').exists()).toBe(false)
 
     await wrapper.get('[data-testid="composer-edit-cancel"]').trigger('click')
     expect(wrapper.emitted('cancelEdit')).toHaveLength(1)

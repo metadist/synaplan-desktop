@@ -181,8 +181,8 @@ defineExpose({ focus, select, cancelTake })
         @change="emit('setThinking', $event)"
       />
     </div>
-    <div v-if="editing" class="composer-edit" role="status" data-testid="composer-editing">
-      <span>✎ {{ t('chat.edit.bar') }}</span>
+    <div v-if="editing" class="composer-edit" data-testid="composer-editing">
+      <span role="status">✎ {{ t('chat.edit.bar') }}</span>
       <button
         class="btn-link"
         type="button"
