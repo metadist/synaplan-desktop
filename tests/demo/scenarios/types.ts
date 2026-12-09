@@ -96,6 +96,7 @@ export interface StepEvent {
     | 'read_file'
     | 'write_file'
     | 'run_program'
+    | 'check_site'
     | 'tool'
   start: string
   end: string
@@ -123,10 +124,27 @@ export interface PauseEvent {
 
 export type TurnEvent = StepEvent | TextEvent | PauseEvent
 
+/**
+ * A website as the app would report it after its check. The check itself is
+ * the app's and is tested there; a scenario states its result. The site may
+ * open when it has an `index.html` and nothing is listed as in the way.
+ */
+export interface DemoSite {
+  folder: string
+  title: string
+  pages: Array<{ file: string; title: string }>
+  broken?: Array<{ page: string; target: string }>
+  remote?: Array<{ file: string; found: string }>
+  /** The first page, as the small preview in the chat gets it. */
+  preview?: string
+}
+
 export interface TurnScript {
   /** Delay before the first event, the model "thinking". */
   thinkMs?: number
   events: TurnEvent[]
+  /** A website turn: it ends with this site, checked, before the turn is done. */
+  site?: DemoSite
   /** End the turn with this error after its events, the way a failed turn ends. */
   fail?: { code: string; message: string }
 }

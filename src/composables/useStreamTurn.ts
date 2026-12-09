@@ -6,8 +6,10 @@ import type { ActivityPhase } from '@/components/ChatActivity.vue'
 import { useConfigStore } from '@/stores/config'
 import { useErrorText } from '@/composables/useErrorText'
 import type { RetryAttempt, UiMessage } from '@/composables/useChatActivity'
-import { artifactFromPath } from '@/lib/artifactKind'
+import { artifactFromPath, fileName } from '@/lib/artifactKind'
+import { SITE_CARD, siteTurnFor } from '@/lib/turnRouting'
 import { applyStepEvent, closeSteps, type TurnEnd } from '@/lib/turnSteps'
+import { useUiStore } from '@/stores/ui'
 
 /** Guards one in-flight turn. A newer turn or a project switch bumps `turnSeq`. */
 export interface TurnClock {
@@ -77,6 +79,7 @@ export interface StreamTurnDeps {
 export function useStreamTurn(deps: StreamTurnDeps) {
   const { t } = useI18n()
   const config = useConfigStore()
+  const ui = useUiStore()
   const errorText = useErrorText()
 
   function bumpTurn(): number {
@@ -182,6 +185,29 @@ export function useStreamTurn(deps: StreamTurnDeps) {
     }
   }
 
+  /**
+   * The website of the running turn: its card in the answer, and the browser
+   * when the app says the site may open and the person did not turn that off.
+   */
+  function applySite(view: api.SiteView): void {
+    if (deps.clock.streamTurn !== deps.clock.turnSeq || !deps.sending.value) {
+      return
+    }
+    const path = view.index ?? view.folder
+    pushArtifact(currentAssistant(), {
+      path,
+      name: view.title.trim() || fileName(view.folder),
+      kind: SITE_CARD,
+    })
+    void deps.scrollToBottom()
+    if (view.mayOpen && !ui.sitesStayClosed) {
+      // The app locks and reads the files once more before it opens them. A
+      // browser that does not start is no failure of the turn: the card opens
+      // the site too.
+      void api.openSite(path).catch(() => undefined)
+    }
+  }
+
   /** A reply that ends on a question is the assistant asking for details, not the document. */
   function asksBack(text: string): boolean {
     const lastLine =
@@ -274,6 +300,8 @@ export function useStreamTurn(deps: StreamTurnDeps) {
     deps.clock.pendingDocument = false
     deps.clock.startedAt = Date.now()
     deps.clock.stopRequested = false
+    // The site this chat built, read before anything of this turn joins it.
+    const earlier = deps.messages.value.slice()
     deps.messages.value.push({ role: 'user', content: text, createdAt: new Date().toISOString() })
     deps.clearInput()
     deps.sending.value = true
@@ -291,7 +319,7 @@ export function useStreamTurn(deps: StreamTurnDeps) {
       return
     }
 
-    let kind: api.GenerationKind | null = null
+    let kind: api.RequestKind | null = null
     try {
       kind = await api.classifyGeneration(text)
     } catch {
@@ -337,6 +365,7 @@ export function useStreamTurn(deps: StreamTurnDeps) {
     // Skills write real .docx/.xlsx/.pptx files themselves; only a plain chat
     // reply is kept as a text document.
     deps.clock.pendingDocument = kind === 'document' && !useAgent
+    const site = siteTurnFor({ kind, text, messages: earlier })
 
     // An answer that never got a word (a turn that failed, or wrote only a
     // file) has nothing to say to the model again.
@@ -347,7 +376,9 @@ export function useStreamTurn(deps: StreamTurnDeps) {
     // step is on screen with the click.
     applyStep({ kind: 'ask', phase: 'start' })
     try {
-      if (useAgent) {
+      if (site) {
+        await api.sendSiteChat(sendProject, wire, deps.threadAssistantId.value, site.site)
+      } else if (useAgent) {
         await api.sendAgentChat(sendProject, wire, allowExec, deps.threadAssistantId.value)
       } else {
         await api.sendChat(sendProject, wire, deps.threadAssistantId.value)
@@ -409,6 +440,7 @@ export function useStreamTurn(deps: StreamTurnDeps) {
       await api.onChatToken((token) => appendAssistantText(token)),
       await api.onTurnStep((event) => applyStep(event)),
       await api.onTurnThinking((text) => applyThinking(text)),
+      await api.onTurnSite((view) => applySite(view)),
       await api.onChatTruncated(() => appendAssistantText(`\n\n${t('chat.answerTruncated')}`)),
       await api.onChatDone(() => finishTurn()),
       await api.onChatError((error) => onStreamError(error)),

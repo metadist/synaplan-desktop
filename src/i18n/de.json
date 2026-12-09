@@ -118,6 +118,7 @@
         "read_file": "Eine Datei wird gelesen",
         "write_file": "Eine Datei wird geschrieben",
         "run_program": "Ein Programm läuft",
+        "check_site": "Die Website wird geprüft",
         "tool": "Ein verbundener Dienst wird genutzt",
         "answer": "Die Antwort wird geschrieben"
       },
@@ -132,6 +133,7 @@
         "read_file": "Datei gelesen",
         "write_file": "Datei geschrieben",
         "run_program": "Programm ausgeführt",
+        "check_site": "Website geprüft",
         "tool": "Verbundenen Dienst genutzt",
         "answer": "Antwort geschrieben"
       },
@@ -283,7 +285,19 @@
         "max": "Maximal"
       }
     },
-    "modelOwnMachines": "eigene Rechner"
+    "modelOwnMachines": "eigene Rechner",
+    "site": {
+      "pages": "1 Seite | {count} Seiten",
+      "open": "Im Browser öffnen",
+      "ready": "Geprüft: Jeder Link führt zu einer Seite dieser Website, und nichts wird von außerhalb ihres Ordners geladen.",
+      "blocked": "Die App öffnet diese Website noch nicht:",
+      "noIndex": "Sie hat keine Startseite (index.html).",
+      "broken": "{page} verweist auf {target}, das fehlt oder sich nicht prüfen lässt.",
+      "remote": "{file} würde etwas von außerhalb des Ordners laden: {found}",
+      "unsealed": "Eine Seite konnte nicht gegen das Laden von außen gesperrt werden.",
+      "more": "und {count} weitere",
+      "fixHint": "Bitte in diesem Chat darum, das zu beheben. Danach lässt sich die Website hier öffnen."
+    }
   },
   "nav": {
     "chat": "Chat",
@@ -763,7 +777,8 @@
     "parrot_no_model": "Kein Chat-Modell passt zu diesen Antworten, also gibt es niemanden zu fragen.",
     "parrot_no_question": "Gib zuerst eine Frage ein.",
     "parrot_timeout": "Das Modell hat zu lange für die Antwort gebraucht. Versuch es noch einmal.",
-    "parrot_no_answer": "Das Modell hat keine Antwort gegeben. Versuch es noch einmal oder frag mit anderen Worten."
+    "parrot_no_answer": "Das Modell hat keine Antwort gegeben. Versuch es noch einmal oder frag mit anderen Worten.",
+    "site_missing": "Diese Website liegt nicht mehr im Ordner des Projekts."
   },
   "assistants": {
     "title": "Assistenten",
@@ -870,7 +885,10 @@
     "projectOut": "Ergebnisse",
     "projectFilesHint": "Dateien, die du im Chat hinzufügst, landen im Wissensordner „{name}“ deines Synaplan-Arbeitsbereichs, damit der Assistent sie lesen kann.",
     "projectPointerHint": "Name, Modelle, Assistenten und Ordner eines Projekts werden pro Projekt festgelegt.",
-    "openProjectConfig": "Projekteinstellungen öffnen"
+    "openProjectConfig": "Projekteinstellungen öffnen",
+    "sites": "Websites",
+    "sitesOpen": "Fertige Website im Browser öffnen",
+    "sitesOpenHint": "Wenn ein Chat eine Website gebaut hat, öffnet sich ihre Startseite in deinem Browser. Eine Website mit einem kaputten Link oder mit etwas, das von außerhalb ihres Ordners geladen würde, öffnet die App nie. Ist das aus, öffnest du eine Website über ihre Karte im Chat."
   },
   "projectConfig": {
     "title": "Projekteinstellungen",

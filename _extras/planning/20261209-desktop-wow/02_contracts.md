@@ -286,9 +286,29 @@ As built:
 
 ## 6. W4 — the website
 
-A turn is a site turn when the person's message asks for a website
-(`isSiteRequest`, five languages, no verb list for the rest of the sentence).
-It runs as a skill turn without `run_program`, so it needs no consent.
+A turn is a site turn when the person's message asks for a website. It
+runs as a skill turn without `run_program`, so it needs no consent.
+
+**Which message asks for one.** `site_request::is_site_request` in the core
+crate decides, and `classify_generation` answers `site` before it looks for
+a picture, a sound, a video or a document. The rule reads sentence by
+sentence, in English, German, Spanish, French and Turkish:
+
+- a sentence asks for a site when it holds a verb of making (create, build,
+  erstelle, crea, crée, oluştur, …) and a word for a website that is the
+  thing made;
+- the word is not the thing made when a preposition governs it ("a logo
+  **for** my website", "ein Bild **für die** Webseite", "web sitesi
+  **için** logo");
+- a sentence that asks a question is not a request ("how do I build a
+  website?"), unless it is a polite one ("can you build me a website?");
+- `/site` at the start of a message always asks for one.
+
+It is a rule of words and has the limits of one: "make my website faster"
+in a new chat builds a site. The next message in a chat that built a site
+is a change of that site (`siteTurnFor` in `src/lib/turnRouting.ts`),
+unless the message is another kind of request, names a file that is not a
+page, or speaks of the project's folder.
 
 - Folder: `<project>/out/sites/<slug>/`, slug from the first words of the
   request, made unique with `-2`, `-3`.
@@ -319,8 +339,8 @@ impl SiteReport {
 **A site is offline.** A page loads nothing from outside its folder. Two
 things hold that, and the second does not rely on the first being complete.
 
-1. **The scan.** `check_site` reads every `.html`, `.css`, `.js` and `.svg`
-   file in the folder, not only two attributes. `remote` lists:
+1. **The scan.** `check_site` reads every `.html`, `.css`, `.js`, `.svg`
+   and `.xml` file in the folder, not only two attributes. `remote` lists:
    - `src`, `srcset`, `poster`, `data` and `action` on any element, and
      `href` on `link` and `base`, when the target leaves the folder;
    - `@import` and `url(…)` in a style sheet, a `<style>` block or a `style`
@@ -329,8 +349,19 @@ things hold that, and the second does not rely on the first being complete.
    - in script (a `.js` file, a `<script>` block, an `on…` attribute): any
      text that starts with `http://`, `https://`, `//`, `ws://` or `wss://`.
 
+   - the style sheet an XML file asks for (`<?xml-stylesheet href>`).
+
    An `<a href="https://…">` is not on the list. It loads nothing. The person
    follows it, and the references are made of such links.
+
+   **A page leads only to files the check covers.** A link between pages,
+   and anything a page loads from the folder, must be a file the scan reads
+   or one that loads nothing when a browser opens it (a picture, a font,
+   sound, video, plain text). A hidden file, a file deeper than the scan
+   goes, a file past the number it reads, and a page under another
+   extension (`.xhtml`, a name without one) are on disk and still count as
+   a link that leads nowhere (`broken`): a browser could show them as a
+   page that nobody read. A file no page leads to is not part of the site.
 2. **The seal.** Before a site may open, the app writes its own policy line
    as the first element of `<head>` in every page and removes any other
    policy line the page had:
@@ -341,18 +372,19 @@ things hold that, and the second does not rely on the first being complete.
 
    The browser then refuses a `fetch()`, a remote `@import`, a remote font
    and a form post, also where the scan missed one. `sealed` is true when
-   every page carries exactly this line. W4 opens a sealed test site from
-   `file://` in Chromium, Firefox and WebKit and asserts two things: the
-   site's own style sheet and pictures load, and a `fetch` to a remote
-   address is refused. The directive list above is the proposal; the list
-   that passes that test in all three is the one that ships, and this
-   section is updated with it.
+   every page carries exactly this line. This list is the one that shipped
+   (`site::POLICY`). It was tried with a control: a page opened from
+   `file://` that asks a counting server for a style sheet, a picture and a
+   `fetch`. Without the line the server counts three requests in Chromium,
+   in Firefox and in WebKit; with it, none in all three, and the page's own
+   style sheet and pictures still load.
 
 **One gate.** `may_open` is the only rule, and three places ask it:
 
 - After the model stops, `check_site` runs and seals. With a missing index,
   a broken link or a remote use the model gets the list and one more round,
-  at most twice.
+  at most twice (`MAX_FIX_ROUNDS`). The check is a step of the turn
+  (`check_site`, "Checking the website").
 - `turn://site` carries the report. The window opens `index` in the browser
   by itself only when `may_open` holds and the setting is on.
 - The card's Open button calls `open_site`. That command runs `check_site`
@@ -363,10 +395,29 @@ things hold that, and the second does not rely on the first being complete.
   person's own: they can open a file from there by hand.
 
 The card shows the preview, the pages, Open and Show in folder.
-- `ChatArtifact` gains `kind: 'site'` with `path` = the index. The card
-  reads the pages again from disk through `read_site`.
+
+- `ChatArtifact` gains `kind: 'site'` with `path` = the index, or the folder
+  when there is no index. The card reads the pages again from disk through
+  `read_site`.
 - Output budget for a site turn: the catalog's `maxOutput`, at most 16,384,
   instead of 8,192.
+
+As built:
+
+| Point | Rule |
+| ----- | ---- |
+| Commands | `send_site_chat(projectId, messages, assistantId, localDay, site)` runs the turn; `site` is the path of the card of the site this chat built, or nothing for a new one. `read_site(path)` reads a site and changes nothing. `read_site_preview(path)` gives the first page with the site's own style sheets written into it. `open_site(path)` seals, reads again and opens only when `may_open` holds; its answer says whether it did |
+| A path | Only a path inside a project's `out/sites` names a site (`site::site_folder`), whatever the window sends. Anything else is `site_missing` |
+| What the window gets | `SiteView`: the folder, `mayOpen`, and the report. `mayOpen` is worked out in Rust only; the card and the turn read it and never work it out again |
+| Events | A site turn emits what a skill turn emits, and `turn://site` with the checked site before `agent://done`, only when the turn wrote into the folder and the folder holds a page. The files of the site get no card of their own |
+| The tools | List, read and write a file, and the web tools when the project has web search on. No program |
+| The hook | `TurnExtras { max_tokens, after_stop }` on `run_agent_turn_with`: `after_stop` may hand the model one more message when it stops. A site turn uses it for the fix list; an ordinary skill turn passes nothing and runs as before |
+| A turn that wrote nothing | No card and no browser: the model asked back or answered a question. A folder made for a new site is removed when it stayed empty |
+| A stopped or failed turn | What was written is sealed all the same. The folder is the person's, and a page opened from there by hand is then a sealed one |
+| Opening by itself | The window calls `open_site` on `turn://site` when `mayOpen` holds, the turn is still the one on screen, and the setting says so. `UiPrefs.sitesStayClosed` (Settings, "Open a finished website in the browser", on by default) turns it off; the card's button stays |
+| The preview | A static drawing of the first page in a frame without script, filtered by the window (`staticPagePreview`) like every other page preview |
+| Limits of the scan | At most 400 files, 6 folders deep, 2 MB a file, 50 findings of each kind. A file too large to read, or not UTF-8 text, keeps the site shut and is named. A file past the number or the depth is not read, and no page may lead to it |
+| Where the seal is | On every page (`.html`, `.htm`). A drawing or an `.xml` file has no place for the line and is held by the scan alone |
 
 ## 7. W5 — the project's purpose
 

@@ -6,9 +6,14 @@ use synaplan_core::files::{self, FilesError, UploadHints};
 use synaplan_core::generation::{self, GenerationKind};
 use synaplan_core::media::{self, MediaError};
 use synaplan_core::projects::{ModelSlot, Project};
+use synaplan_core::site_request;
 use tauri::{AppHandle, State};
 
 use super::{AppState, CommandError};
+
+/// What the classifier answers for a website: no file of one kind, a turn of
+/// its own (`send_site_chat`).
+const SITE_KIND: &str = "site";
 
 impl From<MediaError> for CommandError {
     fn from(e: MediaError) -> Self {
@@ -16,8 +21,15 @@ impl From<MediaError> for CommandError {
     }
 }
 
+/// What a message asks the project to make, if anything: a picture, a sound,
+/// a video, a document, or a website.
 #[tauri::command]
 pub fn classify_generation(text: String) -> Option<String> {
+    // A website first: a request for one often names pictures too, and it is
+    // a site that is asked for, not a picture.
+    if site_request::is_site_request(&text) {
+        return Some(SITE_KIND.to_string());
+    }
     generation::classify(&text).map(|k| k.as_str().to_string())
 }
 

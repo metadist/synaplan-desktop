@@ -10,6 +10,7 @@ pub mod generation;
 pub mod parrot;
 pub mod projects;
 pub mod research;
+pub mod site;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

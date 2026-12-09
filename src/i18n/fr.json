@@ -118,6 +118,7 @@
         "read_file": "Lecture d’un fichier",
         "write_file": "Écriture d’un fichier",
         "run_program": "Exécution d’un programme",
+        "check_site": "Vérification du site web",
         "tool": "Utilisation d’un service connecté",
         "answer": "Rédaction de la réponse"
       },
@@ -132,6 +133,7 @@
         "read_file": "Fichier lu",
         "write_file": "Fichier écrit",
         "run_program": "Programme exécuté",
+        "check_site": "Site web vérifié",
         "tool": "Service connecté utilisé",
         "answer": "Réponse rédigée"
       },
@@ -283,7 +285,19 @@
         "max": "Maximale"
       }
     },
-    "modelOwnMachines": "machines propres"
+    "modelOwnMachines": "machines propres",
+    "site": {
+      "pages": "1 page | {count} pages",
+      "open": "Ouvrir dans le navigateur",
+      "ready": "Vérifié : chaque lien mène à une page de ce site, et rien n’est chargé depuis l’extérieur de son dossier.",
+      "blocked": "L’application n’ouvre pas encore ce site :",
+      "noIndex": "Il n’a pas de page d’accueil (index.html).",
+      "broken": "{page} renvoie vers {target}, qui n’existe pas ou ne peut pas être vérifié.",
+      "remote": "{file} chargerait un élément depuis l’extérieur du dossier : {found}",
+      "unsealed": "Une page n’a pas pu être verrouillée contre le chargement depuis l’extérieur.",
+      "more": "et {count} de plus",
+      "fixHint": "Demandez dans cette discussion de le corriger. Le site s’ouvrira ensuite d’ici."
+    }
   },
   "nav": {
     "chat": "Discussion",
@@ -763,7 +777,8 @@
     "parrot_no_model": "Aucun modèle de discussion ne correspond à ces réponses : il n'y a donc personne à qui demander.",
     "parrot_no_question": "Saisissez d'abord une question.",
     "parrot_timeout": "Le modèle a mis trop de temps à répondre. Réessayez.",
-    "parrot_no_answer": "Le modèle n'a donné aucune réponse. Réessayez ou posez la question autrement."
+    "parrot_no_answer": "Le modèle n'a donné aucune réponse. Réessayez ou posez la question autrement.",
+    "site_missing": "Ce site web n’est plus dans le dossier du projet."
   },
   "assistants": {
     "title": "Assistants",
@@ -870,7 +885,10 @@
     "projectOut": "Résultats",
     "projectFilesHint": "Les fichiers ajoutés dans la discussion vont dans le dossier de connaissances « {name} » de votre espace Synaplan, pour que l’assistant puisse les lire.",
     "projectPointerHint": "Le nom, les modèles, les assistants et les dossiers se configurent par projet.",
-    "openProjectConfig": "Ouvrir la configuration du projet"
+    "openProjectConfig": "Ouvrir la configuration du projet",
+    "sites": "Sites web",
+    "sitesOpen": "Ouvrir un site web terminé dans votre navigateur",
+    "sitesOpenHint": "Quand une discussion a créé un site web, sa page d’accueil s’ouvre dans votre navigateur. L’application n’ouvre jamais un site avec un lien cassé ou avec un élément qui serait chargé depuis l’extérieur de son dossier. Si cette option est désactivée, vous ouvrez le site depuis sa carte dans la discussion."
   },
   "projectConfig": {
     "title": "Configuration du projet",

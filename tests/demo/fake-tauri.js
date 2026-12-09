@@ -66,6 +66,7 @@
   let turnIndex = 0
   let cancelled = false
   const actions = [] // what the person "opened" or "revealed", for assertions
+  const sites = new Map() // folder -> the site a turn left there
 
   for (const seed of scenario.notes || []) {
     const list = notes.get(scenario.project.id) || []
@@ -291,7 +292,50 @@
       emit(agent ? 'agent://error' : 'chat://error', script.fail)
       throw script.fail
     }
+    if (script.site) {
+      // Like the app: the site is in the answer before the answer ends.
+      sites.set(script.site.folder, script.site)
+      emit('turn://site', siteView(script.site))
+    }
     emit(doneEvent, null)
+  }
+
+  // ---- websites: what a turn left, as the app would report it ----------------
+  function siteView(site) {
+    const hasIndex = site.pages.some((page) => page.file === 'index.html')
+    const broken = site.broken || []
+    const remote = site.remote || []
+    return {
+      folder: site.folder,
+      mayOpen: hasIndex && broken.length === 0 && remote.length === 0,
+      index: hasIndex ? join(site.folder, 'index.html') : null,
+      title: site.title,
+      pages: site.pages,
+      broken,
+      remote,
+      sealed: true,
+    }
+  }
+
+  /** The site a path belongs to: its folder, or a file inside it. */
+  function siteAt(path) {
+    for (const [folder, site] of sites) {
+      if (path === folder || path.startsWith(folder + scenario.paths.sep)) {
+        return site
+      }
+    }
+    throw { code: 'site_missing', message: 'That website is no longer in the project folder.' }
+  }
+
+  /**
+   * The stand-in's own, crude reading of "build me a website". The rule of
+   * the app is in `site_request.rs` and is tested there.
+   */
+  function asksForSite(text) {
+    return (
+      /\b(create|build|make|design|erstelle|bau|crea|crée|oluştur)\b/i.test(text) &&
+      /\b(website|web site|webseite|landing page|sitio web|site web|web sitesi)\b/i.test(text)
+    )
   }
 
   // ---- models: the catalog of the scenario, or "no list yet" ----------------
@@ -614,7 +658,23 @@
     },
     list_out_files: ({ projectId }) => outFiles.get(projectId) || [],
 
-    classify_generation: () => null,
+    classify_generation: ({ text }) => (asksForSite(text) ? 'site' : null),
+    send_site_chat: async ({ projectId, site }) => {
+      noteTurn(projectId)
+      // Kept for assertions: a new site carries no path, a change carries its card's.
+      actions.push({ kind: 'site-turn', site: site || null })
+      await runTurn(projectId, true)
+      return null
+    },
+    read_site: ({ path }) => siteView(siteAt(path)),
+    read_site_preview: ({ path }) => siteAt(path).preview || '',
+    open_site: ({ path }) => {
+      const view = siteView(siteAt(path))
+      if (view.mayOpen) {
+        actions.push({ kind: 'open-site', path: view.index })
+      }
+      return view
+    },
     send_agent_chat: async ({ projectId }) => {
       noteTurn(projectId)
       await runTurn(projectId, true)

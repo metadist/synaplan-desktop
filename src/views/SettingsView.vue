@@ -243,6 +243,23 @@ async function signOut(): Promise<void> {
         </button>
       </div>
 
+      <!-- Websites -->
+      <div class="card section" data-testid="settings-sites">
+        <div class="section-title">{{ t('settings.sites') }}</div>
+        <label class="switch-row">
+          <input
+            type="checkbox"
+            :checked="!ui.sitesStayClosed"
+            data-testid="settings-sites-open"
+            @change="ui.setSitesStayClosed(!ui.sitesStayClosed)"
+          />
+          <span class="switch-text">
+            <span class="switch-title">{{ t('settings.sitesOpen') }}</span>
+            <span class="muted">{{ t('settings.sitesOpenHint') }}</span>
+          </span>
+        </label>
+      </div>
+
       <!-- Debugging -->
       <div v-if="debugLog" class="card section" data-testid="settings-debug">
         <div class="section-title">{{ t('settings.debug') }}</div>

@@ -18,6 +18,7 @@ export const STEP_KINDS = [
   'read_file',
   'write_file',
   'run_program',
+  'check_site',
   'tool',
   'answer',
 ] as const

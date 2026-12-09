@@ -118,6 +118,7 @@
         "read_file": "Reading a file",
         "write_file": "Writing a file",
         "run_program": "Running a program",
+        "check_site": "Checking the website",
         "tool": "Using a connected service",
         "answer": "Writing the answer"
       },
@@ -132,6 +133,7 @@
         "read_file": "Read a file",
         "write_file": "Wrote a file",
         "run_program": "Ran a program",
+        "check_site": "Checked the website",
         "tool": "Used a connected service",
         "answer": "Wrote the answer"
       },
@@ -283,7 +285,19 @@
         "max": "Maximum"
       }
     },
-    "modelOwnMachines": "own machines"
+    "modelOwnMachines": "own machines",
+    "site": {
+      "pages": "1 page | {count} pages",
+      "open": "Open in browser",
+      "ready": "Checked: every link leads to a page of this site, and nothing loads from outside its folder.",
+      "blocked": "The app does not open this site yet:",
+      "noIndex": "It has no first page (index.html).",
+      "broken": "{page} links to {target}, which is not there or cannot be checked.",
+      "remote": "{file} would load from outside the folder: {found}",
+      "unsealed": "A page could not be locked against loading from outside.",
+      "more": "and {count} more",
+      "fixHint": "Ask in this chat to fix it. The site then opens from here."
+    }
   },
   "nav": {
     "chat": "Chat",
@@ -763,7 +777,8 @@
     "parrot_no_model": "No Chat model fits these answers, so there is nobody to ask.",
     "parrot_no_question": "Type a question first.",
     "parrot_timeout": "The model took too long to answer. Try again.",
-    "parrot_no_answer": "The model gave no answer. Try again, or ask in other words."
+    "parrot_no_answer": "The model gave no answer. Try again, or ask in other words.",
+    "site_missing": "That website is no longer in the project's folder."
   },
   "assistants": {
     "title": "Assistants",
@@ -870,7 +885,10 @@
     "projectOut": "Results",
     "projectFilesHint": "Files you add to the chat go to the “{name}” knowledge folder in your Synaplan workspace, so the assistant can read them.",
     "projectPointerHint": "A project's name, models, assistants and folders are configured per project.",
-    "openProjectConfig": "Open Project config"
+    "openProjectConfig": "Open Project config",
+    "sites": "Websites",
+    "sitesOpen": "Open a finished website in your browser",
+    "sitesOpenHint": "When a chat has built a website, its first page opens in your browser. A site with a broken link, or with anything that would load from outside its folder, is never opened by the app. With this off, you open a site from its card in the chat."
   },
   "projectConfig": {
     "title": "Project config",

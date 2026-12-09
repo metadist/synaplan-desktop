@@ -127,6 +127,31 @@ describe('SettingsView', () => {
     expect(useUiStore().view).toBe('project')
   })
 
+  it('lets the person keep a finished website from opening by itself', async () => {
+    const wrapper = await factory()
+    const ui = useUiStore()
+
+    const toggle = wrapper.get('[data-testid="settings-sites-open"]')
+    expect((toggle.element as HTMLInputElement).checked).toBe(true)
+    expect(wrapper.get('[data-testid="settings-sites"]').text()).toContain(
+      'is never opened by the app',
+    )
+
+    await toggle.setValue(false)
+    await flushPromises()
+
+    expect(ui.sitesStayClosed).toBe(true)
+    expect(api.setUiPrefs).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sitesStayClosed: true }),
+    )
+
+    await toggle.setValue(true)
+    await flushPromises()
+    expect(api.setUiPrefs).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sitesStayClosed: false }),
+    )
+  })
+
   it('changes the interface language and keeps it on this computer', async () => {
     const wrapper = await factory()
     await wrapper.get('[data-testid="settings-language-select"]').setValue('de')
@@ -137,6 +162,7 @@ describe('SettingsView', () => {
       sidebarCollapsed: false,
       historyCollapsed: false,
       closeHides: false,
+      sitesStayClosed: false,
     })
     expect(useUiStore().language).toBe('de')
 

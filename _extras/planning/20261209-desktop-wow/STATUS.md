@@ -10,8 +10,8 @@ dated entry, not a chat message.
 | SV2 | in review | [synaplan#3629](https://github.com/metadist/synaplan/pull/3629) | Opt-in activity events (synaplan) |
 | W1 | in review | [#60](https://github.com/metadist/synaplan-desktop/pull/60) | Steps of a turn and the receipt |
 | W2 | in review | [#62](https://github.com/metadist/synaplan-desktop/pull/62) | Model facts, picker, thinking level, measured speed |
-| W3 | planned | — | The parrot |
-| W4 | planned | — | Website of several pages, opened in the browser |
+| W3 | in review | [#63](https://github.com/metadist/synaplan-desktop/pull/63) | The parrot |
+| W4 | in review | [#64](https://github.com/metadist/synaplan-desktop/pull/64) | Website of several pages, opened in the browser |
 | W5 | planned | — | Guided start and a more comfortable chat |
 | W6 | planned | — | Local gateway for Claude Code |
 
@@ -453,4 +453,85 @@ whatever the answers are, and a project turn does not.
 
 Commands at the head of this step: `npx vitest run` 436 tests in 52 files;
 `cargo test -p synaplan-core` 368 tests; `cargo clippy --workspace
+--all-targets -- -D warnings`; `make guard-no-shell`.
+
+## 2026-12-09 — W4 built and walked
+
+"Create a website, that looks like Tiffany.com but sells furniture" now
+ends in a site of several pages that opens in the browser by itself. `02`
+§6 says what a site turn is, what the check reads and what the window gets.
+
+How it runs. The message is taken as a request for a website by a rule of
+words in five languages (`site_request.rs`), or by `/site`. The turn has
+the file tools and no program, so it asks for no consent. The pages go to
+`out/sites/<name>/` in the project. When the model stops, the app writes
+its policy line into every page and reads the folder: a missing first
+page, a link that leads nowhere and anything that would load from outside
+go back to the model, at most twice. The answer then carries one card for
+the whole site, and the app opens the first page in the browser when its
+one rule holds (`SiteReport::may_open`).
+
+The policy line was tried with a control in three browsers
+(Chromium, Firefox, WebKit, each opening a page from `file://` that asks a
+counting server for a style sheet, a picture and a `fetch`): without the
+line the server counts three requests, with it none, and the page's own
+style sheet and pictures still load. The policy in that control is the
+text of `site::POLICY`.
+
+Walked in Chromium against the dev server with the demo stand-in
+(`tests/demo/fake-tauri.js`):
+
+1. The sentence above in a new chat. The steps name each page as it is
+   written, then "Checking the website". The answer carries one card: the
+   title of the site, "3 pages", the pages by title and file, a drawing of
+   the first page, and "Checked: every link leads to a page of this site,
+   and nothing loads from outside its folder." The app opened the site
+   once. No card for a single file.
+2. "Add a page about our workshops" in the same chat. The turn went to the
+   same site, named by its card. The card shows four pages, and the site
+   opened again.
+3. "Which fonts did you use?" in the same chat. The answer came from the
+   same turn kind, nothing was written: no new card, no browser.
+4. "Open in browser" on the card opens through the app; "Show in folder"
+   shows the first page in the file manager.
+5. Settings, "Open a finished website in the browser" off. A new chat
+   built a new site, nothing opened by itself, and the card's button
+   opened it.
+6. A site with a remote font and a link to a page that is not there. The
+   card names both, file by file, under "The app does not open this site
+   yet", the button is off, and nothing opened.
+7. German: the card and the setting are worded in German.
+
+No error on the console in any of them.
+
+After the walk, a look at the check as a reviewer would read it found a way
+around it. A page could link to a file that is on disk and that the check
+never read: a hidden file, one in a folder deeper than the app reads, or a
+page under another extension (`.xhtml`, a name without one). A link now
+leads only to a file the check reads or to one that loads nothing (a
+picture, a font, sound, video, plain text). Anything else counts as a link
+that leads nowhere, and the card says "not there or cannot be checked". An
+`.xml` file is read like a drawing, and the style sheet an XML file asks
+for (`<?xml-stylesheet href>`) is read as something it loads. The walk was
+run again after that change, with the same result.
+
+Limits, said plainly:
+
+- The rule that takes a message as a request for a website is a rule of
+  words. "Make my website faster" in a new chat builds a site. A chat that
+  built a site takes its next messages as changes of that site.
+- A drawing (`.svg`) or an `.xml` file has no place for the policy line.
+  It is held by the scan alone.
+- Not walked: a chat opened again after the app was closed. The card reads
+  its site from the folder each time it is drawn (`SiteCard.spec.ts`).
+- The model cannot remove a file. A file that keeps a site shut and that
+  it cannot write again in a better way stays until the person removes it.
+- Not run against a real model: the workspace of the test account answers
+  that its gateway is off. The turn is held by tests against a scripted
+  workspace (`agent.rs`: the fix list goes back, at most twice, and a turn
+  without the hook runs as before) and by the walk above.
+
+Commands at the head of this step: `npx vitest run` 461 tests in 53 files;
+`npm run lint`; `npm run type-check`; `cargo test -p synaplan-core` 399
+tests; `cargo test -p synaplan-desktop` 7 tests; `cargo clippy --workspace
 --all-targets -- -D warnings`; `make guard-no-shell`.

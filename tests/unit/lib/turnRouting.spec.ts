@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { turnNeedsFileTools } from '@/lib/turnRouting'
+import { latestSite, siteTurnFor, turnNeedsFileTools } from '@/lib/turnRouting'
 
 const cases: Array<[string, string, boolean]> = [
   ['en', 'Read notes.md and tell me the title', true],
@@ -42,5 +42,58 @@ describe('turnNeedsFileTools', () => {
   it('does not treat a link to a document as a local file', () => {
     expect(turnNeedsFileTools('What does https://example.com/guide.pdf say?')).toBe(false)
     expect(turnNeedsFileTools('Summarise www.example.com/notes.md')).toBe(false)
+  })
+})
+
+describe('siteTurnFor', () => {
+  const site = { path: '/out/sites/chairs/index.html', name: 'Chairs', kind: 'site' }
+  const report = { path: '/out/report.md', name: 'report.md', kind: 'document' }
+  const built = [
+    { role: 'user' },
+    { role: 'assistant', artifacts: [site] },
+    { role: 'user' },
+    { role: 'assistant', artifacts: [report] },
+  ]
+  const turn = (over: Partial<Parameters<typeof siteTurnFor>[0]>) =>
+    siteTurnFor({ kind: null, text: 'Make the headline bigger', messages: [], ...over })
+
+  it('builds a new site when the app says a site is asked for', () => {
+    expect(turn({ kind: 'site', text: 'Create a website for my bakery' })).toEqual({ site: null })
+    // Also in a chat that built one before: it asks for another one.
+    expect(turn({ kind: 'site', messages: built })).toEqual({ site: null })
+  })
+
+  it('is no site turn in a chat that built no site', () => {
+    expect(turn({})).toBeNull()
+    expect(turn({ messages: [{ artifacts: [report] }] })).toBeNull()
+  })
+
+  it('stays with the site this chat built, whatever was made after it', () => {
+    expect(latestSite(built)).toBe(site.path)
+    expect(turn({ messages: built })).toEqual({ site: site.path })
+    // A page of the site may be named.
+    expect(turn({ messages: built, text: 'Add a team section to about.html' })).toEqual({
+      site: site.path,
+    })
+    // A question is a turn about the site too: the app shows it again only when pages changed.
+    expect(turn({ messages: built, text: 'Which fonts did you use?' })).toEqual({
+      site: site.path,
+    })
+  })
+
+  it('takes the latest site when the chat built two', () => {
+    const second = { path: '/out/sites/tables/index.html', name: 'Tables', kind: 'site' }
+    expect(latestSite([...built, { artifacts: [report, second] }])).toBe(second.path)
+  })
+
+  it('leaves a turn that asks for something else alone', () => {
+    // A picture, a sound, a video or a document is made the usual way.
+    for (const kind of ['image', 'audio', 'video', 'document']) {
+      expect(turn({ messages: built, kind })).toBeNull()
+    }
+    // A file that is no page, or the project folder, is a file turn.
+    expect(turn({ messages: built, text: 'Summarise report.pdf' })).toBeNull()
+    expect(turn({ messages: built, text: 'Compare index.html with notes.md' })).toBeNull()
+    expect(turn({ messages: built, text: 'What is in the project folder?' })).toBeNull()
   })
 })

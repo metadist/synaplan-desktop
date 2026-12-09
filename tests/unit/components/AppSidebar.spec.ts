@@ -118,6 +118,7 @@ describe('AppSidebar', () => {
       sidebarCollapsed: true,
       historyCollapsed: false,
       closeHides: false,
+      sitesStayClosed: false,
     })
     // Icons only — the label moves into the tooltip; the project becomes its initial.
     expect(wrapper.get('[data-testid="nav-notes"]').text()).toBe('')

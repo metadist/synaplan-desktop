@@ -29,6 +29,9 @@ pub enum StepKind {
     ReadFile,
     WriteFile,
     RunProgram,
+    /// The app reads the website a turn wrote: its links, what it would
+    /// load, and its policy line.
+    CheckSite,
     /// Anything else that ran.
     Tool,
     /// The first words of the answer arrived.
@@ -47,6 +50,7 @@ impl StepKind {
             "read_file" => Self::ReadFile,
             "write_file" => Self::WriteFile,
             "run_program" => Self::RunProgram,
+            "check_site" => Self::CheckSite,
             _ => Self::Tool,
         }
     }
