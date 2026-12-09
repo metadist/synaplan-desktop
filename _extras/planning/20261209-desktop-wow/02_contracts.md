@@ -55,8 +55,8 @@ data: {"type":"synaplan_activity","tool":"web_search","phase":"end","ok":true}
 | ----- | ------ |
 | `tool` | `web_search`, `web_fetch`, `knowledge_search`, `read_document`, or `tool` for anything else Synaplan runs |
 | `phase` | `start` before the call, `end` after it |
-| `detail` | On `start` only. The search words for the two searches, the host name for `web_fetch`, the file name for `read_document`. At most 160 characters. Never present for `tool` |
-| `ok` | On `end` only. `false` when the call returned an error |
+| `detail` | On `start` only. The search words for the two searches, the host name for `web_fetch`. At most 160 characters. Never present for `read_document` (the call names a file by its number, not by its name) or for `tool` |
+| `ok` | On `end` only. `false` when the call returned an error, was refused or was not run |
 
 The events sit between content blocks and carry no `index`. They do not
 replace the ping. `message_delta.delta.synaplan_server_tools` stays.
