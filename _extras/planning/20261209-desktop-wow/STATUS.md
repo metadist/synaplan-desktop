@@ -850,5 +850,15 @@ Only messages are watched. The welcome of an empty chat and the task
 cards stand in the same list; a card that joins them late would otherwise
 have moved an empty chat to its end and cut the top of the welcome.
 
+A third review, of #66 and #67, found one more thing on the way of a
+message. A message from the composer is read first in a project with
+skills, and the person's yes to programs is written down before the turn
+starts. In both waits the composer can be typed in. The turn then emptied
+it, and what the person had written meanwhile was gone. It now gets back
+what stood in it, unless that is the message that went out. Four tests
+hold it: written on while the message is read, written on while the yes
+is kept, emptied on the way, and sent as it stood. `npx vitest run` is at
+548 tests in 60 files with the three the site rules gained.
+
 Commands: `npx vitest run` 541 tests in 60 files; `npm run lint`; `npm run
 type-check`.

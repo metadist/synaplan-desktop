@@ -193,6 +193,44 @@ describe('useSendGate', () => {
       expect(g.sent).toEqual([{ text: 'Chart it', useAgent: true, allowExec: true }])
     })
 
+    it('keeps what the person writes while the message is read', async () => {
+      const g = gate({ typed: 'Build a website for a bakery', skills: true, site: true })
+      const going = g.send()
+      // The app still reads the message, and the composer is the person's.
+      g.input.value = 'And a logo, please'
+      await g.through(going)
+      expect(g.sent.map((turn) => turn.text)).toEqual(['Build a website for a bakery'])
+      expect(g.input.value).toBe('And a logo, please')
+    })
+
+    it('keeps what the person writes while the yes is written down', async () => {
+      const g = gate({ typed: 'Chart it', skills: true })
+      await g.through(g.send())
+      g.writing.slow = true
+      const answered = g.confirmConsent(true)
+      g.input.value = 'Chart it, and add a legend'
+      g.writing.done?.()
+      await answered
+      expect(g.sent.map((turn) => turn.text)).toEqual(['Chart it'])
+      expect(g.input.value).toBe('Chart it, and add a legend')
+    })
+
+    it('leaves the composer empty when the person emptied it on the way', async () => {
+      const g = gate({ typed: 'Build a website for a bakery', skills: true, site: true })
+      const going = g.send()
+      g.input.value = ''
+      await g.through(going)
+      expect(g.sent).toHaveLength(1)
+      expect(g.input.value).toBe('')
+    })
+
+    it('empties the composer of a message that went out as it stood there', async () => {
+      const g = gate({ typed: '  Build a website for a bakery ', skills: true, site: true })
+      await g.through(g.send())
+      expect(g.sent).toHaveLength(1)
+      expect(g.input.value).toBe('')
+    })
+
     it('opens the gate again when the yes cannot be written down', async () => {
       const g = gate({ typed: 'Chart it', skills: true })
       g.keepConsent.mockRejectedValueOnce(new Error('disk full'))
