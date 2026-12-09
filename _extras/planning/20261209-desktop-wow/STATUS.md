@@ -953,5 +953,12 @@ went out: the old answer left the chat, and no new one came. The gate now
 asks once more for a Chat model before anything leaves the chat
 (`stillThere`). `npx vitest run` is at 550 tests in 60 files.
 
+A fifth review found a yes that arrived late. While the person's yes to
+programs is written down, they can open another chat, and Agents can hand
+that chat a starter. The old yes then cleared the mark of that starter
+before it found that its own message no longer goes out, and the starter
+would have run as a plain turn. The mark is cleared only for a message
+that goes out. `npx vitest run` is at 551 tests in 60 files.
+
 Commands: `npx vitest run` 541 tests in 60 files; `npm run lint`; `npm run
 type-check`.
