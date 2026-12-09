@@ -797,7 +797,8 @@
     "parrot_timeout": "El modelo tardó demasiado en responder. Inténtalo de nuevo.",
     "parrot_no_answer": "El modelo no dio ninguna respuesta. Inténtalo de nuevo o pregunta con otras palabras.",
     "site_missing": "Ese sitio web ya no está en la carpeta del proyecto.",
-    "site_folder_elsewhere": "La carpeta de sitios web de este proyecto lleva a otro lugar de este ordenador. La app solo crea un sitio dentro de la carpeta propia del proyecto."
+    "site_folder_elsewhere": "La carpeta de sitios web de este proyecto lleva a otro lugar de este ordenador. La app solo crea un sitio dentro de la carpeta propia del proyecto.",
+    "site_names_used_up": "Este proyecto ya contiene todos los sitios web con este nombre que puede tener. Describe el sitio con otras palabras o quita uno de los antiguos de la carpeta del proyecto."
   },
   "assistants": {
     "title": "Asistentes",

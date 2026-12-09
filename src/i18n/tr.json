@@ -797,7 +797,8 @@
     "parrot_timeout": "Model yanıt vermek için çok uzun sürdü. Yeniden dene.",
     "parrot_no_answer": "Model yanıt vermedi. Yeniden dene ya da soruyu başka sözcüklerle sor.",
     "site_missing": "Bu web sitesi artık projenin klasöründe değil.",
-    "site_folder_elsewhere": "Bu projenin web siteleri klasörü bu bilgisayarda başka bir yere gidiyor. Uygulama bir siteyi yalnızca projenin kendi klasöründe oluşturur."
+    "site_folder_elsewhere": "Bu projenin web siteleri klasörü bu bilgisayarda başka bir yere gidiyor. Uygulama bir siteyi yalnızca projenin kendi klasöründe oluşturur.",
+    "site_names_used_up": "Bu projede bu adla olabilecek en fazla sayıda web sitesi zaten var. Siteyi başka sözcüklerle anlat ya da eskilerden birini projenin klasöründen kaldır."
   },
   "assistants": {
     "title": "Asistanlar",
