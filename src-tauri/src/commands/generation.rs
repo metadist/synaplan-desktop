@@ -6,17 +6,9 @@ use synaplan_core::files::{self, FilesError, UploadHints};
 use synaplan_core::generation::{self, GenerationKind};
 use synaplan_core::media::{self, MediaError};
 use synaplan_core::projects::{ModelSlot, Project};
-use synaplan_core::site_request::{self, SiteAsk};
 use tauri::{AppHandle, State};
 
 use super::{AppState, CommandError};
-
-/// What the classifier answers for a website: no file of one kind, a turn of
-/// its own (`send_site_chat`).
-const SITE_KIND: &str = "site";
-/// The same for a message that speaks of a website that is there ("make the
-/// website blue"): the site this chat built, when it built one.
-const SITE_AT_HAND_KIND: &str = "site_change";
 
 impl From<MediaError> for CommandError {
     fn from(e: MediaError) -> Self {
@@ -25,17 +17,10 @@ impl From<MediaError> for CommandError {
 }
 
 /// What a message asks the project to make, if anything: a picture, a sound,
-/// a video, a document, or a website.
+/// a video, a document, or a website (`generation::requested_kind`).
 #[tauri::command]
 pub fn classify_generation(text: String) -> Option<String> {
-    // A website first: a request for one often names pictures too, and it is
-    // a site that is asked for, not a picture.
-    match site_request::site_request(&text) {
-        Some(SiteAsk::New) => return Some(SITE_KIND.to_string()),
-        Some(SiteAsk::AtHand) => return Some(SITE_AT_HAND_KIND.to_string()),
-        None => {}
-    }
-    generation::classify(&text).map(|k| k.as_str().to_string())
+    generation::requested_kind(&text).map(str::to_string)
 }
 
 /// Generate on the paired workspace, save in the project out folder, and add

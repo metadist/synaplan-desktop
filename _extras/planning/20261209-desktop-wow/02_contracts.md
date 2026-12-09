@@ -314,6 +314,11 @@ sentence, in English, German, Spanish, French and Turkish:
 | asks for one that is not there yet: "create **a** website", "build **another** website", `/site` | `site` | a new folder, also in a chat that built a site |
 | speaks of one as being there: "make **the** website blue", "design **my** website again", "web sitesini mavi yap" | `site_change` | the site this chat built; a new one in a chat that built none |
 
+A command at the start of a message decides before its words are read
+(`generation::requested_kind`): `/pic`, `/img`, `/tts`, `/speak`, `/vid`
+and `/doc` make what they name, also when the text after them speaks of a
+website. `/tts Create a website for my bakery` is read aloud, not built.
+
 The words before the website are read backwards from it, at most three,
 and the first that says it decides: a word for another one (new, another,
 second, weitere, otro, autre, yeni, …) or an indefinite article makes it a

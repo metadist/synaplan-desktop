@@ -707,6 +707,13 @@ write:
   there, and writes into that folder only (`build_folder_tool_policy`).
   What may be read, and what is denied, stays. A refused write tells the
   model where this turn writes. Core is at 416 tests.
+- **A command before the words.** The website rule was asked first, so
+  `/tts Create a website for my bakery` built a site instead of reading
+  the sentence aloud, and `/doc Write a website specification` did too.
+  A command at the start of a message now decides before its words are
+  read. The decision moved from the command of the app into the core
+  (`generation::requested_kind`), where the tests of CI hold it. Core is
+  at 418 tests.
 
 Limits, said plainly, where they changed:
 
