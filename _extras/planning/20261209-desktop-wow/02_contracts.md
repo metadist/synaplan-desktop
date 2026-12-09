@@ -98,6 +98,12 @@ interface TurnStepEvent {
 - `turn://thinking` carries the words of the model's thinking as they
   arrive (a string). The window shows the latest words under the running
   `think` step and keeps them nowhere.
+- Thinking is shown and not sent back. The follow-up request of a skill
+  turn carries the text, the calls and their results, and no `thinking` or
+  `redacted_thinking` block. A signed block holds for the conversation the
+  provider saw, and that includes the rounds the workspace ran itself,
+  which the app never receives. Sending thinking back needs the workspace
+  to keep that conversation (open, see STATUS.md).
 - The window puts the first `ask` step on screen itself, with the click, and
   the app's own `ask` start is then the same step.
 - A step in the window: `{ kind, detail, status: 'running' | 'ok' | 'error'
