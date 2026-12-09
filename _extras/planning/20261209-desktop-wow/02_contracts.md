@@ -329,7 +329,10 @@ unless the message is another kind of request, names a file that is not a
 page, or speaks of the project's folder.
 
 - Folder: `<project>/out/sites/<slug>/`, slug from the first words of the
-  request, made unique with `-2`, `-3`.
+  request, made unique with `-2`, `-3`, up to `-999`. A name held by
+  anything counts as taken, a link that leads nowhere included. With
+  every one taken the turn ends with `site_names_used_up` before
+  anything is written: a new site never goes into the folder of another.
 - The instruction names the folder and asks for `index.html`, at least three
   further pages, one `styles.css`, the same navigation on every page,
   relative links only between the pages, a "References" or "Sources" part

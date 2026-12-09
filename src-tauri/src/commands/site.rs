@@ -34,6 +34,8 @@ const CHECK_STEP: &str = "check_site";
 /// The path is in no project's `out/sites`, or the site is gone.
 const SITE_MISSING: &str = "site_missing";
 const SITES_FOLDER_ELSEWHERE: &str = "site_folder_elsewhere";
+/// Every folder name a new site of this name could take is in use.
+const SITE_NAMES_USED_UP: &str = "site_names_used_up";
 
 /// A site as the window shows it.
 #[derive(Debug, Clone, Serialize)]
@@ -81,6 +83,15 @@ fn sites_folder_elsewhere() -> CommandError {
         SITES_FOLDER_ELSEWHERE,
         "The websites folder of this project leads to another place on this computer. The app \
 builds a site only inside the project's own folder.",
+    )
+}
+
+/// A new site finds no folder: the name and every numbered one are taken.
+fn site_names_used_up() -> CommandError {
+    CommandError::new(
+        SITE_NAMES_USED_UP,
+        "This project already holds as many websites of this name as it can. Describe the site \
+with other words, or remove one of the old ones from the project's folder.",
     )
 }
 
@@ -137,13 +148,13 @@ fn turn_folder(
     outbox: &Path,
     request: &str,
     named: Option<&str>,
-) -> (PathBuf, bool) {
+) -> Option<(PathBuf, bool)> {
     let earlier = named
         .and_then(|path| site_of(state, path).ok())
         .filter(|folder| folder.parent() == Some(sites));
     match earlier {
-        Some(folder) => (folder, true),
-        None => (site::new_folder(outbox, request), false),
+        Some(folder) => Some((folder, true)),
+        None => site::new_folder(outbox, request).map(|folder| (folder, false)),
     }
 }
 
@@ -232,7 +243,9 @@ pub async fn send_site_chat(
     // A sites folder that is a link to another place is not the project's:
     // nothing is written, sealed or opened through it.
     let sites = site::sites_root(&outbox).ok_or_else(sites_folder_elsewhere)?;
-    let (folder, continues) = turn_folder(&state, &sites, &outbox, request, site.as_deref());
+    // A new site gets a folder of its own, or the turn does not start.
+    let (folder, continues) = turn_folder(&state, &sites, &outbox, request, site.as_deref())
+        .ok_or_else(site_names_used_up)?;
     std::fs::create_dir_all(&folder).map_err(|e| CommandError::new("project_io", e.to_string()))?;
     // The folder of this turn is a site of this project, and nothing else: a
     // name that is a link out of the sites folder is none.

@@ -664,6 +664,17 @@ A third look, from the review of #65, went one folder up:
   folders inside the projects home, or the project has no site. Nothing is
   created by the question. Core is at 410 tests.
 
+A fourth look, from the last review of #64, was at the name of a new site:
+
+- **Every name taken.** A new site goes to `out/sites/<name>`, then
+  `<name>-2` up to `<name>-999`. With all of them in use the function gave
+  the first folder back, and the turn would have written a new site over
+  the oldest one of that name. It now gives no folder, and the turn ends
+  with `site_names_used_up` before anything is written; the text says what
+  helps: other words, or one old site less. A name held by a link that
+  leads nowhere counts as taken too, where it used to look free. Core is
+  at 412 tests.
+
 Limits, said plainly, where they changed:
 
 - A site has no script. A menu that needs it is built with `details`,
