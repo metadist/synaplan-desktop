@@ -174,6 +174,22 @@ describe('TurnSteps', () => {
     expect(german.get('[data-testid="turn-receipt"]').text()).toContain('Nicht fertig geworden')
   })
 
+  it('says that an answer was cut off, and marks it as not whole and not failed', () => {
+    const steps: TurnStep[] = [
+      { kind: 'ask', status: 'ok', startedAt: 0, endedAt: 500 },
+      { kind: 'web_search', detail: 'oak', status: 'ok', startedAt: 0, endedAt: 900 },
+    ]
+    const wrapper = factory({ steps, model: 'openai:gpt-4o-mini:chat', outcome: 'cut' })
+    expect(wrapper.get('[data-testid="turn-receipt"]').text()).toContain(
+      'gpt-4o-mini · Searched the web · Cut off',
+    )
+    expect(wrapper.get('.receipt-mark').classes()).toContain('stopped')
+    expect(wrapper.get('.receipt-mark').classes()).not.toContain('failed')
+
+    const german = factory({ steps, outcome: 'cut' }, 'de')
+    expect(german.get('[data-testid="turn-receipt"]').text()).toContain('Abgeschnitten')
+  })
+
   it('never words a step the person stopped as done', async () => {
     const steps: TurnStep[] = [
       { kind: 'ask', status: 'ok', startedAt: 0, endedAt: 500 },

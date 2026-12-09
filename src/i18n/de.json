@@ -95,7 +95,7 @@
     "consentNotNow": "Jetzt nicht",
     "open": "Öffnen",
     "newChat": "Neuer Chat",
-    "answerTruncated": "Die Antwort wurde abgeschnitten. Bitten Sie um Fortsetzung.",
+    "answerTruncated": "Die Antwort wurde abgeschnitten.",
     "activity": {
       "thinking": "Antwort wird erstellt…",
       "web": "Aktuelle Ergebnisse werden im Web gesucht…",
@@ -141,6 +141,7 @@
       "stopped": "gestoppt",
       "turnStopped": "Gestoppt",
       "turnFailed": "Nicht fertig geworden",
+      "turnCut": "Abgeschnitten",
       "notWorked": "Nicht geklappt: {count}",
       "working": "In Arbeit",
       "seconds": "{seconds} s",
@@ -305,6 +306,8 @@
     "sourceOpen": "{site} im Browser öffnen",
     "next": {
       "label": "Wie weiter",
+      "continue": "Fortsetzen",
+      "continueText": "Mach genau dort weiter, wo du aufgehört hast. Wiederhole nicht, was du schon geschrieben hast.",
       "again": "Noch einmal fragen",
       "againHint": "Entfernt diese Antwort und stellt dieselbe Frage noch einmal",
       "shorter": "Kürzer",

@@ -95,7 +95,7 @@
     "consentNotNow": "Şimdi değil",
     "open": "Aç",
     "newChat": "Yeni sohbet",
-    "answerTruncated": "Yanıt yarıda kesildi. Devam etmesini isteyin.",
+    "answerTruncated": "Yanıt yarıda kesildi.",
     "activity": {
       "thinking": "Yanıtınız hazırlanıyor…",
       "web": "Web’de güncel sonuçlar aranıyor…",
@@ -141,6 +141,7 @@
       "stopped": "durduruldu",
       "turnStopped": "Durduruldu",
       "turnFailed": "Tamamlanmadı",
+      "turnCut": "Yarıda kesildi",
       "notWorked": "Başarısız: {count}",
       "working": "Üzerinde çalışılıyor",
       "seconds": "{seconds} sn",
@@ -305,6 +306,8 @@
     "sourceOpen": "{site} sitesini tarayıcıda aç",
     "next": {
       "label": "Sırada ne var",
+      "continue": "Devam et",
+      "continueText": "Tam kaldığın yerden devam et. Daha önce yazdıklarını tekrarlama.",
       "again": "Yeniden sor",
       "againHint": "Bu yanıtı kaldırır ve aynı soruyu yeniden sorar",
       "shorter": "Daha kısa",

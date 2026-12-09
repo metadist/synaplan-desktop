@@ -1432,7 +1432,7 @@ describe('ChatView', () => {
     expect(wrapper.get('[data-testid="chat-threads"]').text()).toContain('Ping')
   })
 
-  it('appends a cut-off notice when the stream reports truncation', async () => {
+  it('says that an answer was cut off, and continues it with one click', async () => {
     const wrapper = await factory()
     await flushPromises()
     await wrapper.find('textarea').setValue('Write a long essay')
@@ -1442,8 +1442,49 @@ describe('ChatView', () => {
     h.truncatedCb?.()
     h.doneCb?.()
     await flushPromises()
-    expect(wrapper.text()).toContain('Once upon a time')
-    expect(wrapper.text()).toContain('The answer was cut off. Ask to continue.')
+
+    // The row says it; the answer itself holds only what the model wrote.
+    expect(wrapper.get('[data-testid="chat-next-cut"]').text()).toBe('The answer was cut off.')
+    expect(wrapper.get('[data-testid="message-text"]').text()).toBe('Once upon a time')
+    // The answer is not whole: nothing offers to shorten it.
+    expect(wrapper.find('[data-testid="chat-next-shorter"]').exists()).toBe(false)
+    // It is kept with the chat, so the offer is still there when the chat is opened again.
+    const saved = vi.mocked(api.saveChat).mock.calls.at(-1)?.[0]
+    expect(saved?.messages.at(-1)).toMatchObject({ content: 'Once upon a time', outcome: 'cut' })
+
+    await wrapper.find('textarea').setValue('half a thought')
+    await wrapper.get('[data-testid="chat-next-continue"]').trigger('click')
+    await flushPromises()
+
+    expect(api.sendChat).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(api.sendChat).mock.calls.at(-1)?.[1]).toEqual([
+      { role: 'user', content: 'Write a long essay' },
+      { role: 'assistant', content: 'Once upon a time' },
+      { role: 'user', content: messages.en.chat.next.continueText },
+    ])
+    expect(composerText(wrapper)).toBe('half a thought')
+
+    // The rest arrives whole: the offer is gone, and the usual steps are back.
+    h.tokenCb?.(', there was an oak.')
+    h.doneCb?.()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="chat-next-cut"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="chat-next-shorter"]').exists()).toBe(true)
+  })
+
+  it('takes a late report of a cut-off answer for nothing once the turn is over', async () => {
+    const wrapper = await factory()
+    await flushPromises()
+    await wrapper.find('textarea').setValue('Write a long essay')
+    await wrapper.find('button.btn-primary').trigger('click')
+    await flushPromises()
+    h.tokenCb?.('Once upon a time.')
+    h.doneCb?.()
+    await flushPromises()
+
+    h.truncatedCb?.()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="chat-next-cut"]').exists()).toBe(false)
   })
 
   it('folds the history to a date rail whose stamps unfold a preview card to the right', async () => {

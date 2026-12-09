@@ -12,7 +12,7 @@ dated entry, not a chat message.
 | W2 | in review | [#62](https://github.com/metadist/synaplan-desktop/pull/62) | Model facts, picker, thinking level, measured speed |
 | W3 | in review | [#63](https://github.com/metadist/synaplan-desktop/pull/63) | The parrot |
 | W4 | in review | [#64](https://github.com/metadist/synaplan-desktop/pull/64) | Website of several pages, opened in the browser |
-| W5 | in review, two parts | [#65](https://github.com/metadist/synaplan-desktop/pull/65), [#66](https://github.com/metadist/synaplan-desktop/pull/66) | #65: a more comfortable chat (links and sources, calm scrolling, ask again, next steps). #66: the guided start (what a project is for, ideas to start with) |
+| W5 | in review, three parts | [#65](https://github.com/metadist/synaplan-desktop/pull/65), [#66](https://github.com/metadist/synaplan-desktop/pull/66), [#67](https://github.com/metadist/synaplan-desktop/pull/67) | #65: a more comfortable chat (links and sources, calm scrolling, ask again, next steps). #66: the guided start (what a project is for, ideas to start with). #67: Continue for an answer that was cut off |
 | W6 | planned | — | Local gateway for Claude Code |
 
 ---
@@ -892,3 +892,51 @@ Commands at the head of this step: `npx vitest run` 582 tests in 62 files;
 clippy --workspace --all-targets -- -D warnings`; `cargo test -p
 synaplan-core` 413 tests; `cargo test -p synaplan-desktop` 8 tests; `make
 guard-no-shell`.
+
+## 2026-12-09 — W5, third part: Continue, built and walked
+
+Branch `feat/continue-answer`, on top of `feat/guided-start` (#66).
+
+An answer the model could not finish used to end with a sentence the app
+wrote into it: "The answer was cut off. Ask to continue." The person then
+had to type that request, and the sentence went back to the model as if it
+were its own words.
+
+Now the answer remembers that it was cut off (`outcome: "cut"`). Its
+receipt says "Cut off", the row under it says "The answer was cut off."
+and offers "Continue" first. One click sends one sentence as the next
+message. The answer holds only what the model wrote. Nothing in the app
+changed: it already reported the cut, and it keeps an outcome as text.
+
+Walked in Chromium against the dev server with the stand-in, which can
+now play a cut-off answer (`{ kind: 'cut' }`):
+
+1. "Tell me about oak." with an answer that stops in the middle: the
+   receipt reads "thinker · Cut off", the row reads "The answer was cut
+   off." with "Continue" and "Ask again", and the answer ends with the
+   model's last word.
+2. With "half a thought" typed, "Continue": the sentence goes out as the
+   next message, the rest arrives, the note is gone, "Shorter" and the
+   others are back, and the typed text is still there.
+3. German: "Die Antwort wurde abgeschnitten." and "Fortsetzen". A new
+   chat and back to this one: the offer is still there.
+
+No error on the console.
+
+Limits, said plainly:
+
+- Only a chat turn reports a cut. A skill turn and a site turn that run
+  out of room end like any other.
+- "Continue" is a sentence the model reads like any other. A model may
+  still repeat a few words.
+- A chat kept before this step keeps the old sentence in its answer and
+  gets no button.
+- Not built from the plan of W5: edit and resend, and "turn into a
+  document". Edit and resend needs a state of its own (what is being
+  edited, what happens to text already typed, when it ends) and is better
+  built alone than squeezed in here.
+- Walked in Chromium only.
+
+Commands at the head of this step: `npx vitest run` 585 tests in 62 files;
+`npm run lint`; `npm run type-check`; `npm run build`. No Rust file
+changed.

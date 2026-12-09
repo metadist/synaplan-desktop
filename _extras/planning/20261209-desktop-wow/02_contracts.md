@@ -533,6 +533,18 @@ answer ended), and the next step "turn into a document".
 | The consultant | "Help me choose" answers its first question with the purpose of the project until the person answers it; a click on that same answer makes it theirs. Another project answers anew. A team on screen is worked out again when the answer of the project changes |
 | Not built | The first-steps card with ticks. The pills over the chat already count chats, notes and files; a card for research and documents needs counts the window does not have |
 
+### Continue, as built (third part of W5)
+
+| Rule | As built |
+| ---- | -------- |
+| What the app tells | A chat turn whose model stopped at its length limit sends `chat://truncated` before it ends. That existed; the window used to write a sentence into the answer |
+| What the answer remembers | `outcome: "cut"`, next to `failed` and `stopped`. The app keeps the outcome as text and the window owns the words (`knownOutcome`), so the chat file needs no change, and a chat opened again still knows |
+| The answer itself | Holds only what the model wrote. It goes back to the model with the next question, so the app's own sentence no longer stands in it. A chat kept before this step keeps the sentence it has |
+| Where it is said | The receipt of the turn ("Cut off", marked like a stopped turn, not like a failed one) and the row under the answer ("The answer was cut off.") |
+| Continue | The first button of that row, only under an answer that was cut off. It sends one sentence as the person's next message, in the language of the window, the way the other next steps do: not through the composer |
+| The rest of the row | "Ask again" stays. Shorter, more detail and the table are for a whole answer, and are back once the rest has arrived |
+| Not covered | A skill turn and a site turn do not tell the window that an answer was cut off |
+
 ## 8. W6 — the local gateway
 
 - Listener: `127.0.0.1:<port>`, port kept in the config, default chosen by

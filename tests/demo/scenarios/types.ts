@@ -124,7 +124,12 @@ export interface PauseEvent {
   ms: number
 }
 
-export type TurnEvent = StepEvent | TextEvent | PauseEvent
+/** The model ran out of room: the answer so far is all there is. Chat turns only. */
+export interface CutEvent {
+  kind: 'cut'
+}
+
+export type TurnEvent = StepEvent | TextEvent | PauseEvent | CutEvent
 
 /**
  * A website as the app would report it after its check. The check itself is

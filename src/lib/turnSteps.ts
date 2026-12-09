@@ -28,8 +28,13 @@ export type StepStatus = 'running' | 'ok' | 'error' | 'stopped'
 
 /** How a turn ended. */
 export type TurnEnd = 'done' | 'failed' | 'stopped'
-/** What an answer remembers of it: a turn that ran to its end remembers nothing. */
-export type TurnOutcome = Exclude<TurnEnd, 'done'>
+/**
+ * What an answer remembers of it: a turn that ran to its end remembers
+ * nothing. `cut` is an answer the model could not finish, because it ran out
+ * of room: the turn itself ended as any other.
+ */
+export type TurnOutcome = Exclude<TurnEnd, 'done'> | 'cut'
+const OUTCOMES: readonly string[] = ['failed', 'stopped', 'cut'] satisfies readonly TurnOutcome[]
 
 export interface TurnStep {
   kind: StepKind
@@ -110,7 +115,7 @@ export function closeSteps(steps: TurnStep[], now: number, end: TurnEnd): TurnSt
 
 /** The outcome a stored answer names, or none for anything else. */
 export function knownOutcome(raw: string | undefined | null): TurnOutcome | undefined {
-  return raw === 'failed' || raw === 'stopped' ? raw : undefined
+  return raw && OUTCOMES.includes(raw) ? (raw as TurnOutcome) : undefined
 }
 
 export function isLive(steps: TurnStep[]): boolean {

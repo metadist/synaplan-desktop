@@ -123,9 +123,12 @@ describe('turnSteps', () => {
     expect(back.map((step) => step.status)).toEqual(['ok', 'stopped'])
   })
 
-  it('knows the two outcomes an answer can remember', () => {
+  it('knows the three outcomes an answer can remember', () => {
     expect(knownOutcome('failed')).toBe('failed')
     expect(knownOutcome('stopped')).toBe('stopped')
+    // The model ran out of room: the answer was cut off.
+    expect(knownOutcome('cut')).toBe('cut')
+    expect(knownOutcome('')).toBeUndefined()
     expect(knownOutcome('done')).toBeUndefined()
     expect(knownOutcome('an_outcome_of_a_later_release')).toBeUndefined()
     expect(knownOutcome(null)).toBeUndefined()
