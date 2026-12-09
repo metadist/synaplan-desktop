@@ -190,12 +190,14 @@ where
         .header("x-api-key", key)
         .header("anthropic-version", "2023-06-01")
         .header("accept", "text/event-stream");
-    let resp = ctx
-        .apply_headers(req)
-        .json(&body)
-        .send()
-        .await
-        .map_err(|_| ChatError::Network)?;
+    // Stop does not wait for a workspace that is slow to answer, or that
+    // never does: the turn ends as it does when Stop comes mid-stream.
+    let sending = ctx.apply_headers(req).json(&body).send();
+    let Some(sent) = http::unless_cancelled(sending, cancel).await else {
+        on_event(ChatEvent::Done);
+        return Ok(());
+    };
+    let resp = sent.map_err(|_| ChatError::Network)?;
 
     let status = resp.status().as_u16();
     if !(200..300).contains(&status) {
@@ -397,6 +399,40 @@ pub(crate) fn error_from_response(status: u16, body: &str) -> ChatError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn stop_ends_a_turn_the_workspace_never_answers() {
+        let (base, _over) = http::silent_server();
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+            flag.store(true, Ordering::Relaxed);
+        });
+        let msgs = vec![ChatMessage {
+            role: "user".into(),
+            content: "hi".into(),
+        }];
+        let mut events = Vec::new();
+
+        let ended = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            stream_chat(
+                &base,
+                "not-a-key",
+                &TurnContext::model("m"),
+                &msgs,
+                64,
+                None,
+                &cancel,
+                |event| events.push(event),
+            ),
+        )
+        .await;
+
+        assert_eq!(ended, Ok(Ok(())), "Stop must not wait for the answer");
+        assert_eq!(events, vec![ChatEvent::Done]);
+    }
 
     #[test]
     fn gateway_disabled_403_is_not_unauthorized() {

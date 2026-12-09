@@ -134,3 +134,29 @@ SV2 is [synaplan#3629](https://github.com/metadist/synaplan/pull/3629). The
 event of `read_document` carries no detail: the call names a file by its
 number (`02` §2). Once the workspace runs it, a search or a page read by the
 workspace is listed while it runs; nothing in the app changes for that.
+
+## 2026-12-09 — W1, second review of #60
+
+Four more points, all about Stop and the words of thinking:
+
+- A second stretch of thinking showed the words of the first until its own
+  arrived, and for good when the model kept its words to itself. A `think`
+  step now starts with no words.
+- Stop while the question was saved and read was lost: the app clears the
+  Stop of the turn before when it starts one. The window now sends nothing
+  after such a click and ends the turn as stopped. In the app a plain chat
+  turn starts before it asks for the model list, and both kinds of turn ask
+  nothing when they were stopped while they were prepared.
+- Stop waited for a workspace that took the connection and did not answer.
+  The wait for the first answer looks at the Stop flag like the read of the
+  stream does (`http::unless_cancelled`), for plain chat and skill turns.
+- A stopped skill turn that had written a file held the composer until the
+  file had its copy in the workspace. That copy is now made after the send
+  command has returned.
+
+Held by tests: `ChatView.spec.ts` (Stop before a question and before a
+picture went out; each stretch of thinking with its own words), `http.rs`,
+`messages.rs` and `agent.rs` (Stop against a server that never answers).
+Not walked in the browser: the stand-in has no slow preparation and no
+silent server, and what the person sees is the "Stopped" line walked before.
+

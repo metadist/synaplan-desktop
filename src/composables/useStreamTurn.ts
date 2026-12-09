@@ -128,6 +128,10 @@ export function useStreamTurn(deps: StreamTurnDeps) {
     }
     const msg = currentAssistant()
     msg.steps = applyStepEvent(msg.steps ?? [], event, Date.now())
+    // Each stretch of thinking shows its own words, not the ones before it.
+    if (event.kind === 'think' && event.phase === 'start') {
+      delete msg.thinking
+    }
     // The model writes again after a step: a new paragraph, not a run-on sentence.
     if (event.kind === 'answer' && event.phase === 'start') {
       msg.content += paragraphBreak(msg.content)
@@ -247,6 +251,16 @@ export function useStreamTurn(deps: StreamTurnDeps) {
     void deps.persistThread()
   }
 
+  /**
+   * Stop came before the question went out: nothing is sent, and the turn
+   * ends here the way a stopped one does.
+   */
+  function endUnsent(): void {
+    applyStep({ kind: 'ask', phase: 'start' })
+    deps.clock.pendingDocument = false
+    finishTurn()
+  }
+
   async function dispatchSend(text: string, useAgent: boolean, allowExec: boolean): Promise<void> {
     const turn = bumpTurn()
     const sendProject = deps.projectId.value
@@ -272,6 +286,10 @@ export function useStreamTurn(deps: StreamTurnDeps) {
     if (turn !== deps.clock.turnSeq || deps.projectId.value !== sendProject) {
       return
     }
+    if (deps.clock.stopRequested) {
+      endUnsent()
+      return
+    }
 
     let kind: api.GenerationKind | null = null
     try {
@@ -281,6 +299,12 @@ export function useStreamTurn(deps: StreamTurnDeps) {
       kind = null
     }
     if (turn !== deps.clock.turnSeq || deps.projectId.value !== sendProject) {
+      return
+    }
+    // The app starts a turn by clearing the Stop of the one before. A Stop
+    // that came while the question was saved and read must not be lost to that.
+    if (deps.clock.stopRequested) {
+      endUnsent()
       return
     }
 

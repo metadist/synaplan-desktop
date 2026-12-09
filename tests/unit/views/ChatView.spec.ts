@@ -825,6 +825,64 @@ describe('ChatView', () => {
     expect(vi.mocked(api.saveChat).mock.calls.at(-1)?.[0].messages[3].outcome).toBeUndefined()
   })
 
+  it.each([
+    ['a question for the model', null],
+    ['a picture to make', 'image'],
+  ] as const)('sends nothing when Stop comes before %s has gone out', async (_what, kind) => {
+    // The question is still being read when the person presses Stop.
+    let read: () => void = () => {}
+    vi.mocked(api.classifyGeneration).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          read = () => resolve(kind)
+        }),
+    )
+    const wrapper = await factory()
+    await flushPromises()
+
+    await wrapper.find('textarea').setValue('Find the termination clause')
+    await wrapper.find('button.btn-primary').trigger('click')
+    await flushPromises()
+    await wrapper.get('.composer button.btn-ghost').trigger('click')
+    expect(api.cancelChat).toHaveBeenCalled()
+    read()
+    await flushPromises()
+
+    expect(api.sendChat).not.toHaveBeenCalled()
+    expect(api.sendAgentChat).not.toHaveBeenCalled()
+    expect(api.generateAndAttach).not.toHaveBeenCalled()
+    // The turn is over for the person: the composer is free, the answer says why.
+    expect(wrapper.find('.spinner').exists()).toBe(false)
+    expect(wrapper.find('.composer button.btn-ghost').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="turn-receipt"]').text()).toContain('Stopped')
+    const saved = vi.mocked(api.saveChat).mock.calls.at(-1)?.[0].messages
+    expect(saved?.[0].content).toBe('Find the termination clause')
+    expect(saved?.[1].outcome).toBe('stopped')
+  })
+
+  it('shows each stretch of thinking with its own words', async () => {
+    const wrapper = await factory()
+    await flushPromises()
+
+    await wrapper.find('textarea').setValue('Ping')
+    await wrapper.find('button.btn-primary').trigger('click')
+    await flushPromises()
+    h.stepCb?.({ kind: 'ask', phase: 'end', ok: true })
+    h.stepCb?.({ kind: 'think', phase: 'start' })
+    h.thinkingCb?.('Weighing two readings.')
+    h.stepCb?.({ kind: 'think', phase: 'end', ok: true })
+    h.stepCb?.({ kind: 'web_search', phase: 'start', detail: 'notice period' })
+    h.stepCb?.({ kind: 'web_search', phase: 'end', ok: true })
+    h.stepCb?.({ kind: 'think', phase: 'start' })
+    await flushPromises()
+    // A stretch whose words the model keeps to itself shows none of the last one.
+    expect(wrapper.find('[data-testid="turn-thinking"]').exists()).toBe(false)
+
+    h.thinkingCb?.('Now the dates.')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="turn-thinking"]').text()).toBe('Now the dates.')
+  })
+
   it('shows a file a step wrote as a card, for a skill turn too', async () => {
     vi.mocked(api.listSkills).mockResolvedValue([skill('docx')])
     vi.mocked(api.getExecutionConsent).mockResolvedValue(true)

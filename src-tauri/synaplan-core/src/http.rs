@@ -2,6 +2,7 @@
 //! never follows a redirect (a redirect to another host is treated as an error),
 //! so pairing and chat cannot be silently bounced to a different server.
 
+use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -24,6 +25,28 @@ pub(crate) fn join(base_url: &str, path: &str) -> String {
     format!("{}{}", base_url.trim_end_matches('/'), path)
 }
 
+/// What `future` resolves to, or `None` once `cancel` is set.
+///
+/// A request is out of reach of Stop until the server has answered with its
+/// headers: a server that takes the connection and then says nothing would
+/// hold the turn for as long as it likes. The flag is looked at before the
+/// future is polled for the first time, so a turn that was stopped while it
+/// was prepared sends nothing. Dropping the future ends the request.
+pub(crate) async fn unless_cancelled<F>(future: F, cancel: &AtomicBool) -> Option<F::Output>
+where
+    F: Future,
+{
+    tokio::pin!(future);
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return None;
+        }
+        if let Ok(output) = tokio::time::timeout(CANCEL_POLL, &mut future).await {
+            return Some(output);
+        }
+    }
+}
+
 /// The next item of a response stream, or `None` once `cancel` is set.
 ///
 /// A model that thinks, or a workspace that searches, may send nothing for
@@ -43,6 +66,21 @@ where
             return item;
         }
     }
+}
+
+/// A stand-in server on loopback that takes a connection and never answers
+/// it. The connection stays open until the sender is dropped.
+#[cfg(test)]
+pub(crate) fn silent_server() -> (String, std::sync::mpsc::Sender<()>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let (over, wait) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        let held = listener.accept();
+        let _ = wait.recv();
+        drop(held);
+    });
+    (base, over)
 }
 
 #[cfg(test)]
@@ -68,6 +106,59 @@ mod tests {
         .await;
 
         assert_eq!(waited, Ok(None));
+    }
+
+    #[tokio::test]
+    async fn a_wait_for_an_answer_ends_when_stop_is_pressed() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(40)).await;
+            flag.store(true, Ordering::Relaxed);
+        });
+
+        // A request no server ever answers: only Stop can end the wait.
+        let waited = tokio::time::timeout(
+            Duration::from_secs(5),
+            unless_cancelled(std::future::pending::<u8>(), &cancel),
+        )
+        .await;
+
+        assert_eq!(waited, Ok(None));
+    }
+
+    #[tokio::test]
+    async fn nothing_is_started_once_stop_is_set() {
+        let cancel = AtomicBool::new(true);
+        let started = AtomicBool::new(false);
+
+        let answer = unless_cancelled(
+            async {
+                started.store(true, Ordering::Relaxed);
+                7u8
+            },
+            &cancel,
+        )
+        .await;
+
+        assert_eq!(answer, None);
+        assert!(!started.load(Ordering::Relaxed));
+    }
+
+    #[tokio::test]
+    async fn a_slow_answer_is_not_lost_while_the_wait_looks_at_the_flag() {
+        let cancel = AtomicBool::new(false);
+
+        let answer = unless_cancelled(
+            async {
+                tokio::time::sleep(CANCEL_POLL * 3).await;
+                7u8
+            },
+            &cancel,
+        )
+        .await;
+
+        assert_eq!(answer, Some(7));
     }
 
     #[tokio::test]

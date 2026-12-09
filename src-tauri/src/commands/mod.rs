@@ -639,6 +639,9 @@ pub async fn send_chat(
         .get_project(&project_id)
         .ok()
         .map(|project| project.models.chat);
+    // The turn starts before the first wait, so a Stop that comes while it is
+    // prepared is a Stop of this turn and is not cleared by its own start.
+    let turn = state.begin_turn();
     // A catalog miss keeps the turn going at the unknown budget (8,192).
     let advertised = match catalog::fetch_catalog(&base, &key).await {
         Ok(catalog) => chat_binding
@@ -647,6 +650,13 @@ pub async fn send_chat(
         Err(_) => None,
     };
     let max_tokens = messages::plain_chat_max_tokens(advertised);
+    if !turn.is_live() {
+        state.debug_log.log(
+            "chat",
+            &format!("turn stopped before it was sent project={project_id}"),
+        );
+        return Ok(());
+    }
 
     state.debug_log.log(
         "chat",
@@ -660,7 +670,6 @@ pub async fn send_chat(
         ),
     );
 
-    let turn = state.begin_turn();
     let emitter = app.clone();
     let turn_for_emit = turn.clone();
     let mut tracker = StepTracker::new();
@@ -927,6 +936,15 @@ pub async fn send_agent_chat(
         .map(|m| json!({ "role": m.role, "content": m.content }))
         .collect();
 
+    // Stop came while the turn was prepared: nothing is asked, nothing runs.
+    if !turn.is_live() {
+        log.log(
+            "agent",
+            &format!("turn stopped before it was sent project={}", project.id),
+        );
+        return Ok(());
+    }
+
     let emitter = app.clone();
     let outbox_for_dispatch = outbox.clone();
     let turn_for_emit = turn.clone();
@@ -974,17 +992,31 @@ pub async fn send_agent_chat(
     if result.is_ok() {
         // New *and* rewritten files: a rerun that overwrites report.docx must
         // reach the workspace copy too.
-        for path in files_written_since(&before_out, &outbox) {
-            let ext = std::path::Path::new(&path)
-                .extension()
-                .and_then(|e| e.to_str())
-                .unwrap_or_default();
-            if !synaplan_core::artifacts::is_supported(ext) {
-                continue;
-            }
-            let _ =
-                generation::publish_out_file(&app, &state, &base, &key, &project, path.as_ref())
-                    .await;
+        let written: Vec<PathBuf> = files_written_since(&before_out, &outbox)
+            .into_iter()
+            .map(PathBuf::from)
+            .filter(|path| {
+                let ext = path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .unwrap_or_default();
+                synaplan_core::artifacts::is_supported(ext)
+            })
+            .collect();
+        if turn.is_live() {
+            publish_out_files(&app, &state, &base, &key, &project, &written).await;
+        } else if !written.is_empty() {
+            // The person pressed Stop: the chat is theirs again at once. What
+            // the turn had written still reaches the workspace, without the
+            // composer waiting for it.
+            let app = app.clone();
+            let base = base.clone();
+            let key = key.clone();
+            let project = project.clone();
+            tauri::async_runtime::spawn(async move {
+                let state = app.state::<AppState>();
+                publish_out_files(&app, &state, &base, &key, &project, &written).await;
+            });
         }
     }
 
@@ -1008,6 +1040,21 @@ pub async fn send_agent_chat(
 
     log.log("agent", &format!("turn done project={}", project.id));
     Ok(())
+}
+
+/// Give the files a skill turn wrote their copy in the workspace. A file that
+/// could not be sent stays in the project folder, where the turn wrote it.
+async fn publish_out_files(
+    app: &AppHandle,
+    state: &AppState,
+    base: &str,
+    key: &str,
+    project: &synaplan_core::projects::Project,
+    written: &[PathBuf],
+) {
+    for path in written {
+        let _ = generation::publish_out_file(app, state, base, key, project, path).await;
+    }
 }
 
 fn emit_agent_event(app: &AppHandle, tracker: &mut StepTracker, event: AgentEvent) {
