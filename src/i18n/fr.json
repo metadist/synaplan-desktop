@@ -315,6 +315,66 @@
       "tableText": "Présentez cela sous forme de tableau.",
       "sources": "Vérifier les sources",
       "sourcesText": "Vérifiez cela à l’aide de sources sur le web et citez-les."
+    },
+    "starters": {
+      "title": "Des idées pour commencer",
+      "change": "Modifier",
+      "foot": "Un clic place le texte dans la zone de message ci-dessous. Remplacez ce qui est entre [crochets], puis envoyez.",
+      "pickLead": "Dites-le une fois, et un chat vide proposera des idées pour commencer.",
+      "study": {
+        "1": {
+          "title": "Expliquer un sujet",
+          "text": "Expliquez-moi [sujet] pas à pas. Commencez par l’idée de base, donnez ensuite un exemple et terminez par trois questions pour vérifier que j’ai compris."
+        },
+        "2": {
+          "title": "Résumer un texte",
+          "text": "Résumez le texte suivant en cinq points clés et indiquez ce que je devrais lire de plus près :\n\n[collez le texte ici]"
+        },
+        "3": {
+          "title": "Trouver des sources",
+          "text": "Quelles sources devrais-je lire sur [sujet] ? Citez les plus importantes, dites à quoi sert chacune et donnez l’adresse quand vous la connaissez."
+        },
+        "4": {
+          "title": "Plan d’un mémoire",
+          "text": "Proposez un plan pour un mémoire sur [sujet] d’environ [nombre] pages : la question, les parties avec une phrase chacune et ce qu’il me reste à découvrir."
+        }
+      },
+      "legal": {
+        "1": {
+          "title": "Résumer un document",
+          "text": "Résumez le document suivant : qui sont les parties, à quoi chacune s’engage, les dates et les délais, et tout ce qui sort de l’ordinaire.\n\n[collez le texte ici]"
+        },
+        "2": {
+          "title": "Vérifier une clause",
+          "text": "Lisez cette clause et expliquez en termes simples ce qu’elle signifie, quels risques elle comporte pour [ma partie] et comment la rédiger plus clairement :\n\n[collez la clause ici]"
+        },
+        "3": {
+          "title": "Établir une chronologie",
+          "text": "Classez par date, dans un tableau, les événements du texte suivant : ce qui s’est passé, qui était concerné et à quel endroit le texte le dit.\n\n[collez le texte ici]"
+        },
+        "4": {
+          "title": "Rédiger une lettre",
+          "text": "Rédigez une lettre à [destinataire] au sujet de [affaire]. Le ton est factuel et courtois. Exposez d’abord les faits, puis ce que je demande et pour quelle date."
+        }
+      },
+      "data": {
+        "1": {
+          "title": "Comprendre un fichier de données",
+          "text": "J’ai un fichier de données avec ces colonnes : [colonnes]. Dites-moi ce que je devrais vérifier en premier, à quelles questions les données peuvent répondre et auxquelles elles ne le peuvent pas."
+        },
+        "2": {
+          "title": "Planifier une analyse",
+          "text": "Je veux savoir ceci à partir de mes données : [question]. Proposez les étapes de l’analyse, la méthode de chaque étape et pourquoi, et ce qui pourrait fausser le résultat."
+        },
+        "3": {
+          "title": "Expliquer un résultat",
+          "text": "Expliquez ce résultat en termes simples, dites à quel point il est sûr et ce que je ne dois pas en conclure :\n\n[collez le résultat ici]"
+        },
+        "4": {
+          "title": "Écrire le code",
+          "text": "Écrivez du code Python qui lit [fichier] et [ce qu’il doit faire]. Ajoutez un bref commentaire à chaque étape et dites comment vérifier que le résultat est juste."
+        }
+      }
     }
   },
   "nav": {
@@ -357,7 +417,16 @@
     "deleteBody": "Les discussions et les réglages de ce projet sont retirés de cet ordinateur.",
     "deleteNotesToo": "Supprimer aussi le dossier de notes sur cet ordinateur :",
     "deleteSynaplanNote": "Les fichiers déjà envoyés à Synaplan restent dans ce dossier de connaissances. Supprimez-les depuis Synaplan sur le web si vous voulez les faire disparaître.",
-    "delete": "Supprimer le projet"
+    "delete": "Supprimer le projet",
+    "purposeLabel": "À quoi sert ce projet ?",
+    "purposeHint": "Un chat vide propose des idées pour commencer selon la réponse, et « Aidez-moi à choisir » sur l’écran des modèles en part. Cela se modifie à tout moment.",
+    "purposeRow": "Sert à",
+    "purposes": {
+      "study": "Étudier et rédiger",
+      "legal": "Travail juridique",
+      "data": "Analyse de données",
+      "none": "Autre chose"
+    }
   },
   "notes": {
     "title": "Notes",

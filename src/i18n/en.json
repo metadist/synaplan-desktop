@@ -315,6 +315,66 @@
       "tableText": "Show that as a table.",
       "sources": "Check the sources",
       "sourcesText": "Check that against sources on the web and name them."
+    },
+    "starters": {
+      "title": "Ideas to start with",
+      "change": "Change",
+      "foot": "A click puts the text into the message box below. Replace what stands in [brackets], then send.",
+      "pickLead": "Say it once, and an empty chat offers ideas to start with.",
+      "study": {
+        "1": {
+          "title": "Explain a topic",
+          "text": "Explain [topic] to me step by step. Start with the basic idea, then give an example, and end with three questions I can use to test myself."
+        },
+        "2": {
+          "title": "Summarise a text",
+          "text": "Summarise the following text in five key points and name what I should read more closely:\n\n[paste the text here]"
+        },
+        "3": {
+          "title": "Find sources",
+          "text": "Which sources should I read about [topic]? Name the most important ones, say what each is good for, and give the address where you know it."
+        },
+        "4": {
+          "title": "Outline a paper",
+          "text": "Draft an outline for a paper on [topic] of about [number] pages: the question, the sections with one sentence each, and what I still need to find out."
+        }
+      },
+      "legal": {
+        "1": {
+          "title": "Summarise a document",
+          "text": "Summarise the following document: who the parties are, what each side must do, the dates and deadlines, and anything unusual.\n\n[paste the text here]"
+        },
+        "2": {
+          "title": "Check a clause",
+          "text": "Read this clause and explain in plain words what it means, what risks it holds for [my side], and how it could be worded more clearly:\n\n[paste the clause here]"
+        },
+        "3": {
+          "title": "Build a timeline",
+          "text": "Put the events of the following text into a table by date: what happened, who was involved, and where the text says so.\n\n[paste the text here]"
+        },
+        "4": {
+          "title": "Draft a letter",
+          "text": "Draft a letter to [recipient] about [matter]. The tone is factual and polite. State the facts first, then what I ask for, and by when."
+        }
+      },
+      "data": {
+        "1": {
+          "title": "Understand a data file",
+          "text": "I have a data file with these columns: [columns]. Tell me what I should check first, which questions the data can answer, and which it cannot."
+        },
+        "2": {
+          "title": "Plan an analysis",
+          "text": "I want to find out this from my data: [question]. Propose the steps of the analysis, the method for each step and why, and what could distort the result."
+        },
+        "3": {
+          "title": "Explain a result",
+          "text": "Explain this result in plain words, say how sure it is, and what I must not conclude from it:\n\n[paste the result here]"
+        },
+        "4": {
+          "title": "Write the code",
+          "text": "Write Python code that reads [file] and [what it should do]. Add a short comment to each step and say how I can check that the result is right."
+        }
+      }
     }
   },
   "nav": {
@@ -357,7 +417,16 @@
     "deleteBody": "Chats and settings of this project are removed from this computer.",
     "deleteNotesToo": "Also delete the notes folder on this computer:",
     "deleteSynaplanNote": "Files already sent to Synaplan stay in that knowledge folder. Remove them from Synaplan on the web if you want them gone.",
-    "delete": "Delete project"
+    "delete": "Delete project",
+    "purposeLabel": "What is this project for?",
+    "purposeHint": "An empty chat offers ideas to start with for it, and \"Help me choose\" on the Models screen starts from it. It can be changed at any time.",
+    "purposeRow": "Used for",
+    "purposes": {
+      "study": "Studying and writing",
+      "legal": "Legal work",
+      "data": "Data analysis",
+      "none": "Something else"
+    }
   },
   "notes": {
     "title": "Notes",

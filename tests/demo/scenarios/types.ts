@@ -52,6 +52,8 @@ export interface DemoProject {
   webSearch: boolean
   /** The thinking level the person set; absent means the provider decides. */
   thinkingEffort?: string
+  /** What the project is for (`study`, `legal`, `data`); absent means it does not say. */
+  purpose?: string
   models: DemoModels
   /** Platform-native paths, shown or revealed only. */
   projectDir: string

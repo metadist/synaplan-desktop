@@ -4,10 +4,13 @@ import { useI18n } from 'vue-i18n'
 import type { Project } from '@/services/tauri'
 import { useDictationLanguages } from '@/composables/useDictationLanguages'
 import { useProjectName } from '@/composables/useProjectName'
+import { NO_PURPOSE_ICON, PURPOSES, PURPOSE_ICONS, purposeOf } from '@/lib/purposes'
 
 /**
  * Create or rename a project. Rename only changes the display name; the folder
- * name and the knowledge folder stay the same (the copy says so).
+ * name and the knowledge folder stay the same (the copy says so). Both ask
+ * what the project is for: the empty chat and the model consultant start
+ * from the answer.
  */
 const props = defineProps<{
   mode: 'create' | 'rename'
@@ -19,7 +22,15 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   cancel: []
-  submit: [payload: { name: string; dictationLanguage: string; copyModelsFrom: string | null }]
+  submit: [
+    payload: {
+      name: string
+      dictationLanguage: string
+      copyModelsFrom: string | null
+      /** One of the purposes, or `''` for none. */
+      purpose: string
+    },
+  ]
 }>()
 
 const { t } = useI18n()
@@ -38,6 +49,14 @@ const sourceHasModels = computed(() => {
   return !!m && Object.values(m).some((v) => typeof v === 'string' && v.length > 0)
 })
 const copyModels = ref(sourceHasModels.value)
+/** A new project does not say what it is for until the person does. */
+const purpose = ref<string>(
+  props.mode === 'rename' ? (purposeOf(props.project?.purpose) ?? '') : '',
+)
+const purposeChoices = [
+  ...PURPOSES.map((value) => ({ value: value as string, icon: PURPOSE_ICONS[value] })),
+  { value: '', icon: NO_PURPOSE_ICON },
+]
 const nameInput = ref<HTMLInputElement | null>(null)
 
 const canSubmit = computed(() => name.value.trim().length > 0 && !props.busy)
@@ -58,6 +77,7 @@ function submit(): void {
     dictationLanguage: language.value,
     copyModelsFrom:
       props.mode === 'create' && copyModels.value && props.project ? props.project.id : null,
+    purpose: purpose.value,
   })
 }
 </script>
@@ -92,6 +112,30 @@ function submit(): void {
         </select>
         <span class="hint">{{ t('projects.dictationLanguageHint') }}</span>
       </label>
+
+      <fieldset class="purpose" data-testid="project-purpose">
+        <legend class="label">{{ t('projects.purposeLabel') }}</legend>
+        <div class="purpose-choices">
+          <label
+            v-for="choice in purposeChoices"
+            :key="choice.value"
+            class="purpose-choice"
+            :class="{ on: purpose === choice.value }"
+          >
+            <input
+              v-model="purpose"
+              class="purpose-radio"
+              type="radio"
+              name="project-purpose"
+              :value="choice.value"
+              :data-testid="`project-purpose-${choice.value || 'none'}`"
+            />
+            <span aria-hidden="true">{{ choice.icon }}</span>
+            <span>{{ t(`projects.purposes.${choice.value || 'none'}`) }}</span>
+          </label>
+        </div>
+        <span class="hint">{{ t('projects.purposeHint') }}</span>
+      </fieldset>
 
       <label v-if="mode === 'create' && sourceHasModels" class="check">
         <input v-model="copyModels" type="checkbox" data-testid="project-copy-models" />
@@ -158,6 +202,56 @@ function submit(): void {
   font-size: 0.78rem;
   color: var(--txt-secondary);
   line-height: 1.4;
+}
+
+.purpose {
+  border: 0;
+  padding: 0;
+  margin: 0 0 0.9rem;
+  min-width: 0;
+}
+
+.purpose legend {
+  padding: 0;
+  margin-bottom: 0.35rem;
+}
+
+.purpose-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.4rem;
+  margin-bottom: 0.35rem;
+}
+
+.purpose-choice {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-card);
+  font-size: 0.88rem;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.purpose-choice.on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.purpose-choice:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The card is the control: the radio stays for the keyboard and for a reader. */
+.purpose-radio {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .check {

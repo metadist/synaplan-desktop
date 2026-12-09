@@ -96,8 +96,9 @@ export const useProjectsStore = defineStore('projects', () => {
     name: string,
     dictationLanguage: string,
     copyModelsFrom: string | null,
+    purpose: string | null = null,
   ): Promise<api.Project> {
-    const project = await api.createProject(name, dictationLanguage, copyModelsFrom)
+    const project = await api.createProject(name, dictationLanguage, copyModelsFrom, purpose)
     apply(await api.setActiveProject(project.id))
     await ensureDefaults(project.id)
     return projects.value.find((p) => p.id === project.id) ?? project

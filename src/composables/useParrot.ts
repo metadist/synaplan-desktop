@@ -16,6 +16,7 @@ import { useProjectsStore } from '@/stores/projects'
 import { useErrorText } from '@/composables/useErrorText'
 import { isCatalogKey } from '@/composables/useModelCatalog'
 import { keptEffort } from '@/lib/modelFacts'
+import { purposeOf } from '@/lib/purposes'
 
 /** The models and the level of a project at one moment. */
 interface Held {
@@ -94,6 +95,23 @@ export function useParrot(deps: ParrotDeps) {
   const saving = computed(() => projects.savingModels)
   /** Counts requests, so an answer to an older set of answers is not shown. */
   let asked = 0
+  /**
+   * The person answered the first question themselves. Until then the project
+   * answers it with what it is for, and a project that does not say stands
+   * for the first choice.
+   */
+  let workIsThePersons = false
+
+  function workOfProject(): Required<ParrotAnswers>['work'] {
+    return purposeOf(deps.project.value?.purpose) ?? PARROT_QUESTIONS.work[0]
+  }
+
+  function followPurpose(): void {
+    const work = workOfProject()
+    if (!workIsThePersons && answers.value.work !== work) {
+      answers.value = { ...answers.value, work }
+    }
+  }
 
   function entry(slot: ModelSlot, id: string): CatalogEntry | null {
     return deps.catalog.value?.slots[slot]?.find((e) => e.id === id) ?? null
@@ -105,6 +123,7 @@ export function useParrot(deps: ParrotDeps) {
   }
 
   async function load(): Promise<void> {
+    followPurpose()
     const mine = ++asked
     loading.value = true
     // A question still on its way was about other answers: its reply is dropped.
@@ -131,7 +150,12 @@ export function useParrot(deps: ParrotDeps) {
   /** Take one answer. A value that is none of the question's choices is ignored. */
   function answer(key: ParrotQuestionKey, value: string): void {
     const choices: readonly string[] = PARROT_QUESTIONS[key]
-    if (!choices.includes(value) || answers.value[key] === value) {
+    if (!choices.includes(value)) {
+      return
+    }
+    // A click on the answer the project gave makes it the person's own.
+    workIsThePersons = workIsThePersons || key === 'work'
+    if (answers.value[key] === value) {
       return
     }
     answers.value = { ...answers.value, [key]: value }
@@ -283,11 +307,24 @@ export function useParrot(deps: ParrotDeps) {
   }
 
   // What was held belongs to one project: another one has nothing to give back.
+  // Its answer to the first question is its own too.
   watch(
     () => deps.project.value?.id,
     () => {
       before.value = null
       applyError.value = ''
+      workIsThePersons = false
+    },
+  )
+
+  // A team on screen follows when the project says something else about what
+  // it is for: another project, or a new answer in this one.
+  watch(
+    () => [deps.project.value?.id, deps.project.value?.purpose],
+    () => {
+      if (advice.value && !workIsThePersons && answers.value.work !== workOfProject()) {
+        void load()
+      }
     },
   )
 

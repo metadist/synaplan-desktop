@@ -2054,6 +2054,74 @@ describe('ChatView', () => {
     expect(api.sendChat).toHaveBeenCalledWith('p3', [{ role: 'user', content: 'Ping' }], null)
   })
 
+  describe('ideas to start with', () => {
+    const study = { ...withModel, enabledSkills: [], purpose: 'study' }
+    const idea = messages.en.chat.starters.study['1'].text
+
+    it('puts an idea into the composer with its first gap selected, and sends nothing', async () => {
+      const wrapper = await factory(study, [study])
+      await flushPromises()
+
+      await wrapper.get('[data-testid="starter-1"]').trigger('click')
+      await flushPromises()
+
+      const field = wrapper.find('textarea').element as HTMLTextAreaElement
+      expect(field.value).toBe(idea)
+      // The next key replaces the gap.
+      expect(idea.slice(field.selectionStart, field.selectionEnd)).toBe('[topic]')
+      expect(api.sendChat).not.toHaveBeenCalled()
+    })
+
+    it('keeps what the person had typed, under the idea', async () => {
+      const wrapper = await factory(study, [study])
+      await flushPromises()
+      await wrapper.find('textarea').setValue('half a thought')
+
+      await wrapper.get('[data-testid="starter-1"]').trigger('click')
+      await flushPromises()
+
+      expect(composerText(wrapper)).toBe(`${idea}\n\nhalf a thought`)
+    })
+
+    it('asks what the project is for, keeps the answer and then offers its ideas', async () => {
+      const plain = { ...withModel, enabledSkills: [] }
+      vi.mocked(api.updateProject).mockReset()
+      vi.mocked(api.updateProject).mockImplementation(async (id, patch) => ({
+        ...plain,
+        id,
+        purpose: patch.purpose || null,
+      }))
+      const wrapper = await factory(plain, [plain])
+      await flushPromises()
+      expect(wrapper.find('[data-testid="starter-1"]').exists()).toBe(false)
+
+      await wrapper.get('[data-testid="starters-pick-legal"]').trigger('click')
+      await flushPromises()
+
+      expect(api.updateProject).toHaveBeenCalledWith('p1', { purpose: 'legal' })
+      expect(wrapper.get('[data-testid="starters-purpose"]').text()).toContain(
+        messages.en.projects.purposes.legal,
+      )
+      expect(wrapper.get('[data-testid="starter-1"]').text()).toContain(
+        messages.en.chat.starters.legal['1'].title,
+      )
+    })
+
+    it('says so when the answer cannot be kept', async () => {
+      const plain = { ...withModel, enabledSkills: [] }
+      vi.mocked(api.updateProject).mockReset()
+      vi.mocked(api.updateProject).mockRejectedValue({ code: 'unexpected', message: 'disk full' })
+      const wrapper = await factory(plain, [plain])
+      await flushPromises()
+
+      await wrapper.get('[data-testid="starters-pick-data"]').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.text()).toContain(messages.en.errors.unexpected)
+      expect(wrapper.find('[data-testid="starter-1"]').exists()).toBe(false)
+    })
+  })
+
   describe('the row under the last answer', () => {
     const plain = { ...withModel, enabledSkills: [] }
 

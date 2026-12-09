@@ -7,6 +7,7 @@ import { useUiStore } from '@/stores/ui'
 import { useErrorText } from '@/composables/useErrorText'
 import { useProjectName } from '@/composables/useProjectName'
 import { useDictationLanguages } from '@/composables/useDictationLanguages'
+import { purposeOf, purposePatch } from '@/lib/purposes'
 import ProjectFormDialog from '@/components/ProjectFormDialog.vue'
 import ProjectDeleteDialog from '@/components/ProjectDeleteDialog.vue'
 
@@ -42,7 +43,11 @@ async function reveal(path: string | undefined): Promise<void> {
   }
 }
 
-async function rename(payload: { name: string; dictationLanguage: string }): Promise<void> {
+async function rename(payload: {
+  name: string
+  dictationLanguage: string
+  purpose: string
+}): Promise<void> {
   if (!project.value) {
     return
   }
@@ -52,6 +57,7 @@ async function rename(payload: { name: string; dictationLanguage: string }): Pro
     await projects.update(project.value.id, {
       name: payload.name,
       dictationLanguage: payload.dictationLanguage,
+      ...purposePatch(project.value.purpose, payload.purpose),
     })
     dialog.value = null
   } catch (e) {
@@ -100,6 +106,12 @@ async function removeProject(removeFiles: boolean): Promise<void> {
         <div class="kv">
           <span class="k muted">{{ t('projects.dictationLanguage') }}</span>
           <span class="v">{{ dictation.labelFor(project.dictationLanguage) }}</span>
+        </div>
+        <div class="kv" data-testid="project-config-purpose">
+          <span class="k muted">{{ t('projects.purposeRow') }}</span>
+          <span class="v">{{
+            t(`projects.purposes.${purposeOf(project.purpose) ?? 'none'}`)
+          }}</span>
         </div>
         <div class="actions">
           <button
