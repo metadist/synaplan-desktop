@@ -349,7 +349,10 @@ message in a chat that built a site is a change of that site too
 kind of request, names a file that is no part of a site (a document, a
 program such as `analyze.py`, a data file such as `data.parquet`), or
 speaks of the project's folder. Such a message is a turn like in any
-other chat, with the project's skills where it has them.
+other chat, with the project's skills where it has them. The initials of
+a person end like a file of R and are none: capitals with full stops and
+a name after them ("J.R. Smith", "J.R.R. Tolkien"). `x.R`, `"X.R"` and
+`X.R` at the end of a sentence are files.
 
 - Folder: `<project>/out/sites/<slug>/`, slug from the first words of the
   request, made unique with `-2`, `-3`, up to `-999`. A name held by
@@ -503,6 +506,7 @@ As built:
 | Events | A site turn emits what a skill turn emits, and `turn://site` with the checked site before `agent://done`, only when the turn wrote into the folder and the folder holds a page. The files of the site get no card of their own |
 | The tools | List, read and write a file, and the web tools when the project has web search on. No program |
 | Where a site turn writes | Into the folder of its site and nowhere else (`build_folder_tool_policy`). What the project may read, and what it denies, stays. A write beside the folder is refused, and the model is told where this turn writes: a page in `out` itself would get a card of its own and open without the seal and the check |
+| What a site turn writes | A browser may have the site open from an earlier turn, and the check runs only when the model stops. So a file is fit to be loaded from the moment it is on disk (`site::for_disk`, through `dispatch_site_tool`). A page is sealed before it is written; one that cannot be sealed is refused and the page on disk stays. A drawing is written only when it holds no script and loads nothing. A style sheet, a script file and plain text are written as they are. A file of any other kind (`.xhtml`, `.xml`, a name without an ending) is refused. The model is told why, by name |
 | The hook | `TurnExtras { max_tokens, after_stop }` on `run_agent_turn_with`: `after_stop` may hand the model one more message when it stops. A site turn uses it for the fix list; an ordinary skill turn passes nothing and runs as before |
 | A turn that wrote nothing | No card and no browser: the model asked back or answered a question. A folder made for a new site is removed when it stayed empty |
 | A stopped or failed turn | What was written is sealed all the same. The folder is the person's, and a page opened from there by hand is then a sealed one |
@@ -540,6 +544,7 @@ Nothing here changes what the app tells the window. It is the window's own.
 | The row under the last answer | Only under the last message, when it is an answer with words to a question, and no turn runs. "Ask again" sends the same question; the old exchange leaves the chat in the moment that turn starts, not before, so a question that does not go out leaves everything as it was. After a turn that was stopped or failed the row offers only that |
 | A next step | "Shorter", "More detail", "As a table", and "Check the sources" where the project searches the web. Each sends one sentence as the person's next message, in the language of the window |
 | The composer is the person's | A message from the row does not go through the composer (`useSendGate.sendAside`). What is typed there stays, whether the message goes out at once, waits for the question about programs, or does not go out at all. A message from the composer empties it only of itself: what the person writes while the message is read, or while their yes is kept, stays (`goOut`) |
+| Nothing leaves the chat for nothing | A message that waits, to be read or for the person's answer about programs, goes out only when the chat on screen is still its own, no turn runs, and a Chat model is still there (`stillThere`). Otherwise it does not go out, and the exchange it would have replaced stays |
 | The way of a message | One place, `useSendGate`: from the composer or from the row; in a project with skills the message is read first (`02` §6) and a second send waits for that; the question about programs is asked once before a skill turn that is no site turn, and while a yes to it is written down no other message passes. A message goes out only into the project and the chat it was written in: when another one is on screen after the reading, or after the answer to the question was kept, it is dropped. One pick of the row runs at a time (`useFollowUps`) |
 
 Not in this part: the purpose and its starters, edit and resend, Continue

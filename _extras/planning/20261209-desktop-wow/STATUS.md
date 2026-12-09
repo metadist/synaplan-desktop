@@ -715,6 +715,45 @@ write:
   (`generation::requested_kind`), where the tests of CI hold it. Core is
   at 418 tests.
 
+A seventh look, from the review of the fifth:
+
+- **A file of R with a short name.** To keep "J.R. Smith" from being a
+  file, every name of one letter before `.R` was thrown out, and "Run x.R"
+  in a chat with a site went to the site turn, which runs nothing. Now
+  only initials are left out: capitals with full stops between them and a
+  name after them. That also catches "J.R.R. Tolkien", which the first
+  rule took for a file. Not seen: "Run X.R. Then plot it", where a file
+  with a capital for a name ends one sentence and the next begins. The
+  window is at 474 tests.
+
+An eighth look, from a review further up the stack (#66), at the time
+between a write and the check:
+
+- **A page was raw until the model stopped.** The seal and the check ran
+  when the model stopped. In a later turn of a chat whose site was already
+  open in the browser, a page the model had just written lay in the folder
+  as the model wrote it. A reload in that moment, or a click on a link,
+  loaded it without the line: script would have run, and a page could have
+  loaded from outside.
+- **Now a file is fit to be loaded when it reaches the disk**
+  (`site::for_disk`). A page is sealed before it is written. A page that
+  cannot be sealed is refused, and the page on disk stays as it was. A
+  drawing can be opened as a document of its own and has no place for the
+  line, so it is written only when it holds no script and loads nothing.
+  A file of a kind the check does not cover is refused: opened by a link
+  it would be a page nobody read. The model is told why, by name, and
+  writes again. Fix rounds go the same way.
+- **Not built: a second folder that is swapped in.** The review proposed
+  to write into a staged copy and to publish it whole. That would also
+  hide a site that is half changed, but what was asked for, no script and
+  nothing from outside before a check, is held by the line, and the line
+  is now on a page from its first byte. A swap of folders can fail half
+  way where a browser holds a file open.
+- What the check still finds only at the end: a link to a page that is
+  not there yet, and an address in a page or a sheet that the line makes
+  the browser refuse. A reload in the middle of a turn can show a site
+  that is half changed. Core is at 424 tests.
+
 Limits, said plainly, where they changed:
 
 - A site has no script. A menu that needs it is built with `details`,
@@ -878,6 +917,13 @@ what stood in it, unless that is the message that went out. Four tests
 hold it: written on while the message is read, written on while the yes
 is kept, emptied on the way, and sent as it stood. `npx vitest run` is at
 548 tests in 60 files with the three the site rules gained.
+
+A fourth review found the last way an answer could be lost. A question
+asked again waits while it is read, or while the person is asked about
+programs. With the Chat model taken away in that wait, the question still
+went out: the old answer left the chat, and no new one came. The gate now
+asks once more for a Chat model before anything leaves the chat
+(`stillThere`). `npx vitest run` is at 550 tests in 60 files.
 
 Commands: `npx vitest run` 541 tests in 60 files; `npm run lint`; `npm run
 type-check`.
@@ -1122,7 +1168,7 @@ Limits, said plainly:
   first-steps card.
 - Walked in Chromium only.
 
-Commands at the head of this step: `npx vitest run` 623 tests in 64 files;
+Commands at the head of this step: `npx vitest run` 625 tests in 64 files;
 `npm run lint`; `npm run type-check`; `npm run build`. No Rust file
 changed.
 

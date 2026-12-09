@@ -53,12 +53,13 @@ function gate(setup: Setup = {}) {
   const dropTake = vi.fn(() => {
     takesDropped.push(input.value)
   })
+  const hasChatModel = ref(setup.model !== false)
   const made = useSendGate({
     projectId,
     messages,
     input,
     sending,
-    hasChatModel: ref(setup.model !== false),
+    hasChatModel,
     agentMode: ref(setup.skills === true),
     pendingAgent,
     executionConsent,
@@ -85,6 +86,7 @@ function gate(setup: Setup = {}) {
     messages,
     input,
     sending,
+    hasChatModel,
     executionConsent,
     pendingAgent,
     sent,
@@ -359,6 +361,32 @@ describe('useSendGate', () => {
       const noModel = gate({ model: false })
       await noModel.sendAside('What is oak?', noModel.messages.value[1])
       expect(contents(noModel.messages.value)).toEqual(EXCHANGE)
+    })
+
+    it('keeps the answer when the Chat model went away on the way', async () => {
+      // While the message is read.
+      const read = gate({ typed: 'half a thought', skills: true, site: true })
+      const going = read.sendAside('What is oak?', read.messages.value[1])
+      read.hasChatModel.value = false
+      await read.through(going)
+      expect(read.sent).toEqual([])
+      expect(contents(read.messages.value)).toEqual(EXCHANGE)
+      expect(read.input.value).toBe('half a thought')
+
+      // While the person is asked about programs.
+      const asked = gate({ skills: true })
+      await asked.through(asked.sendAside('What is oak?', asked.messages.value[1]))
+      expect(asked.showConsent.value).toBe(true)
+      asked.hasChatModel.value = false
+      await asked.confirmConsent(true)
+      expect(asked.sent).toEqual([])
+      expect(contents(asked.messages.value)).toEqual(EXCHANGE)
+      expect(asked.showConsent.value).toBe(false)
+
+      // With a model again, the question goes out as before.
+      asked.hasChatModel.value = true
+      await asked.sendAside('What is oak?', asked.messages.value[1])
+      expect(contents(asked.messages.value)).toEqual(['What is oak?'])
     })
 
     it('puts nothing of one project into the chat of another', async () => {

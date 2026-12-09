@@ -101,12 +101,18 @@ export function useSendGate(deps: {
     return answer?.role === 'assistant' && question?.role === 'user' ? { question, answer } : null
   }
 
-  /** The chat on screen is still the one the message was written in, and no turn runs in it. */
+  /**
+   * The chat on screen is still the one the message was written in, no turn
+   * runs in it, and there is still a Chat model to answer. Asked before
+   * anything leaves the chat: a message asked again takes its old answer with
+   * it, and without a model no new one would come.
+   */
   function stillThere(out: Outgoing): boolean {
     return (
       deps.projectId.value === out.project &&
       deps.messages.value === out.chat &&
-      !deps.sending.value
+      !deps.sending.value &&
+      deps.hasChatModel.value
     )
   }
 
