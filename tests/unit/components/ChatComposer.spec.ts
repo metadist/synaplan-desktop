@@ -56,6 +56,22 @@ describe('ChatComposer and a dictation that was dropped', () => {
     expect(written()).toEqual(['What is beech? and', 'What is beech? And oak?'])
   })
 
+  it('still takes the text of a take that reported an error on its way', async () => {
+    const { wrapper, take, written } = taking()
+    take.vm.$emit('start')
+    take.vm.$emit('interim', 'and')
+    // The correction failed; the take goes on and transcribes its recording.
+    take.vm.$emit('error', { code: 'network', message: 'x' })
+    expect(wrapper.emitted('dictationError')).toHaveLength(1)
+    take.vm.$emit('interim', 'and oak')
+    take.vm.$emit('done', 'And oak?')
+    expect(written()).toEqual([
+      'What is beech? and',
+      'What is beech? and oak',
+      'What is beech? And oak?',
+    ])
+  })
+
   it('lets a dropped take write nothing more, however late it reports', async () => {
     cancelDictation.mockClear()
     const { wrapper, take, written } = taking()

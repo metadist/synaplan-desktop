@@ -1168,7 +1168,7 @@ Limits, said plainly:
   first-steps card.
 - Walked in Chromium only.
 
-Commands at the head of this step: `npx vitest run` 625 tests in 64 files;
+Commands at the head of this step: `npx vitest run` 626 tests in 64 files;
 `npm run lint`; `npm run type-check`; `npm run build`. No Rust file
 changed.
 
@@ -1193,6 +1193,11 @@ change did not know of each other.
   before Edit: a change of project in that moment did the same.
 - **The bar of a change** announced its "Cancel" button with its
   sentence. The sentence alone is the status now.
+- **An error is no end of a take.** The first form of the fix let a take
+  write nothing more once it had reported an error. A take whose
+  correction fails still transcribes its recording and hands that text
+  over, and it was thrown away. Only a take that was dropped, or is done,
+  writes no more.
 
 Walked in Chromium with its fake microphone, against the dev server; the
 stand-in knows no dictation, so the walk plays one on top of it:

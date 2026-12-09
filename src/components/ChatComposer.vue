@@ -126,8 +126,9 @@ function onDictationDone(text: string): void {
   void nextTick(() => composerInput.value?.focus())
 }
 
+// An error is no end: a take that could not be corrected still hands over
+// what it heard. Only a take that was dropped, or is done, writes no more.
 function onDictationError(error: unknown): void {
-  takeLive = false
   dictating.value = false
   emit('dictationError', error)
 }
