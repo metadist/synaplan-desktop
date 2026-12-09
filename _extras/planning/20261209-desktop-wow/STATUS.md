@@ -726,6 +726,34 @@ A seventh look, from the review of the fifth:
   with a capital for a name ends one sentence and the next begins. The
   window is at 474 tests.
 
+An eighth look, from a review further up the stack (#66), at the time
+between a write and the check:
+
+- **A page was raw until the model stopped.** The seal and the check ran
+  when the model stopped. In a later turn of a chat whose site was already
+  open in the browser, a page the model had just written lay in the folder
+  as the model wrote it. A reload in that moment, or a click on a link,
+  loaded it without the line: script would have run, and a page could have
+  loaded from outside.
+- **Now a file is fit to be loaded when it reaches the disk**
+  (`site::for_disk`). A page is sealed before it is written. A page that
+  cannot be sealed is refused, and the page on disk stays as it was. A
+  drawing can be opened as a document of its own and has no place for the
+  line, so it is written only when it holds no script and loads nothing.
+  A file of a kind the check does not cover is refused: opened by a link
+  it would be a page nobody read. The model is told why, by name, and
+  writes again. Fix rounds go the same way.
+- **Not built: a second folder that is swapped in.** The review proposed
+  to write into a staged copy and to publish it whole. That would also
+  hide a site that is half changed, but what was asked for, no script and
+  nothing from outside before a check, is held by the line, and the line
+  is now on a page from its first byte. A swap of folders can fail half
+  way where a browser holds a file open.
+- What the check still finds only at the end: a link to a page that is
+  not there yet, and an address in a page or a sheet that the line makes
+  the browser refuse. A reload in the middle of a turn can show a site
+  that is half changed. Core is at 424 tests.
+
 Limits, said plainly, where they changed:
 
 - A site has no script. A menu that needs it is built with `details`,
