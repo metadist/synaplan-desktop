@@ -10,6 +10,7 @@ import {
   type SpeedByModel,
 } from '@/lib/modelFacts'
 import ModelCard from '@/components/ModelCard.vue'
+import { useModalFocus } from '@/composables/useModalFocus'
 
 /**
  * Compare the models the workspace offers for one use and pick one. The list
@@ -36,6 +37,9 @@ const { t } = useI18n()
 const query = ref('')
 const chosen = ref<ModelFilter[]>([])
 const searchInput = ref<HTMLInputElement | null>(null)
+const panel = ref<HTMLElement | null>(null)
+// The picker covers the page: the keyboard stays in it until it is closed.
+const modal = useModalFocus(panel)
 
 const measuresSpeed = computed(() => props.slotId === 'chat')
 const speedForFilters = computed<SpeedByModel>(() => (measuresSpeed.value ? props.speed : {}))
@@ -69,7 +73,9 @@ function showAll(): void {
 function onKeydown(event: KeyboardEvent): void {
   if (event.key === 'Escape') {
     emit('close')
+    return
   }
+  modal.onTab(event)
 }
 
 onMounted(() => {
@@ -89,7 +95,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
       data-testid="model-picker"
       @click.self="emit('close')"
     >
-      <div class="picker">
+      <div ref="panel" class="picker">
         <header class="picker-head">
           <h2 id="model-picker-title" class="picker-title">
             {{ t('models.picker.title', { use: t(`models.slots.${slotId}.label`) }) }}

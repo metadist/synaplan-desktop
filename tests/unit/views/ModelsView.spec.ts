@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { KeepAlive, defineComponent, h, ref } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import { messages } from '@/i18n'
@@ -333,6 +334,52 @@ describe('ModelsView', () => {
         wrapper.get('[data-testid="slot-voice"]').find('[data-testid="model-card"]').exists(),
       ).toBe(false)
       expect(wrapper.find('[data-testid="models-no-facts"]').exists()).toBe(false)
+    })
+
+    it('reads the speed again each time the person comes back to the screen', async () => {
+      const pinia = createPinia()
+      setActivePinia(pinia)
+      const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages })
+      const active = project('p1', { chat: THINKER })
+      vi.mocked(api.listProjects).mockResolvedValue({
+        projects: [active],
+        activeId: active.id,
+        personalId: active.id,
+      })
+      await useProjectsStore().load()
+      // The app keeps its screens alive and shows one at a time.
+      const onModels = ref(true)
+      const Screens = defineComponent({
+        setup: () => () =>
+          h(KeepAlive, null, { default: () => (onModels.value ? h(ModelsView) : h('p')) }),
+      })
+      const wrapper = mount(Screens, {
+        global: { plugins: [pinia, i18n], stubs: { teleport: true } },
+      })
+      await flushPromises()
+      const speedLine = () => wrapper.get('[data-testid="slot-chat"] [data-testid="fact-speed"]')
+      expect(speedLine().text()).toContain('Not measured yet')
+      expect(api.getModelSpeed).toHaveBeenCalledTimes(1)
+
+      // The person chats, the answers are measured, and they come back.
+      onModels.value = false
+      await flushPromises()
+      vi.mocked(api.getModelSpeed).mockResolvedValue({
+        [THINKER]: { firstWordMs: 840, wordsPerSecond: 45, turns: 3 },
+      })
+      onModels.value = true
+      await flushPromises()
+
+      expect(api.getModelSpeed).toHaveBeenCalledTimes(2)
+      expect(speedLine().text()).toContain('about 45 words a second')
+
+      // A read that fails keeps the figures that are on screen.
+      onModels.value = false
+      await flushPromises()
+      vi.mocked(api.getModelSpeed).mockRejectedValue({ code: 'unexpected', message: 'boom' })
+      onModels.value = true
+      await flushPromises()
+      expect(speedLine().text()).toContain('about 45 words a second')
     })
 
     it('says the speed is not measured yet before the first counted answer', async () => {

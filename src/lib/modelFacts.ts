@@ -88,6 +88,20 @@ export function exampleCost(entry: CatalogEntry): number | null {
   return (read + written) / 1_000_000
 }
 
+/**
+ * A price is published, but not by the amount of text: per image, per
+ * second. A price with an amount or a unit missing is not that; it is a price
+ * that was not published in full.
+ */
+export function pricedInAnotherUnit(entry: CatalogEntry): boolean {
+  if (entry.priceKnown !== true) {
+    return false
+  }
+  return [entry.priceInUnit, entry.priceOutUnit].some(
+    (unit) => typeof unit === 'string' && unit !== '' && unit !== PER_MILLION,
+  )
+}
+
 export function priceBand(entry: CatalogEntry): PriceBand | null {
   const cost = exampleCost(entry)
   if (cost === null) {

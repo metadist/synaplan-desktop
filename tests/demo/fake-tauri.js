@@ -682,10 +682,14 @@
       if (!handler) {
         throw { code: 'unexpected', message: `demo: unhandled command ${cmd}` }
       }
-      // An answer crosses the real bridge as a copy. Handing out the object
-      // this file keeps would let a later change here reach the window
-      // unannounced, and the window would not draw it.
-      return structuredClone(await handler(args || {}))
+      // Everything crosses the real bridge as a copy, in both directions.
+      // Keeping what the window handed in would keep its live objects (a
+      // saved chat would hold the list the window goes on changing, and that
+      // list cannot be copied back out). Handing out the object this file
+      // keeps would let a later change here reach the window unannounced,
+      // and the window would not draw it.
+      const sent = JSON.parse(JSON.stringify(args || {}))
+      return structuredClone(await handler(sent))
     },
   }
 

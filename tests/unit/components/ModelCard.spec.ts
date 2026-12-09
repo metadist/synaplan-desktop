@@ -113,6 +113,11 @@ describe('ModelCard', () => {
         priceOutUnit: 'perImage',
       }),
     ).toBe('CostNot priced by the amount of text')
+    // A price with an amount or a unit missing was not published in full.
+    // That is no other unit: the card does not claim one.
+    expect(costOf({ ...perMillion, priceIn: 3 })).toBe('CostNo price published')
+    expect(costOf({ priceKnown: true, priceIn: 3, priceOut: 15 })).toBe('CostNo price published')
+    expect(costOf({ priceKnown: true })).toBe('CostNo price published')
   })
 
   it('shows the speed measured on this computer, and says when there is none yet', () => {

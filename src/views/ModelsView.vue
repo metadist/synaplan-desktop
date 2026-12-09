@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onActivated, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   MODEL_SLOTS,
@@ -55,14 +55,27 @@ onMounted(() => {
     .catch(() => {
       researchOn.value = false
     })
+  loadSpeed()
+})
+
+/** A failed read keeps the figures on screen: they are older, not wrong. */
+function loadSpeed(): void {
   void api
     .getModelSpeed()
     .then((figures) => {
       speed.value = figures ?? {}
     })
-    .catch(() => {
-      speed.value = {}
-    })
+    .catch(() => {})
+}
+
+// The app keeps this screen alive: every chat turn since the last visit may
+// have added a measurement, so the figures are read again on each return.
+let shownBefore = false
+onActivated(() => {
+  if (shownBefore) {
+    loadSpeed()
+  }
+  shownBefore = true
 })
 
 const teamOptions = computed(() =>

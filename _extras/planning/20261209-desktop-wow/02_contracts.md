@@ -194,10 +194,12 @@ comes from a table in the app:
 | Place | `local` reads "own machines", with the country when the row names one. Otherwise the country's name in the language of the window. Neither: "not published" |
 | "Europe" filter | `country` is a member of the European Union or of the European Economic Area (Iceland, Liechtenstein, Norway), or `EU`; the same list as the parrot's `europe` in §5. Switzerland and the United Kingdom are not in it. A local model passes only when its row names such a country |
 | "Own machines" filter | `local` is true, with or without a country |
-| Cost | Only for `per1M` in and out: the cost of reading ten pages and writing one, a page being 670 units of the price list. 0 is "free", under 0.01 USD "low", under 0.05 USD "medium", from there "high". Another unit: "not priced by the amount of text". `priceKnown` false: "no price published" |
+| Cost | Only for `per1M` in and out: the cost of reading ten pages and writing one, a page being 670 units of the price list. 0 is "free", under 0.01 USD "low", under 0.05 USD "medium", from there "high". A unit that is named and is not `per1M`: "not priced by the amount of text". `priceKnown` false, or a price with an amount or a unit missing: "no price published" |
 | Speed | From 30 words a second "fast", under 10 "slow", between them "steady". Shown for Chat models only. No counted turn: "not measured yet" |
 | Filters offered | A filter is offered when at least one model of the list passes it. A list without facts gets none and a notice instead |
 | Order | The workspace's order. The app does not sort by `quality` |
+| Speed figures | Read when the Models screen opens and again each time the person comes back to it. A read that fails keeps the figures on screen |
+| The comparison | A dialog over the page: the page behind it cannot be reached or read (`inert`), Tab goes round inside it, Escape closes it, and the focus returns to the button that opened it |
 
 The level in the window: the composer shows a control only when the
 catalog lists levels for the project's Chat model. Its first choice hands

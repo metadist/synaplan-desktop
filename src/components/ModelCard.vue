@@ -10,6 +10,7 @@ import {
   pagesAtOnce,
   placeOf,
   priceBand,
+  pricedInAnotherUnit,
   readsImages,
   speedBand,
 } from '@/lib/modelFacts'
@@ -60,10 +61,11 @@ const cost = computed(() => {
   const band = priceBand(props.entry)
   const example = exampleCost(props.entry)
   if (band === null || example === null) {
-    if (props.entry.priceKnown === true) {
+    if (pricedInAnotherUnit(props.entry)) {
       return { label: t('models.facts.costOther'), detail: '' }
     }
-    if (props.entry.priceKnown === false) {
+    // No price, or one with an amount or a unit missing: nothing to tell.
+    if (props.entry.priceKnown === true || props.entry.priceKnown === false) {
       return { label: t('models.facts.costNone'), detail: '' }
     }
     return null

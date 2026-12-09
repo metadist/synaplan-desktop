@@ -11,6 +11,7 @@ import {
   countryName,
   effortLevelsOf,
   exampleCost,
+  pricedInAnotherUnit,
   filtersFor,
   hasFacts,
   inEurope,
@@ -146,6 +147,29 @@ describe('the price band', () => {
     expect(priceBand(perImage)).toBeNull()
     // A price without its unit is not guessed.
     expect(priceBand(entry('a:b:chat', { priceKnown: true, priceIn: 1, priceOut: 2 }))).toBeNull()
+  })
+
+  it('calls a price another unit only when a unit says so', () => {
+    const per1M = { priceKnown: true, priceInUnit: 'per1M', priceOutUnit: 'per1M' }
+    expect(
+      pricedInAnotherUnit(
+        entry('a:img:image', { priceKnown: true, priceOut: 0.04, priceOutUnit: 'perImage' }),
+      ),
+    ).toBe(true)
+    expect(
+      pricedInAnotherUnit(
+        entry('a:tts:speak', { ...per1M, priceIn: 15, priceOut: 0.02, priceOutUnit: 'perSecond' }),
+      ),
+    ).toBe(true)
+    // Priced by the amount of text, in full or with a part missing.
+    expect(pricedInAnotherUnit(priced(3, 15))).toBe(false)
+    expect(pricedInAnotherUnit(entry('a:b:chat', { ...per1M, priceIn: 3 }))).toBe(false)
+    expect(pricedInAnotherUnit(entry('a:b:chat', { priceKnown: true, priceIn: 1 }))).toBe(false)
+    // No price is no other unit either.
+    expect(
+      pricedInAnotherUnit(entry('a:b:chat', { priceKnown: false, priceOutUnit: 'perImage' })),
+    ).toBe(false)
+    expect(pricedInAnotherUnit(entry('a:b:chat'))).toBe(false)
   })
 })
 

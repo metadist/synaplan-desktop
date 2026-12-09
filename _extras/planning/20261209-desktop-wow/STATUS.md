@@ -220,3 +220,32 @@ What the walk cannot show: the line of the debug log (`effort=high` in
 Commands at the head of this step: `npx vitest run` 387 tests in 49 files;
 `cargo test -p synaplan-core` 329 tests; `cargo clippy --workspace
 --all-targets -- -D warnings`; `make guard-no-shell`.
+
+## 2026-12-09 — W2 after its review
+
+Five points of the review of #62:
+
+- Stop during the request for the model list was cleared by the start of
+  the turn. Both kinds of turn now start before that request (see the second
+  review of W1 above, merged in here).
+- A price with an amount or a unit missing read "not priced by the amount of
+  text". Only a unit that is named and is not `per1M` says that now; an
+  incomplete price reads "no price published".
+- The comparison was called a dialog and did not hold the keyboard. It does
+  now (`useModalFocus`): the page behind it is `inert`, Tab goes round
+  inside, and the focus returns to "Compare models" when it closes.
+- The Models screen is kept alive and read the speed once. It reads it again
+  on every return.
+- The stand-in kept the objects the window handed in, so a saved chat could
+  not be opened again. Arguments now cross it as a copy, like answers.
+
+Walked in Chromium: a chat is saved, a new one started and the first one
+opened again; "Compare models" opened with Enter, fourteen Tabs stay inside
+the dialog, Shift+Tab from "Close" lands on the last "Use this model",
+Escape closes and the focus is on "Compare models"; with the dialog open the
+select behind it takes no focus. No error on the console.
+
+Commands at the head of this step: `npx vitest run` 394 tests in 49 files;
+`cargo test -p synaplan-core` 334 tests; `cargo clippy --workspace
+--all-targets -- -D warnings`; `make guard-no-shell`.
+

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { messages } from '@/i18n'
@@ -60,12 +60,19 @@ interface Props {
   busy?: boolean
 }
 
-function factory(props: Props, locale = 'en') {
+function factory(props: Props, locale = 'en', attachTo?: string) {
   const i18n = createI18n({ legacy: false, locale, fallbackLocale: 'en', messages })
   return mount(ModelPicker, {
     props: { slotId: 'chat', value: '', speed: {}, busy: false, ...props },
     global: { plugins: [i18n], stubs: { teleport: true } },
+    attachTo,
   })
+}
+
+function press(key: string, shiftKey = false): KeyboardEvent {
+  const event = new KeyboardEvent('keydown', { key, shiftKey, cancelable: true })
+  window.dispatchEvent(event)
+  return event
 }
 
 function optionIds(wrapper: ReturnType<typeof factory>): string[] {
@@ -192,6 +199,48 @@ describe('ModelPicker', () => {
     await wrapper.get('[data-testid="model-picker-close"]').trigger('click')
 
     expect(wrapper.emitted('close')).toHaveLength(2)
+  })
+
+  describe('as a dialog over the page', () => {
+    afterEach(() => {
+      document.body.innerHTML = ''
+    })
+
+    it('keeps the keyboard inside while it is open and gives the focus back when it closes', () => {
+      // The app with the button that opens the picker, and the picker next to it.
+      document.body.innerHTML =
+        '<div id="app"><button id="opener" type="button">Compare</button></div><div id="host"></div>'
+      const app = document.getElementById('app') as HTMLElement
+      const opener = document.getElementById('opener') as HTMLButtonElement
+      opener.focus()
+
+      const wrapper = factory({ entries: withFacts }, 'en', '#host')
+
+      // The page behind the picker can be neither reached nor read.
+      expect(app.hasAttribute('inert')).toBe(true)
+      const search = wrapper.get('[data-testid="model-picker-search"]').element
+      expect(document.activeElement).toBe(search)
+
+      const first = wrapper.get('[data-testid="model-picker-close"]').element as HTMLElement
+      // "Offline" is last in the list and cannot be picked: its button is no stop.
+      const last = wrapper.get(`[data-testid="model-use-${cellar.id}"]`).element as HTMLElement
+      last.focus()
+      expect(press('Tab').defaultPrevented).toBe(true)
+      expect(document.activeElement).toBe(first)
+      expect(press('Tab', true).defaultPrevented).toBe(true)
+      expect(document.activeElement).toBe(last)
+      // Between the two ends Tab is left to the browser.
+      ;(search as HTMLElement).focus()
+      expect(press('Tab').defaultPrevented).toBe(false)
+      // Focus that got out is taken back in.
+      opener.focus()
+      expect(press('Tab').defaultPrevented).toBe(true)
+      expect(document.activeElement).toBe(first)
+
+      wrapper.unmount()
+      expect(app.hasAttribute('inert')).toBe(false)
+      expect(document.activeElement).toBe(opener)
+    })
   })
 
   it('speaks German', () => {
