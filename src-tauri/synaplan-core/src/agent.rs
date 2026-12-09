@@ -486,6 +486,16 @@ pub fn echo_blocks(content: &Value) -> Value {
 /// (`server_tool_use` / `tool_use` + the matching `*_tool_result`). An
 /// unpaired use is dropped — Anthropic rejects a `web_fetch` use without
 /// `web_fetch_tool_result`, and a generic `tool_result` is not a substitute.
+///
+/// `thinking` and `redacted_thinking` are left out, all of them, on purpose.
+/// A signed block holds for the conversation its provider saw. That
+/// conversation includes the rounds the workspace ran itself (search, read
+/// a document) and the text it added, and none of that reaches this app, so
+/// a block sent back from here names a conversation the provider never had
+/// and can be refused. A round without any thinking is taken: the model
+/// plans the next round from the text, the call and its result. Sending
+/// thinking back needs the workspace to keep the conversation it was made
+/// in, which is not built.
 pub fn echo_declared_blocks(content: &Value, allowed: Option<&HashSet<String>>) -> Value {
     let paired = paired_server_tool_ids(content);
     let kept: Vec<Value> = content
@@ -877,9 +887,9 @@ impl AgentSseParser {
                         }
                     }
                     Some("thinking_delta") => {
-                        // The words go to the window and nowhere else: the
-                        // block that is echoed to the model keeps what the
-                        // stream put into it.
+                        // The words go to the window. The block keeps what
+                        // the stream put into it, and `echo_declared_blocks`
+                        // leaves it out of what goes back to the model.
                         let text = delta.get("thinking").and_then(Value::as_str).unwrap_or("");
                         if let Some(block) = self.blocks.get_mut(&index) {
                             let so_far =
@@ -1441,6 +1451,44 @@ data: {\"type\":\"message_stop\"}
             "content": kept
         })])
         .is_empty());
+    }
+
+    #[test]
+    fn echo_leaves_every_thinking_block_out() {
+        let allowed = HashSet::from(["read_file".to_string()]);
+        let content = json!([
+            {"type": "thinking", "thinking": "Read it first.", "signature": "c2lnbmF0dXJl"},
+            {"type": "redacted_thinking", "data": "b3BhcXVl"},
+            {"type": "text", "text": "Reading the file."},
+            {"type": "thinking", "thinking": "", "signature": "c2Vjb25k"},
+            {"type": "tool_use", "id": "t1", "name": "read_file", "input": {"path": "a.csv"}}
+        ]);
+        let kept = echo_declared_blocks(&content, Some(&allowed));
+        let types: Vec<&str> = kept
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|b| b["type"].as_str())
+            .collect();
+        assert_eq!(types, vec!["text", "tool_use"]);
+
+        // Thinking alone is no turn to send back: the placeholder stands in.
+        let only_thinking = json!([
+            {"type": "thinking", "thinking": "Hm.", "signature": "c2lnbmF0dXJl"}
+        ]);
+        assert_eq!(
+            echo_declared_blocks(&only_thinking, Some(&allowed)),
+            json!([{ "type": "text", "text": "(no content)" }])
+        );
+
+        // The filter runs again over the whole conversation before every
+        // round and changes nothing the second time.
+        let once = sanitize_replay_messages(
+            &[json!({ "role": "assistant", "content": content })],
+            Some(&allowed),
+        );
+        assert_eq!(sanitize_replay_messages(&once, Some(&allowed)), once);
+        assert_eq!(once[0]["content"], kept);
     }
 
     #[test]

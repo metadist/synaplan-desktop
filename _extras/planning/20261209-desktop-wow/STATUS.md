@@ -165,3 +165,16 @@ list at the start of a plain chat turn did not look at the Stop flag. It
 does now (`fetch_catalog_unless_cancelled`), held by a test against a server
 that never answers.
 
+A fourth look asked for the thinking of a round to go back to the model
+with the result of a local step. It does not, and that is now written down
+and held by a test (`echo_leaves_every_thinking_block_out`): a signed block
+holds for the conversation its provider saw, the workspace runs rounds of
+its own inside one answer, and the app never receives them. The comment in
+the stream reader that said the block is sent back was wrong and is
+corrected.
+
+Open, for the workspace: a model loses its earlier reasoning when a local
+step ends a round, and a model with a fixed thinking budget answers the
+rest of that turn without thinking. To send thinking back, the workspace
+has to keep the conversation the block was made in, or tell the provider
+to drop a block that no longer fits. Not a change for this app alone.
