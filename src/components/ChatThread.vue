@@ -30,6 +30,8 @@ const props = defineProps<{
   sending?: boolean
   /** The project searches the web. */
   webOn?: boolean
+  /** The last message of the person stands in the composer to be changed. */
+  editing?: boolean
   showActivity: boolean
   activityPhase: ActivityPhase
   streamingReply: boolean
@@ -47,6 +49,8 @@ const emit = defineEmits<{
   failed: [error: unknown]
   /** From the row under the last answer: `null` asks again, a text is sent. */
   next: [text: string | null]
+  /** The last message of the person is to be changed. */
+  edit: []
   /** An idea to start with, for the composer. */
   starter: [text: string]
   /** The person said what the project is for; `''` takes it back. */
@@ -69,6 +73,17 @@ const nextStepsAt = computed(() => {
   const answer = props.messages[at]
   const asked = props.messages[at - 1]?.role === 'user'
   const answered = answer?.role === 'assistant' && answer.content.trim() !== ''
+  return !props.sending && asked && answered ? at : -1
+})
+
+/**
+ * The message the person can change: the one before the last answer, once no
+ * turn runs. Sent again from the composer it takes the place of both.
+ */
+const editAt = computed(() => {
+  const at = props.messages.length - 2
+  const asked = props.messages[at]?.role === 'user'
+  const answered = props.messages[at + 1]?.role === 'assistant'
   return !props.sending && asked && answered ? at : -1
 })
 
@@ -154,7 +169,12 @@ defineExpose({ scrollToBottom })
       @purpose="emit('purpose', $event)"
     />
 
-    <div v-for="(m, i) in messages" :key="i" class="msg" :class="m.role">
+    <div
+      v-for="(m, i) in messages"
+      :key="i"
+      class="msg"
+      :class="[m.role, { changing: editing && (i === editAt || i === editAt + 1) }]"
+    >
       <div class="msg-role muted">
         {{ m.role === 'user' ? t('chat.you') : t('chat.assistant') }}
       </div>
@@ -194,6 +214,21 @@ defineExpose({ scrollToBottom })
         </div>
       </div>
       <div v-else-if="m.role === 'user'" class="msg-body">{{ m.content }}</div>
+      <div v-if="i === editAt" class="msg-actions">
+        <span v-if="editing" class="changing-note" data-testid="chat-edit-note">
+          {{ t('chat.edit.note') }}
+        </span>
+        <button
+          v-else
+          class="copy"
+          type="button"
+          :title="t('chat.edit.hint')"
+          data-testid="chat-edit-last"
+          @click="emit('edit')"
+        >
+          ✎ {{ t('chat.edit.action') }}
+        </button>
+      </div>
 
       <SourceChips
         v-if="m.role === 'assistant' && !isLiveTurn(i)"
@@ -275,8 +310,9 @@ defineExpose({ scrollToBottom })
       <ChatActivity :phase="activityPhase" :compact="streamingReply" />
     </div>
 
+    <!-- While the last message is being changed, its answer is on its way out. -->
     <NextSteps
-      v-if="nextStepsAt >= 0"
+      v-if="nextStepsAt >= 0 && !editing"
       :complete="!messages[nextStepsAt].outcome"
       :cut="messages[nextStepsAt].outcome === 'cut'"
       :web-on="webOn"
@@ -391,8 +427,21 @@ defineExpose({ scrollToBottom })
   transition: opacity 0.12s ease;
 }
 
-.msg.assistant:hover .copy {
+.msg:hover .copy,
+.copy:focus-visible {
   opacity: 1;
+}
+
+/* The message that stands in the composer, and the answer that leaves with it. */
+.msg.changing .msg-body {
+  outline: 2px dashed var(--border-strong);
+  outline-offset: 3px;
+}
+
+.changing-note {
+  margin-top: 0.4rem;
+  font-size: 0.72rem;
+  color: var(--txt-secondary);
 }
 
 .copy:hover {

@@ -12,7 +12,7 @@ dated entry, not a chat message.
 | W2 | in review | [#62](https://github.com/metadist/synaplan-desktop/pull/62) | Model facts, picker, thinking level, measured speed |
 | W3 | in review | [#63](https://github.com/metadist/synaplan-desktop/pull/63) | The parrot |
 | W4 | in review | [#64](https://github.com/metadist/synaplan-desktop/pull/64) | Website of several pages, opened in the browser |
-| W5 | in review, three parts | [#65](https://github.com/metadist/synaplan-desktop/pull/65), [#66](https://github.com/metadist/synaplan-desktop/pull/66), [#67](https://github.com/metadist/synaplan-desktop/pull/67) | #65: a more comfortable chat (links and sources, calm scrolling, ask again, next steps). #66: the guided start (what a project is for, ideas to start with). #67: Continue for an answer that was cut off |
+| W5 | in review, four parts | [#65](https://github.com/metadist/synaplan-desktop/pull/65), [#66](https://github.com/metadist/synaplan-desktop/pull/66), [#67](https://github.com/metadist/synaplan-desktop/pull/67), [#68](https://github.com/metadist/synaplan-desktop/pull/68) | #65: a more comfortable chat (links and sources, calm scrolling, ask again, next steps). #66: the guided start (what a project is for, ideas to start with). #67: Continue for an answer that was cut off. #68: Edit on the last message |
 | W6 | not started, two decisions open | — | Local gateway for Claude Code. See "W6: why it has not started" |
 
 ---
@@ -1046,3 +1046,63 @@ Two things stand before that, and both are the owner's to decide.
    not something to write for a port that forwards with the desktop key.
 
 With both answered, W6 starts with the spike as planned.
+
+## 2026-12-09 — W5, fourth part: Edit, built and walked
+
+Branch `feat/edit-last-message`, on top of `feat/continue-answer` (#67).
+
+A message with a slip in it had to be typed again, and the wrong answer
+stayed in the chat and went back to the model with every later question.
+"Ask again" could only repeat the same words.
+
+Now the last message of the person has "Edit". The message goes into the
+composer; a bar over it says that a send replaces the message and its
+answer, and offers "Cancel". Changed and sent, it takes the place of both.
+What the person had typed in the composer before is kept all the while and
+comes back afterwards, or on Cancel and Escape.
+
+The step the third part left out for want of a state of its own has that
+state in one place: `useSendGate` already knew a message that takes the
+place of an exchange ("Ask again"), and now also holds which answer is
+being changed and what the composer held before. It ends by itself with
+another chat, another project, or another last message.
+
+Walked in Chromium against the dev server with the stand-in:
+
+1. Two exchanges, "half a thought" typed: "Edit" stands under the last
+   message of the person and under no other. It shows when the pointer is
+   over the message.
+2. Edit: "And beach?" is in the composer with the focus, the bar is there,
+   the message and "Sand by the sea." are marked, the row under the answer
+   is gone, and no turn has started.
+3. Escape: the bar is gone, "half a thought" is back, the chat untouched.
+4. By keyboard: Shift+Tab from the composer reaches "Edit", it shows with
+   the focus, Enter starts the change.
+5. Typed over with "And beech?" and sent: the old message and its answer
+   are gone, the new answer arrives, "half a thought" is back.
+6. "Cancel" in the bar gives the draft back. A new chat while a message is
+   being changed ends the change and starts with an empty composer, and
+   its first message is a new one.
+7. German: "Bearbeiten", "Wird geändert" and the bar in German.
+
+No error on the console.
+
+In passing: "Copy" and "Keep" under an answer were invisible to a person
+who reached them by Tab, because they showed only under the pointer. They
+now show with the focus as well, like the new button.
+
+Limits, said plainly:
+
+- Only the last message. An earlier one would take every later exchange
+  with it.
+- A file a turn wrote stays on disk when its answer leaves the chat, as
+  with "Ask again".
+- A draft typed while a changed message is still read replaces the older
+  draft from before the change.
+- Still not built from the plan of W5: "turn into a document" and the
+  first-steps card.
+- Walked in Chromium only.
+
+Commands at the head of this step: `npx vitest run` 616 tests in 63 files;
+`npm run lint`; `npm run type-check`; `npm run build`. No Rust file
+changed.

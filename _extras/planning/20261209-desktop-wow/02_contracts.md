@@ -566,6 +566,19 @@ answer ended), and the next step "turn into a document".
 | The rest of the row | "Ask again" stays. Shorter, more detail and the table are for a whole answer, and are back once the rest has arrived |
 | Not covered | A skill turn and a site turn do not tell the window that an answer was cut off |
 
+### Edit, as built (fourth part of W5)
+
+| Rule | As built |
+| ---- | -------- |
+| Which message | The last message of the person, once its answer is there and no turn runs: the same exchange "Ask again" takes. An answer that failed or was stopped counts. No earlier message can be changed: everything after it would have to go |
+| Edit | The message goes into the composer, with the focus. Nothing is sent and nothing leaves the chat. What stood in the composer is kept (`useSendGate.edit`) |
+| While it is changed | A bar over the composer says what a send does and offers "Cancel". The message and its answer are marked in the chat, and the row under the answer is gone: the answer it speaks of is on its way out |
+| Send | The changed message takes the place of the old one and its answer, in the moment the turn starts, the way "Ask again" does. The composer gets back what was typed before. Through the question about programs it stays a change: dismissed, nothing has moved |
+| Let it be | "Cancel" or Escape in the composer: the composer holds again what was typed before. Not taken while the changed message is read or the person is asked: it is already on its way |
+| When it ends by itself | Another chat or a new one, another project (before its draft is put away), or another message that becomes the last one. A starter from Agents and a research export are messages of their own and end it first |
+| Keyboard | The button is reached by Tab and shows with the focus, like "Copy" and "Keep" now do. Escape in the composer is taken only while a message is changed, and not the Escape that closes an input method's candidate |
+| Not covered | Files a turn wrote stay on disk when its answer leaves, as with "Ask again". A message cannot be changed while its answer is still written: Stop first |
+
 ## 8. W6 — the local gateway
 
 - Listener: `127.0.0.1:<port>`, port kept in the config, default chosen by

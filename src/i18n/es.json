@@ -319,6 +319,12 @@
       "sources": "Comprobar las fuentes",
       "sourcesText": "Comprueba eso con fuentes de la web y nómbralas."
     },
+    "edit": {
+      "action": "Editar",
+      "hint": "Cambiar este mensaje y enviarlo de nuevo",
+      "note": "Se está cambiando",
+      "bar": "Estás cambiando tu último mensaje. Al enviarlo, sustituye al anterior y a su respuesta."
+    },
     "starters": {
       "title": "Ideas para empezar",
       "change": "Cambiar",

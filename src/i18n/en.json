@@ -319,6 +319,12 @@
       "sources": "Check the sources",
       "sourcesText": "Check that against sources on the web and name them."
     },
+    "edit": {
+      "action": "Edit",
+      "hint": "Change this message and send it again",
+      "note": "Being changed",
+      "bar": "You are changing your last message. Sending replaces it and its answer."
+    },
     "starters": {
       "title": "Ideas to start with",
       "change": "Change",

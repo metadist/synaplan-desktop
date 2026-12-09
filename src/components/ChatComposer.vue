@@ -23,11 +23,15 @@ const props = defineProps<{
   thinkingLevels?: string[]
   thinkingLevel?: string
   thinkingStandard?: string
+  /** The last message stands here to be changed: sending replaces it and its answer. */
+  editing?: boolean
 }>()
 
 const emit = defineEmits<{
   'update:modelValue': [value: string]
   send: []
+  /** The message being changed stays as it was. */
+  cancelEdit: []
   stop: []
   addFiles: []
   note: []
@@ -79,6 +83,12 @@ async function cancelTake(): Promise<void> {
 }
 
 function onKeydown(event: KeyboardEvent): void {
+  // Escape lets a message that is being changed be. One that closes an IME candidate does not.
+  if (event.key === 'Escape' && props.editing && !event.isComposing) {
+    event.preventDefault()
+    emit('cancelEdit')
+    return
+  }
   // Enter that confirms an IME candidate is not a send.
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing) {
     return
@@ -171,6 +181,17 @@ defineExpose({ focus, select, cancelTake })
         @change="emit('setThinking', $event)"
       />
     </div>
+    <div v-if="editing" class="composer-edit" role="status" data-testid="composer-editing">
+      <span>✎ {{ t('chat.edit.bar') }}</span>
+      <button
+        class="btn-link"
+        type="button"
+        data-testid="composer-edit-cancel"
+        @click="emit('cancelEdit')"
+      >
+        {{ t('common.cancel') }}
+      </button>
+    </div>
     <div class="composer-row">
       <textarea
         ref="composerInput"
@@ -241,6 +262,24 @@ defineExpose({ focus, select, cancelTake })
   flex-wrap: wrap;
   gap: 0.5rem;
   align-items: flex-end;
+}
+
+/* Says what a send does while the last message is being changed. */
+.composer-edit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  padding: 0.35rem 0.65rem;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--txt);
+  font-size: 0.8rem;
+}
+
+.composer-edit .btn-link {
+  flex-shrink: 0;
+  font-weight: 550;
 }
 
 .tool-btn {

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import type { UiMessage } from '@/composables/useChatActivity'
 import { useSendGate } from '@/composables/useSendGate'
 
@@ -383,6 +383,169 @@ describe('useSendGate', () => {
         'Also hard.',
         'What is oak?',
       ])
+    })
+  })
+
+  describe('changing the last message', () => {
+    it('puts the message into the composer and keeps the chat as it is', () => {
+      const g = gate({ typed: 'half a thought' })
+      g.edit()
+      expect(g.editing.value).toBe(true)
+      expect(g.input.value).toBe('What is oak?')
+      expect(g.focusComposer).toHaveBeenCalledTimes(1)
+      expect(contents(g.messages.value)).toEqual(EXCHANGE)
+      expect(g.sent).toEqual([])
+    })
+
+    it('sends the changed message in place of the old one and its answer', async () => {
+      const g = gate({ typed: 'half a thought' })
+      g.edit()
+      g.input.value = 'What is beech?'
+      await g.send()
+      expect(g.sent).toEqual([{ text: 'What is beech?', useAgent: false, allowExec: false }])
+      expect(contents(g.messages.value)).toEqual(['What is beech?'])
+      // What was typed before the change is back.
+      expect(g.input.value).toBe('half a thought')
+      expect(g.editing.value).toBe(false)
+    })
+
+    it('lets the message be on cancel, and gives back what was typed', () => {
+      const g = gate({ typed: 'half a thought' })
+      g.edit()
+      g.input.value = 'What is bee'
+      g.cancelEdit()
+      expect(g.editing.value).toBe(false)
+      expect(g.input.value).toBe('half a thought')
+      expect(g.focusComposer).toHaveBeenCalledTimes(2)
+      expect(contents(g.messages.value)).toEqual(EXCHANGE)
+      // The next message is a new one.
+      g.input.value = 'And beech?'
+      void g.send()
+      expect(contents(g.messages.value)).toEqual([...EXCHANGE, 'And beech?'])
+    })
+
+    it('has nothing to change without an answer to a message, or while the chat is busy', async () => {
+      const empty = gate()
+      empty.messages.value = []
+      empty.edit()
+      const open = gate()
+      open.messages.value = [{ role: 'user', content: 'What is oak?' }]
+      open.edit()
+      const greeting = gate()
+      greeting.messages.value = [{ role: 'assistant', content: 'Hello.' }]
+      greeting.edit()
+      const running = gate()
+      running.sending.value = true
+      running.edit()
+      for (const g of [empty, open, greeting, running]) {
+        expect(g.editing.value).toBe(false)
+        expect(g.input.value).toBe('')
+      }
+
+      // While a message is read, and while the person is asked about programs.
+      const read = gate({ typed: 'Chart it', skills: true })
+      const going = read.send()
+      read.edit()
+      expect(read.editing.value).toBe(false)
+      expect(read.input.value).toBe('Chart it')
+      await read.through(going)
+      expect(read.showConsent.value).toBe(true)
+      read.edit()
+      expect(read.editing.value).toBe(false)
+    })
+
+    it('keeps what was typed first when the change is asked for twice', () => {
+      const g = gate({ typed: 'half a thought' })
+      g.edit()
+      g.input.value = 'What is beech?'
+      g.edit()
+      expect(g.input.value).toBe('What is beech?')
+      g.cancelEdit()
+      expect(g.input.value).toBe('half a thought')
+    })
+
+    it('stays a change through the question about programs', async () => {
+      const g = gate({ typed: 'half a thought', skills: true })
+      g.edit()
+      g.input.value = 'Chart the oak prices'
+      await g.through(g.send())
+      // Asked first: nothing has moved, and the changed text is still in the composer.
+      expect(g.showConsent.value).toBe(true)
+      expect(contents(g.messages.value)).toEqual(EXCHANGE)
+      expect(g.input.value).toBe('Chart the oak prices')
+      expect(g.editing.value).toBe(true)
+
+      // Dismissed, it is still the message being changed.
+      g.dismissConsent()
+      expect(g.editing.value).toBe(true)
+      expect(g.input.value).toBe('Chart the oak prices')
+      // Cancel is not taken while the person is asked.
+      await g.through(g.send())
+      g.cancelEdit()
+      expect(g.editing.value).toBe(true)
+
+      await g.confirmConsent(false)
+      expect(contents(g.messages.value)).toEqual(['Chart the oak prices'])
+      expect(g.input.value).toBe('half a thought')
+      expect(g.editing.value).toBe(false)
+    })
+
+    it('does not call back a changed message that is already on its way', async () => {
+      const g = gate({ typed: '', skills: true, site: true })
+      g.edit()
+      g.input.value = 'Build a website about oak'
+      const going = g.send()
+      g.cancelEdit()
+      expect(g.editing.value).toBe(true)
+      await g.through(going)
+      expect(contents(g.messages.value)).toEqual(['Build a website about oak'])
+      expect(g.editing.value).toBe(false)
+    })
+
+    it('ends the change when another chat is on screen', async () => {
+      const g = gate({ typed: 'half a thought' })
+      g.edit()
+      g.input.value = 'What is beech?'
+      g.messages.value = [
+        { role: 'user', content: 'Another chat' },
+        { role: 'assistant', content: 'Its answer.' },
+      ]
+      await nextTick()
+      expect(g.editing.value).toBe(false)
+      expect(g.input.value).toBe('half a thought')
+      // What is sent now is a new message of the chat on screen.
+      g.input.value = 'And here?'
+      await g.send()
+      expect(contents(g.messages.value)).toEqual(['Another chat', 'Its answer.', 'And here?'])
+    })
+
+    it('ends the change when another message becomes the last one', async () => {
+      const g = gate({ typed: 'half a thought' })
+      g.edit()
+      await g.sendAside('Show that as a table.', null)
+      await nextTick()
+      expect(g.editing.value).toBe(false)
+      expect(g.input.value).toBe('half a thought')
+      expect(contents(g.messages.value)).toEqual([...EXCHANGE, 'Show that as a table.'])
+    })
+
+    it('ends the change with the project, before its draft is put away', () => {
+      const g = gate({ typed: 'half a thought' })
+      g.edit()
+      g.drop()
+      expect(g.editing.value).toBe(false)
+      expect(g.input.value).toBe('half a thought')
+    })
+
+    it('keeps what the person writes while the changed message is read', async () => {
+      const g = gate({ typed: 'half a thought', skills: true, site: true })
+      g.edit()
+      g.input.value = 'Build a website about oak'
+      const going = g.send()
+      g.input.value = 'And one about beech'
+      await g.through(going)
+      expect(contents(g.messages.value)).toEqual(['Build a website about oak'])
+      expect(g.input.value).toBe('And one about beech')
     })
   })
 })

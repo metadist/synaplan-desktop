@@ -319,6 +319,12 @@
       "sources": "Kaynakları kontrol et",
       "sourcesText": "Bunu webdeki kaynaklarla karşılaştır ve kaynakları belirt."
     },
+    "edit": {
+      "action": "Düzenle",
+      "hint": "Bu mesajı değiştir ve yeniden gönder",
+      "note": "Değiştiriliyor",
+      "bar": "Son mesajını değiştiriyorsun. Gönderdiğinde eskisinin ve yanıtının yerini alır."
+    },
     "starters": {
       "title": "Başlangıç için fikirler",
       "change": "Değiştir",

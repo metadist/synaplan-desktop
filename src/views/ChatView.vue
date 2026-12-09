@@ -160,6 +160,7 @@ const {
 /** A starter belongs to the chat it was queued for; a new chat or project drops it. */
 function onNewChat(): void {
   pendingAgent.value = false
+  gate.leaveEdit()
   newChat()
 }
 
@@ -211,7 +212,7 @@ const gate = useSendGate({
   keepConsent: () => api.setExecutionConsent(),
   focusComposer,
 })
-const { showConsent, send, confirmConsent, dismissConsent } = gate
+const { showConsent, editing, send, confirmConsent, dismissConsent } = gate
 const followUps = useFollowUps({ messages, sending, send: gate.sendAside })
 
 const unlisteners: UnlistenFn[] = []
@@ -267,6 +268,8 @@ function consumePendingChat(): void {
   if (!pending) {
     return
   }
+  // A starter is a message of its own, not the one that was being changed.
+  gate.leaveEdit()
   input.value = pending.prompt
   pendingAgent.value = true
   armComposer()
@@ -322,6 +325,7 @@ watch(
 )
 
 function onResearchExport(text: string): void {
+  gate.leaveEdit()
   input.value = text
   pendingAgent.value = true
   void send()
@@ -447,6 +451,7 @@ function onDictationError(failure: unknown): void {
           :agent-mode="agentMode"
           :sending="sending"
           :web-on="webSearchOn"
+          :editing="editing"
           :show-activity="showActivity"
           :activity-phase="activityPhase"
           :streaming-reply="streamingReply"
@@ -459,6 +464,7 @@ function onDictationError(failure: unknown): void {
           @open-note="openKeptNote"
           @failed="onCommandFailed"
           @next="followUps.take"
+          @edit="gate.edit"
           @research="researchOn = true"
           @starter="onStarter"
           @purpose="onSetPurpose"
@@ -511,8 +517,10 @@ function onDictationError(failure: unknown): void {
         :thinking-levels="chatFacts.levels.value"
         :thinking-level="chatFacts.level.value"
         :thinking-standard="chatFacts.standardLevel.value"
+        :editing="editing"
         @set-thinking="chatFacts.setLevel"
         @send="send"
+        @cancel-edit="gate.cancelEdit"
         @toggle-research="researchOn = !researchOn"
         @stop="stream.stop()"
         @add-files="addFiles"

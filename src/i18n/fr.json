@@ -319,6 +319,12 @@
       "sources": "Vérifier les sources",
       "sourcesText": "Vérifiez cela à l’aide de sources sur le web et citez-les."
     },
+    "edit": {
+      "action": "Modifier",
+      "hint": "Modifier ce message et l’envoyer à nouveau",
+      "note": "En cours de modification",
+      "bar": "Vous modifiez votre dernier message. À l’envoi, il remplace l’ancien et sa réponse."
+    },
     "starters": {
       "title": "Des idées pour commencer",
       "change": "Modifier",
