@@ -4,11 +4,12 @@ import { mount } from '@vue/test-utils'
 import { useStickToBottom } from '@/composables/useStickToBottom'
 
 /**
- * A list 100 high whose text is `height` long. jsdom lays nothing out, so
- * the sizes are given, and the top is kept inside them as a browser does.
+ * A list 100 high (`view`) whose text is `height` long. jsdom lays nothing
+ * out, so the sizes are given, and the top is kept inside them as a browser
+ * does.
  */
 function mountList(height: number, messages = 0, welcome = false) {
-  const size = { height }
+  const size = { height, view: 100 }
   const Host = defineComponent({
     setup(_, { expose }) {
       const list = ref<HTMLElement | null>(null)
@@ -26,12 +27,12 @@ function mountList(height: number, messages = 0, welcome = false) {
   const wrapper = mount(Host, { attachTo: document.body })
   const el = wrapper.element as HTMLElement
   let top = 0
-  Object.defineProperty(el, 'clientHeight', { get: () => 100 })
+  Object.defineProperty(el, 'clientHeight', { get: () => size.view })
   Object.defineProperty(el, 'scrollHeight', { get: () => size.height })
   Object.defineProperty(el, 'scrollTop', {
     get: () => top,
     set: (value: number) => {
-      top = Math.max(0, Math.min(value, size.height - 100))
+      top = Math.max(0, Math.min(value, size.height - size.view))
     },
   })
   const stick = wrapper.vm as unknown as ReturnType<typeof useStickToBottom>
@@ -222,11 +223,49 @@ describe('useStickToBottom', () => {
       expect(Heights.made[0].watched).toEqual([answer])
     })
 
+    it('stays at the end when the window gets shorter', async () => {
+      const { el, size, stick } = mountList(500, 2)
+      await stick.scrollToBottom(true)
+      expect(el.scrollTop).toBe(400)
+      // The list itself is watched, by an observer of its own.
+      const frame = Heights.made[1]
+      expect(frame.watched).toEqual([el])
+
+      // No scroll and no message changed: the list lost height.
+      size.view = 40
+      frame.changed()
+
+      expect(el.scrollTop).toBe(460)
+      expect(stick.following).toBe(true)
+    })
+
+    it('leaves a reader further up where they are when the window gets shorter', async () => {
+      const { el, size, stick, scrollTo } = mountList(500, 2)
+      await stick.scrollToBottom(true)
+      await scrollTo(120)
+
+      size.view = 40
+      Heights.made[1].changed()
+
+      expect(el.scrollTop).toBe(120)
+      expect(stick.following).toBe(false)
+    })
+
+    it('watches the list only once it holds a message', async () => {
+      const empty = mountList(100, 0, true)
+      expect(Heights.made[1].watched).toEqual([])
+
+      empty.el.appendChild(document.createElement('p'))
+      await told()
+      expect(Heights.made[1].watched).toEqual([empty.el])
+    })
+
     it('stops watching when the list is gone', async () => {
       const { wrapper, el, size, stick } = mountList(500, 2)
       await stick.scrollToBottom(true)
       wrapper.unmount()
       expect(Heights.made[0].watched).toEqual([])
+      expect(Heights.made[1].watched).toEqual([])
 
       size.height = 860
       Heights.made[0].changed()
