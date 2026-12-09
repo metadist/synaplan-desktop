@@ -739,10 +739,10 @@ between a write and the check:
   (`site::for_disk`). A page is sealed before it is written. A page that
   cannot be sealed is refused, and the page on disk stays as it was. A
   drawing can be opened as a document of its own and has no place for the
-  line, so it is written only when it holds no script and loads nothing.
-  A file of a kind the check does not cover is refused: opened by a link
-  it would be a page nobody read. The model is told why, by name, and
-  writes again. Fix rounds go the same way.
+  line; what became of it is in the ninth look. A file of a kind the
+  check does not cover is refused: opened by a link it would be a page
+  nobody read. The model is told why, by name, and writes again. Fix
+  rounds go the same way.
 - **Not built: a second folder that is swapped in.** The review proposed
   to write into a staged copy and to publish it whole. That would also
   hide a site that is half changed, but what was asked for, no script and
@@ -753,6 +753,34 @@ between a write and the check:
   not there yet, and an address in a page or a sheet that the line makes
   the browser refuse. A reload in the middle of a turn can show a site
   that is half changed. Core is at 424 tests.
+
+A ninth look, from the review of the eighth, at three ways around the new
+rule:
+
+- **A link inside the folder.** The rule went by the name the model gave.
+  With `draft.txt` a link to `index.html`, a write to the first was plain
+  text by name and landed in the page, unsealed. The write is now resolved
+  first, with every link on its way, and the rules go by where it lands
+  (`tools::write_destination`). Through such a link a page is still
+  sealed, and what no page may hold is still refused.
+- **A drawing by itself.** The first form let a drawing through when a
+  reader of its text found no script and nothing remote in it. A drawing
+  opened by itself is a document of its own, and the review named three
+  ways past such a reader: script under a prefix bound to the namespace
+  of drawings, an address under a prefix bound to that of links, and a
+  page inside the drawing with script in a `data:` address. A reader of
+  text cannot rule all of that out. So a site turn writes no drawing as a
+  file of its own any more: it is told to draw in the page, as inline
+  `<svg>`, which is what its rules asked for from the start, and where
+  the line of the page holds it. Kinds a turn cannot write as text
+  (pictures, fonts, `.pdf`) are refused with it.
+- **A drawing that is already there**, put into the folder by the person,
+  is read without its prefixes now, and a document inside it counts as
+  script. That is the reader doing better, not a promise: no link leads
+  to a drawing, and a page shows one with `<img>`, where nothing in it
+  runs.
+- Not covered: a hard link. Two names for one file cannot be told apart
+  by their paths. Core is at 426 tests.
 
 Limits, said plainly, where they changed:
 
