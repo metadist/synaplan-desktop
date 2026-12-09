@@ -26,3 +26,11 @@ Refresh it when the plan advances:
 cp -r ../synaplan/_devextras/planning/20260829-desktop-agent-client \
       _extras/planning/
 ```
+
+## `planning/20261209-desktop-wow/`
+
+The plan for the usability round after version 1.0: the steps of a turn in
+the chat, readable model facts and the parrot, the thinking level, websites
+of several pages, a guided project start, and the local gateway for Claude
+Code. **This one is written here.** It is not a copy, and this folder is its
+source of truth. Read `00_master_plan.md` first; `STATUS.md` is the step log.
