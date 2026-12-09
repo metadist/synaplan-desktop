@@ -1008,6 +1008,19 @@ again; a reader further up stays where they are, and the welcome of an
 empty chat is still read from its top. `npx vitest run` is at 558 tests
 in 60 files with the four the site rules gained.
 
+A seventh review looked at a chat that is put aside. The screens are kept
+while another one is shown, and the list of messages then leaves the page.
+It has no sizes there, which read like "at the end", and the browser
+forgets where its view stood. A reader further up came back to the end of
+the chat, in Chromium and in WebKit alike. A list out of the page is not
+read and not moved now, and when it is back the view is put where it was:
+at the end while following, else where the person read. An empty chat is
+read from its top, also one that was emptied while the person was
+elsewhere. Walked in both browsers: a reader at 240 px goes to Notes and
+back and stands at 240 px with "Jump to latest" still offered; a chat left
+at its end is at its end, and the next answer is followed. `npx vitest
+run` is at 564 tests in 60 files.
+
 Commands: `npx vitest run` 541 tests in 60 files; `npm run lint`; `npm run
 type-check`.
 
