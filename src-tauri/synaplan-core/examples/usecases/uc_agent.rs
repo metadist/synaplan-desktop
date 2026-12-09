@@ -80,7 +80,7 @@ pub async fn agent_turn(ctx: &Ctx, model: &str, label: &str, prompt: &str, web: 
         tools.extend(web_server_tools());
     }
 
-    let turn = TurnContext::model(ctx.wire(model));
+    let turn = TurnContext::model(model);
     let messages = vec![json!({ "role": "user", "content": prompt })];
     let cancel = AtomicBool::new(false);
     let started = Instant::now();

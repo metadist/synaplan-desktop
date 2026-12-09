@@ -11,7 +11,6 @@ use synaplan_core::catalog::{fetch_catalog_within, CatalogError, ModelCatalog};
 use synaplan_core::config::DesktopConfig;
 use synaplan_core::consultant::{self, Advice, Answers, Shown};
 use synaplan_core::messages::{self, ChatMessage, TurnContext};
-use synaplan_core::projects::wire_model_id;
 use synaplan_core::speed::SpeedBook;
 use tauri::{AppHandle, State};
 
@@ -104,7 +103,6 @@ pub async fn parrot_ask(
         )
     };
     let asked = consultant::model_to_ask(&catalog, &team).ok_or_else(no_model)?;
-    let model = wire_model_id(&asked.id, None).ok_or_else(no_model)?;
     let name = if asked.name.trim().is_empty() {
         asked.provider_id.clone()
     } else {
@@ -112,7 +110,9 @@ pub async fn parrot_ask(
     };
 
     let system = consultant::question_prompt(&catalog, &speed, &answers, &team, &language);
-    let ctx = TurnContext::model(model);
+    // By its key: the card names the provider the question goes to, and
+    // another provider may offer a model under the same id.
+    let ctx = TurnContext::model(asked.id.clone());
     let ask = [ChatMessage {
         role: "user".into(),
         content: question.clone(),

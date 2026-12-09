@@ -8,7 +8,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::catalog;
 use crate::http;
+use crate::projects::is_catalog_key;
 use crate::sse::{ChatEvent, SseParser};
 
 /// A single chat message in the conversation sent to the gateway.
@@ -84,7 +86,10 @@ pub const ACTIVITY_ON: &str = "on";
 /// older one ignores the header and the turn shows fewer steps.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TurnContext {
-    /// Wire model id (`None` only for computer-level jobs the server owns).
+    /// The model as the request names it: its catalog key as the project
+    /// holds it, which names the provider too, or the bare id of a pick from
+    /// before the catalog (`None` only for computer-level jobs the server
+    /// owns).
     pub model: Option<String>,
     pub agent_id: Option<i64>,
     pub rag_group_key: Option<String>,
@@ -99,6 +104,14 @@ impl TurnContext {
         Self {
             model: Some(model.into()),
             ..Self::default()
+        }
+    }
+
+    /// The same turn with its model under another name.
+    pub fn renamed(&self, model: String) -> Self {
+        Self {
+            model: Some(model),
+            ..self.clone()
         }
     }
 
@@ -229,8 +242,64 @@ pub fn system_body(
     body
 }
 
-/// Send `body` to `/v1/messages` and read the stream to its end.
+/// The turn to send once more after the workspace answered that it does not
+/// know the model by its key: the same turn, the model by the provider's id.
+///
+/// A workspace looks a key up first. Its list also holds models an admin
+/// added, which that lookup does not cover; those it knows by the id alone.
+/// The id does not say whose model answers, so it is asked for only when the
+/// workspace's list holds the key and shows the id for one provider
+/// ([`catalog::ModelCatalog::bare_id_of`]). `None` leaves the refusal as the
+/// answer: a model that is gone, a name that is no key, a list that did not
+/// come, or Stop.
+pub(crate) async fn under_bare_id(
+    base_url: &str,
+    key: &str,
+    ctx: &TurnContext,
+    cancel: &AtomicBool,
+) -> Option<TurnContext> {
+    let asked = ctx.model.as_deref().filter(|name| is_catalog_key(name))?;
+    let list = catalog::fetch_catalog_unless_cancelled(base_url, key, cancel)
+        .await?
+        .ok()?;
+    Some(ctx.renamed(list.bare_id_of(asked)?))
+}
+
+/// Send `body` to `/v1/messages` and read the stream to its end. A workspace
+/// that does not know the model by its key says so before it sends anything:
+/// it is asked once more by the provider's id, when that id names the same
+/// model ([`under_bare_id`]).
 async fn stream_body<F>(
+    base_url: &str,
+    key: &str,
+    ctx: &TurnContext,
+    body: &serde_json::Value,
+    used_web: bool,
+    cancel: &AtomicBool,
+    on_event: &mut F,
+) -> Result<(), ChatError>
+where
+    F: FnMut(ChatEvent),
+{
+    match stream_once(base_url, key, ctx, body, used_web, cancel, on_event).await {
+        Err(ChatError::ModelUnavailable) => {
+            let Some(again) = under_bare_id(base_url, key, ctx, cancel).await else {
+                if cancel.load(Ordering::Relaxed) {
+                    on_event(ChatEvent::Done);
+                    return Ok(());
+                }
+                return Err(ChatError::ModelUnavailable);
+            };
+            let mut body = body.clone();
+            again.apply_body(&mut body);
+            stream_once(base_url, key, &again, &body, used_web, cancel, on_event).await
+        }
+        other => other,
+    }
+}
+
+/// One request to `/v1/messages`, read to its end.
+async fn stream_once<F>(
     base_url: &str,
     key: &str,
     ctx: &TurnContext,
@@ -511,6 +580,146 @@ mod tests {
             error_from_response(403, r#"{"error":{"message":"forbidden"}}"#),
             ChatError::Server(_)
         ));
+    }
+
+    /// What the workspace answers when it does not know a model by this name.
+    const UNKNOWN_MODEL: &str = r#"{"type":"error","error":{"type":"not_found_error","message":"The model `acme:own-model:chat` does not exist or is not available."}}"#;
+
+    /// A workspace list: `acme` offers `Own:Model`, and two providers offer `shared`.
+    const LIST: &str = r#"{"capabilities":{"CHAT":[
+        {"id":"acme:own-model:chat","providerId":"Own:Model","service":"acme"},
+        {"id":"near:shared:chat","providerId":"shared","service":"near"},
+        {"id":"far:shared:chat","providerId":"shared","service":"far"}
+    ]}}"#;
+
+    /// One answer of the model as the workspace streams it.
+    fn says(text: &str) -> String {
+        format!(
+            "event: content_block_delta\n\
+data: {{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{{\"type\":\"text_delta\",\"text\":\"{text}\"}}}}\n\n\
+event: message_stop\n\
+data: {{\"type\":\"message_stop\"}}\n\n"
+        )
+    }
+
+    /// What the workspace was sent, in order: the model of a turn, or `list`
+    /// for the lookup of its models, which has no body.
+    fn asked_for(sent: &std::sync::Mutex<Vec<String>>) -> Vec<String> {
+        sent.lock()
+            .unwrap()
+            .iter()
+            .map(
+                |body| match serde_json::from_str::<serde_json::Value>(body) {
+                    Ok(body) => body["model"].as_str().unwrap_or_default().to_string(),
+                    Err(_) => "list".to_string(),
+                },
+            )
+            .collect()
+    }
+
+    async fn ask(base: &str, ctx: &TurnContext) -> Result<String, ChatError> {
+        let hi = [ChatMessage {
+            role: "user".into(),
+            content: "hi".into(),
+        }];
+        let cancel = AtomicBool::new(false);
+        complete_text(base, "not-a-key", ctx, "sys", &hi, 64, &cancel).await
+    }
+
+    #[tokio::test]
+    async fn a_model_the_workspace_knows_by_its_key_is_asked_for_by_nothing_else() {
+        let (base, sent) = http::scripted_replies(vec![(200, says("ok"))]);
+
+        let answer = ask(&base, &TurnContext::model("near:shared:chat")).await;
+
+        assert_eq!(answer.as_deref(), Ok("ok"));
+        assert_eq!(asked_for(&sent), ["near:shared:chat"]);
+    }
+
+    #[tokio::test]
+    async fn a_key_the_workspace_does_not_look_up_is_asked_for_by_the_id_one_provider_lists() {
+        let (base, sent) = http::scripted_replies(vec![
+            (404, UNKNOWN_MODEL.into()),
+            (200, LIST.into()),
+            (200, says("ok")),
+        ]);
+        let ctx = TurnContext {
+            effort: Some("high".into()),
+            ..TurnContext::model("acme:own-model:chat")
+        };
+
+        assert_eq!(ask(&base, &ctx).await.as_deref(), Ok("ok"));
+        // The id as the provider spells it, which the middle of the key is not.
+        assert_eq!(
+            asked_for(&sent),
+            ["acme:own-model:chat", "list", "Own:Model"]
+        );
+        // The second request is the same turn: only the name of the model differs.
+        let bodies = sent.lock().unwrap();
+        let mut first: serde_json::Value = serde_json::from_str(&bodies[0]).unwrap();
+        let second: serde_json::Value = serde_json::from_str(&bodies[2]).unwrap();
+        first["model"] = second["model"].clone();
+        assert_eq!(first, second);
+        assert_eq!(second["output_config"]["effort"], "high");
+    }
+
+    #[tokio::test]
+    async fn an_id_two_providers_list_is_never_asked_for_in_place_of_a_key() {
+        // The key is refused, and the id alone would be answered by either
+        // provider: the refusal stands.
+        let (base, sent) =
+            http::scripted_replies(vec![(404, UNKNOWN_MODEL.into()), (200, LIST.into())]);
+        assert_eq!(
+            ask(&base, &TurnContext::model("near:shared:chat")).await,
+            Err(ChatError::ModelUnavailable)
+        );
+        assert_eq!(asked_for(&sent), ["near:shared:chat", "list"]);
+
+        // A model the list no longer holds has no other name either.
+        let (base, sent) =
+            http::scripted_replies(vec![(404, UNKNOWN_MODEL.into()), (200, LIST.into())]);
+        assert_eq!(
+            ask(&base, &TurnContext::model("near:gone:chat")).await,
+            Err(ChatError::ModelUnavailable)
+        );
+        assert_eq!(asked_for(&sent), ["near:gone:chat", "list"]);
+    }
+
+    #[tokio::test]
+    async fn a_refusal_stands_when_there_is_no_key_no_list_or_a_second_refusal() {
+        // A pick from before the catalog is one name: no list is asked for.
+        let (base, sent) = http::scripted_replies(vec![(404, UNKNOWN_MODEL.into())]);
+        assert_eq!(
+            ask(&base, &TurnContext::model("gone")).await,
+            Err(ChatError::ModelUnavailable)
+        );
+        assert_eq!(asked_for(&sent), ["gone"]);
+
+        // The list does not come.
+        let (base, sent) = http::scripted_replies(vec![
+            (404, UNKNOWN_MODEL.into()),
+            (500, r#"{"error":{"message":"down"}}"#.into()),
+        ]);
+        assert_eq!(
+            ask(&base, &TurnContext::model("acme:own-model:chat")).await,
+            Err(ChatError::ModelUnavailable)
+        );
+        assert_eq!(asked_for(&sent).len(), 2);
+
+        // The id is refused too.
+        let (base, sent) = http::scripted_replies(vec![
+            (404, UNKNOWN_MODEL.into()),
+            (200, LIST.into()),
+            (404, UNKNOWN_MODEL.into()),
+        ]);
+        assert_eq!(
+            ask(&base, &TurnContext::model("acme:own-model:chat")).await,
+            Err(ChatError::ModelUnavailable)
+        );
+        assert_eq!(
+            asked_for(&sent),
+            ["acme:own-model:chat", "list", "Own:Model"]
+        );
     }
 
     #[test]

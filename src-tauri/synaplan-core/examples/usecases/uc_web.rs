@@ -46,7 +46,7 @@ async fn web_case(ctx: &Ctx, id: &'static str, title: &'static str, question: &s
     let models = crate::with_default_first(ctx, ctx.models.clone());
     let mut good = 0usize;
     for model in &models {
-        let turn = TurnContext::model(ctx.wire(model));
+        let turn = TurnContext::model(model);
         let msgs = [user(question)];
         let contract = raw::stream_capture(
             &ctx.base,

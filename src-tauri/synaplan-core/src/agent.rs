@@ -15,7 +15,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde_json::{json, Value};
 
 use crate::http;
-use crate::messages::{error_from_response, take_valid_utf8, ChatError, TurnContext};
+use crate::messages::{
+    error_from_response, take_valid_utf8, under_bare_id, ChatError, TurnContext,
+};
 use crate::steps::{is_thinking_block, StreamSignal};
 
 /// A tool advertised to the model.
@@ -979,14 +981,50 @@ impl AgentSseParser {
     }
 }
 
+/// One round of a turn. A workspace that does not know the model by its key
+/// says so before it sends anything: it is asked once more by the provider's
+/// id, when that id names the same model ([`under_bare_id`]), and `ctx` keeps
+/// that name for the rounds that follow.
+#[allow(clippy::too_many_arguments)]
 async fn stream_agent_round<E>(
+    client: &reqwest::Client,
+    base_url: &str,
+    url: &str,
+    key: &str,
+    ctx: &mut TurnContext,
+    body: &Value,
+    cancel: &AtomicBool,
+    mut on_item: E,
+) -> Result<AgentRound, ChatError>
+where
+    E: FnMut(RoundItem),
+{
+    match round_once(client, url, key, ctx, body, cancel, &mut on_item).await {
+        Err(ChatError::ModelUnavailable) => {
+            let Some(again) = under_bare_id(base_url, key, ctx, cancel).await else {
+                if cancel.load(Ordering::Relaxed) {
+                    return Ok(AgentSseParser::new().into_round());
+                }
+                return Err(ChatError::ModelUnavailable);
+            };
+            *ctx = again;
+            let mut body = body.clone();
+            ctx.apply_body(&mut body);
+            round_once(client, url, key, ctx, &body, cancel, &mut on_item).await
+        }
+        other => other,
+    }
+}
+
+/// One request to `/v1/messages`, read to the end of the round.
+async fn round_once<E>(
     client: &reqwest::Client,
     url: &str,
     key: &str,
     ctx: &TurnContext,
     body: &Value,
     cancel: &AtomicBool,
-    mut on_item: E,
+    on_item: &mut E,
 ) -> Result<AgentRound, ChatError>
 where
     E: FnMut(RoundItem),
@@ -1057,6 +1095,10 @@ where
 {
     let client = http::client().map_err(|_| ChatError::Network)?;
     let url = http::join(base_url, "/v1/messages");
+    // The turn's own copy: it changes when the workspace does not know the
+    // model by its key, and every later round then uses the name it knows.
+    let mut named = ctx.clone();
+    let ctx = &mut named;
     let tools_json = Value::Array(tools.iter().map(AgentTool::to_declaration).collect());
     let client_names = declared_client_names(tools);
     let turn_user = latest_user_text(&messages);
@@ -1077,7 +1119,7 @@ where
         messages = sanitize_replay_messages(&messages, Some(&client_names));
         let body = agent_body(ctx, system, &messages, &tools_json);
 
-        let round = stream_agent_round(&client, &url, key, ctx, &body, cancel, |item| {
+        let round = stream_agent_round(&client, base_url, &url, key, ctx, &body, cancel, |item| {
             emit(item.into());
         })
         .await?;
@@ -1259,7 +1301,7 @@ where
     let mut body = agent_body(ctx, system, &wrap_up_messages(messages), &json!([]));
     body["max_tokens"] = json!(WRAP_UP_MAX_TOKENS);
     body.as_object_mut().map(|o| o.remove("tools"));
-    let round = stream_agent_round(&client, &url, key, ctx, &body, cancel, |item| {
+    let round = stream_agent_round(&client, base_url, &url, key, ctx, &body, cancel, |item| {
         emit(item.into());
     })
     .await?;
@@ -1308,6 +1350,93 @@ mod tests {
 
         assert_eq!(ended, Ok(Ok(())), "Stop must not wait for the answer");
         assert!(matches!(events.as_slice(), [AgentEvent::Cancelled]));
+    }
+
+    /// One round of the model as the workspace streams it: these words, then the end.
+    fn says(text: &str) -> String {
+        format!(
+            "event: content_block_start\n\
+data: {{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{{\"type\":\"text\",\"text\":\"\"}}}}\n\n\
+event: content_block_delta\n\
+data: {{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{{\"type\":\"text_delta\",\"text\":\"{text}\"}}}}\n\n\
+event: content_block_stop\n\
+data: {{\"type\":\"content_block_stop\",\"index\":0}}\n\n\
+event: message_delta\n\
+data: {{\"type\":\"message_delta\",\"delta\":{{\"stop_reason\":\"end_turn\"}}}}\n\n\
+event: message_stop\n\
+data: {{\"type\":\"message_stop\"}}\n\n"
+        )
+    }
+
+    /// One round in which the model asks for the list of files.
+    fn lists_files() -> String {
+        "event: content_block_start\n\
+data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"call_1\",\"name\":\"list_files\",\"input\":{}}}\n\n\
+event: content_block_delta\n\
+data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{}\"}}\n\n\
+event: content_block_stop\n\
+data: {\"type\":\"content_block_stop\",\"index\":0}\n\n\
+event: message_delta\n\
+data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"}}\n\n\
+event: message_stop\n\
+data: {\"type\":\"message_stop\"}\n\n"
+            .to_string()
+    }
+
+    #[tokio::test]
+    async fn a_skill_turn_keeps_the_name_the_workspace_knows_for_its_later_rounds() {
+        let unknown = r#"{"type":"error","error":{"type":"not_found_error","message":"The model `acme:own-model:chat` does not exist or is not available."}}"#;
+        let list = r#"{"capabilities":{"CHAT":[{"id":"acme:own-model:chat","providerId":"own-model","service":"acme"}]}}"#;
+        let (base, sent) = http::scripted_replies(vec![
+            (404, unknown.to_string()),
+            (200, list.to_string()),
+            (200, lists_files()),
+            (200, says("Two files.")),
+        ]);
+        let cancel = AtomicBool::new(false);
+        let mut events = Vec::new();
+        let tools = [AgentTool::client(
+            "list_files",
+            "List the files of the project.",
+            json!({ "type": "object", "properties": {} }),
+        )];
+
+        let ended = run_agent_turn(
+            &base,
+            "not-a-key",
+            &TurnContext::model("acme:own-model:chat"),
+            "sys",
+            vec![json!({ "role": "user", "content": "What is in the folder?" })],
+            &tools,
+            &cancel,
+            |_: &str| false,
+            |_: &str, _: &Value| ToolDispatchResult {
+                content: "a.md\nb.md".into(),
+                is_error: false,
+                summary: "2 files".into(),
+                artifact: None,
+            },
+            |event| events.push(event),
+        )
+        .await;
+
+        assert_eq!(ended, Ok(()));
+        assert!(matches!(events.last(), Some(AgentEvent::Done)));
+        // Asked by the key once, then the list. The refusal is not asked for
+        // again: the second round goes out under the name the workspace knows.
+        let asked: Vec<String> = sent
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|body| match serde_json::from_str::<Value>(body) {
+                Ok(body) => body["model"].as_str().unwrap_or_default().to_string(),
+                Err(_) => "list".to_string(),
+            })
+            .collect();
+        assert_eq!(
+            asked,
+            ["acme:own-model:chat", "list", "own-model", "own-model"]
+        );
     }
 
     #[test]

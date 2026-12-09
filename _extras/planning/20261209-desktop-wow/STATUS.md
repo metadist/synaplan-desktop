@@ -405,6 +405,35 @@ use in between was written over. The defaults now count as a save of the
 models in the store, the app reads the project again once the list is here
 (`catalog::apply_defaults`), and that lookup ends after 30 seconds too.
 
+A third look found that the question could reach another provider than
+the one the card names. The app asked for a model by the provider's id
+alone, the middle of its catalog key. A workspace lists the same id under
+more than one provider (seen on a real one: one open model at a provider in
+the United States and at one in Europe), and its lookup by id takes
+whichever row comes first. Every turn was sent that way, not only the
+consultant's question.
+
+A model is now asked for by its catalog key, in a chat turn, a skill turn
+and the question. The workspace looks a key up first, so the provider is
+the one picked. That lookup does not cover a model an admin added, and the
+workspace then answers "no such model". Only then the app reads the list
+and asks once more by the provider's id, and only when the list holds the
+key and shows the id for one provider (`ModelCatalog::bare_id_of`). A
+skill turn keeps that name for its later rounds. An id two providers list
+is never asked for in place of a key: the refusal stands. The same change
+lets a model whose id holds a colon answer at all, because the middle of
+its key is not its id.
+
+What the app cannot see is a model the workspace holds but does not list.
+The whole of this belongs in the workspace: a key should be looked up among
+all its models, not only the ones it shipped with. Noted for the owner.
+
+Not walked in the window: nothing on screen changes. Held by tests against
+a scripted workspace: the key alone when it is known; the id after a
+refusal when one provider lists it; the refusal when two do, when the model
+is gone, when the list does not come, and when the id is refused too; and
+the later rounds of a skill turn.
+
 Commands at the head of this step: `npx vitest run` 436 tests in 52 files;
-`cargo test -p synaplan-core` 358 tests; `cargo clippy --workspace
+`cargo test -p synaplan-core` 364 tests; `cargo clippy --workspace
 --all-targets -- -D warnings`; `make guard-no-shell`.

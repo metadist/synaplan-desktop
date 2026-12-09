@@ -14,8 +14,8 @@ use synaplan_core::projects::chats::{ChatMessage, ChatRole, ChatSummary, ChatThr
 use synaplan_core::projects::notes::{Note, NoteSummary};
 use synaplan_core::projects::out::OutFile;
 use synaplan_core::projects::{
-    wire_model_id, PersonalSeed, Project, ProjectError, ProjectIndex, ProjectKind, ProjectModels,
-    ProjectPatch, ProjectStore,
+    PersonalSeed, Project, ProjectError, ProjectIndex, ProjectKind, ProjectModels, ProjectPatch,
+    ProjectStore,
 };
 use synaplan_core::skills;
 use tauri::{AppHandle, State};
@@ -51,23 +51,21 @@ pub const CHAT_MODEL_UNSET: &str = "chat_model_unset";
 pub const ASSISTANT_NOT_BOUND: &str = "assistant_not_bound";
 
 /// The `/v1/messages` context for a project: its Chat model in the body,
-/// its Assistant and knowledge folder in headers. The Assistant is the one
+/// by the name the project holds (the catalog key, which names the provider
+/// too), its Assistant and knowledge folder in headers. The Assistant is the one
 /// pinned on the thread when given, else the project default. Refuses when
 /// the Chat slot is unset — nothing else may pick a model (C15).
 pub(crate) fn turn_context_for(
     project: &Project,
     assistant_id: Option<i64>,
 ) -> Result<TurnContext, CommandError> {
-    let model = wire_model_id(
-        &project.models.chat,
-        project.models.chat_legacy_provider_id.as_deref(),
-    )
-    .ok_or_else(|| {
-        CommandError::new(
+    let model = project.models.chat.trim();
+    if model.is_empty() {
+        return Err(CommandError::new(
             CHAT_MODEL_UNSET,
             "No Chat model is set for this project yet.",
-        )
-    })?;
+        ));
+    }
     let agent_id = match assistant_id {
         Some(id) if project.assistant_ids.contains(&id) => Some(id),
         Some(_) => {
@@ -79,7 +77,7 @@ pub(crate) fn turn_context_for(
         None => project.default_assistant_id,
     };
     Ok(TurnContext {
-        model: Some(model),
+        model: Some(model.to_string()),
         agent_id,
         rag_group_key: Some(project.knowledge_folder.clone()),
         // The send commands set the level, once the catalog says the Chat
@@ -847,8 +845,9 @@ mod tests {
 
     #[test]
     fn turn_context_uses_the_project_chat_model_and_pins() {
+        // By its key: the id alone would not say which provider is meant.
         let ctx = turn_context_for(&sample_project("ollama:llama3.2:chat", None), None).unwrap();
-        assert_eq!(ctx.model.as_deref(), Some("llama3.2"));
+        assert_eq!(ctx.model.as_deref(), Some("ollama:llama3.2:chat"));
         assert_eq!(ctx.agent_id, Some(7));
         assert_eq!(
             ctx.rag_group_key.as_deref(),
@@ -879,7 +878,7 @@ mod tests {
         let ctx = turn_context_for(&project, Some(9)).unwrap();
         assert_eq!(ctx.agent_id, Some(9));
         // The pin never touches the body model.
-        assert_eq!(ctx.model.as_deref(), Some("llama3.2"));
+        assert_eq!(ctx.model.as_deref(), Some("ollama:llama3.2:chat"));
 
         let err = turn_context_for(&project, Some(42)).unwrap_err();
         assert_eq!(err.code, ASSISTANT_NOT_BOUND);

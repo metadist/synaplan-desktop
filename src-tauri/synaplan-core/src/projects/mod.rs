@@ -237,10 +237,13 @@ pub fn is_catalog_key(value: &str) -> bool {
     parts.len() >= 3 && !parts[0].is_empty() && !parts[parts.len() - 1].is_empty()
 }
 
-/// The model id an endpoint that still wants a bare provider id should receive
-/// for `binding`. A catalog key `service:providerId:tag` yields the middle
-/// (`providerId` may itself contain colons, e.g. `llama3.2:latest`); a legacy
-/// or unknown value is sent verbatim. `None` when the slot is unset.
+/// The model id an endpoint that takes no catalog key (dictation) should
+/// receive for `binding`. A catalog key `service:providerId:tag` yields the
+/// middle (`providerId` may itself contain colons, e.g. `llama3.2:latest`); a
+/// legacy or unknown value is sent verbatim. `None` when the slot is unset.
+///
+/// Not for `/v1/messages`: a turn asks for its model by the key, which names
+/// the provider. The id alone does not ([`crate::catalog::ModelCatalog::bare_id_of`]).
 pub fn wire_model_id(binding: &str, legacy_provider_id: Option<&str>) -> Option<String> {
     let binding = binding.trim();
     if binding.is_empty() {

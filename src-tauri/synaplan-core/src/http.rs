@@ -83,6 +83,73 @@ pub(crate) fn silent_server() -> (String, std::sync::mpsc::Sender<()>) {
     (base, over)
 }
 
+/// A stand-in server on loopback that answers each request with the next of
+/// `replies`, a status and a body, and keeps the bodies it was sent. A `200`
+/// is an event stream; anything else is the JSON of a refusal.
+#[cfg(test)]
+pub(crate) fn scripted_replies(
+    replies: Vec<(u16, String)>,
+) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let kept = sent.clone();
+    std::thread::spawn(move || {
+        for (status, answer) in replies {
+            let Ok((mut stream, _)) = listener.accept() else {
+                return;
+            };
+            let mut data = Vec::new();
+            let mut chunk = [0u8; 8192];
+            let mut body_start = None;
+            while body_start.is_none() {
+                let read = stream.read(&mut chunk).unwrap_or(0);
+                if read == 0 {
+                    break;
+                }
+                data.extend_from_slice(&chunk[..read]);
+                body_start = data
+                    .windows(4)
+                    .position(|window| window == b"\r\n\r\n")
+                    .map(|at| at + 4);
+            }
+            let Some(body_start) = body_start else {
+                continue;
+            };
+            let head = String::from_utf8_lossy(&data[..body_start]).to_ascii_lowercase();
+            let length = head
+                .lines()
+                .find_map(|line| line.strip_prefix("content-length:"))
+                .and_then(|value| value.trim().parse::<usize>().ok())
+                .unwrap_or(0);
+            while data.len() < body_start + length {
+                let read = stream.read(&mut chunk).unwrap_or(0);
+                if read == 0 {
+                    break;
+                }
+                data.extend_from_slice(&chunk[..read]);
+            }
+            kept.lock()
+                .unwrap()
+                .push(String::from_utf8_lossy(&data[body_start..]).into_owned());
+            let kind = if status == 200 {
+                "text/event-stream"
+            } else {
+                "application/json"
+            };
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status} Scripted\r\ncontent-type: {kind}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                answer.len(),
+                answer
+            );
+            let _ = stream.flush();
+        }
+    });
+    (base, sent)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -282,6 +282,23 @@ impl ModelCatalog {
         self.slots.values().flatten().find(|entry| entry.id == id)
     }
 
+    /// The provider's id of the model with this key, when the id says as much
+    /// as the key: the key is on the list, and no other provider is listed
+    /// with the same id. Two providers can offer one model under one id, and
+    /// a request that names only the id is answered by either.
+    pub fn bare_id_of(&self, key: &str) -> Option<String> {
+        let entry = self.entry(key)?;
+        let id = entry.provider_id.trim();
+        if id.is_empty() {
+            return None;
+        }
+        let one_provider = self.slots.values().flatten().all(|other| {
+            !other.provider_id.trim().eq_ignore_ascii_case(id)
+                || other.service.eq_ignore_ascii_case(&entry.service)
+        });
+        one_provider.then(|| id.to_string())
+    }
+
     /// The thinking level a turn with this model may send: `wanted` when the
     /// workspace lists it for the model, and nothing otherwise. A level the
     /// catalog does not list is never sent.
@@ -690,6 +707,41 @@ mod tests {
         .await;
 
         assert_eq!(ended, Ok(None), "Stop must not wait for the list");
+    }
+
+    #[test]
+    fn the_bare_id_stands_for_a_key_only_while_one_provider_lists_it() {
+        let body = r#"{
+          "capabilities": {
+            "CHAT": [
+              {"id":"cerebras:gpt-oss-120b:chat","providerId":"gpt-oss-120b","service":"cerebras"},
+              {"id":"scaleway:gpt-oss-120b:chat","providerId":"GPT-OSS-120B","service":"scaleway"},
+              {"id":"ollama:gpt-oss-20b:chat","providerId":"gpt-oss:20b","service":"ollama"},
+              {"id":"openai:gpt-seen:chat","providerId":"gpt-seen","service":"openai"}
+            ],
+            "PIC2TEXT": [
+              {"id":"openai:gpt-seen:chat","providerId":"gpt-seen","service":"OpenAI"},
+              {"id":"groq:odd:pic2text","providerId":" ","service":"groq"}
+            ]
+          }
+        }"#;
+        let catalog = parse_catalog(body).unwrap();
+        // Two providers list this id, in whatever case: it names neither.
+        assert_eq!(catalog.bare_id_of("scaleway:gpt-oss-120b:chat"), None);
+        assert_eq!(catalog.bare_id_of("cerebras:gpt-oss-120b:chat"), None);
+        // The id as the provider spells it, not the middle of the key.
+        assert_eq!(
+            catalog.bare_id_of("ollama:gpt-oss-20b:chat").as_deref(),
+            Some("gpt-oss:20b")
+        );
+        // One provider, listed for two uses, is still one provider.
+        assert_eq!(
+            catalog.bare_id_of("openai:gpt-seen:chat").as_deref(),
+            Some("gpt-seen")
+        );
+        // A key the list does not hold has no other name, nor has an empty id.
+        assert_eq!(catalog.bare_id_of("scaleway:gone:chat"), None);
+        assert_eq!(catalog.bare_id_of("groq:odd:pic2text"), None);
     }
 
     #[test]

@@ -142,7 +142,7 @@ pub async fn uc01_model_matrix(ctx: &Ctx) -> CaseResult {
     let mut rows: Vec<(String, ClientTurn)> = Vec::new();
     for chunk in models.chunks(MATRIX_CONCURRENCY) {
         let futs = chunk.iter().map(|m| async move {
-            let turn = TurnContext::model(ctx.wire(m));
+            let turn = TurnContext::model(m);
             let msgs = [user("Reply with the single word PONG.")];
             (m.clone(), client_turn(ctx, &turn, &msgs, None).await)
         });
@@ -186,7 +186,7 @@ pub async fn uc09_long_answer(ctx: &Ctx) -> CaseResult {
         .find(|m| m.starts_with("groq:"))
         .or_else(|| ctx.models.first().cloned())
         .unwrap_or_else(|| "groq:openai/gpt-oss-120b:chat".into());
-    let turn = TurnContext::model(ctx.wire(&model));
+    let turn = TurnContext::model(&model);
     let msgs = [user(
         "Write a 1500-word essay about the history of container shipping in Northern Europe. Do not summarise; write the full essay.",
     )];
@@ -265,7 +265,7 @@ pub async fn uc10_error_copy(ctx: &Ctx) -> CaseResult {
     for model in &ctx.models {
         let t = client_turn(
             ctx,
-            &TurnContext::model(ctx.wire(model)),
+            &TurnContext::model(model),
             &[user("Reply with OK.")],
             None,
         )
