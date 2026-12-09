@@ -1,4 +1,4 @@
-import { nextTick, onUnmounted, ref, watch, type Ref } from 'vue'
+import { nextTick, onActivated, onDeactivated, onUnmounted, ref, watch, type Ref } from 'vue'
 
 /** Within this many pixels of the end, the view counts as being at the end. */
 const NEAR_THE_END = 48
@@ -28,6 +28,12 @@ const NEAR_THE_END = 48
  * The list itself can lose height too, when the window gets shorter: the end
  * is then out of view without a scroll and without a message having changed.
  * So the height of a list that holds a message is watched the same way.
+ *
+ * A screen that is kept while another one is shown takes its list out of the
+ * page. Such a list has no sizes, which reads like "at the end", and the
+ * browser forgets where its view stood. So a list out of the page is not
+ * read and not moved, and when it is back the view is put where it was: at
+ * the end while following, else where the person read.
  */
 export function useStickToBottom(
   list: Ref<HTMLElement | null>,
@@ -36,6 +42,34 @@ export function useStickToBottom(
   const following = ref(true)
   /** Where the view stood when it was last looked at or moved. */
   let lastTop = 0
+  /** The list was out of the page when it was last met. */
+  let away = false
+
+  function messagesOf(el: HTMLElement): Element[] {
+    return Array.from(el.children).filter(isMessage)
+  }
+
+  /**
+   * Whether the list is in the page, with sizes to read. The first time it
+   * is met there again, the view is put back where it was. An empty chat is
+   * read from its top, whatever was read before it was emptied.
+   */
+  function inThePage(el: HTMLElement): boolean {
+    if (!el.isConnected || (el.clientHeight === 0 && el.scrollHeight === 0)) {
+      away = true
+      return false
+    }
+    if (away) {
+      away = false
+      if (messagesOf(el).length === 0) {
+        el.scrollTop = 0
+      } else {
+        el.scrollTop = following.value ? el.scrollHeight : lastTop
+      }
+      lastTop = el.scrollTop
+    }
+    return true
+  }
 
   function atTheEnd(el: HTMLElement): boolean {
     return el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR_THE_END
@@ -44,7 +78,7 @@ export function useStickToBottom(
   /** Read where the person is. Called on a scroll, and before the view is moved. */
   function look(): void {
     const el = list.value
-    if (!el) {
+    if (!el || !inThePage(el)) {
       return
     }
     if (atTheEnd(el)) {
@@ -68,7 +102,8 @@ export function useStickToBottom(
     }
     await nextTick()
     const el = list.value
-    if (!el) {
+    // Out of the page there is nothing to move: it goes to the end when it is back.
+    if (!el || !inThePage(el)) {
       return
     }
     if (!force) {
@@ -83,7 +118,7 @@ export function useStickToBottom(
   /** A message changed its height by itself: while following, stay at the end. */
   function follow(): void {
     const el = list.value
-    if (!el) {
+    if (!el || !inThePage(el)) {
       return
     }
     // A move of the person may not have been reported yet.
@@ -117,7 +152,7 @@ export function useStickToBottom(
     const watchAll = (): void => {
       sizes.disconnect()
       own.disconnect()
-      const found = Array.from(el.children).filter(isMessage)
+      const found = messagesOf(el)
       for (const message of found) {
         sizes.observe(message)
       }
@@ -144,6 +179,17 @@ export function useStickToBottom(
     // As soon as the list is there: a scroll right after it is drawn counts.
     { immediate: true, flush: 'sync' },
   )
+  // The screen is put aside and brought back: nothing else may tell, a list
+  // without a message is not watched at all.
+  onDeactivated(() => {
+    away = true
+  })
+  onActivated(() => {
+    const el = list.value
+    if (el) {
+      inThePage(el)
+    }
+  })
   onUnmounted(() => {
     list.value?.removeEventListener('scroll', look)
     watchHeights(null)
