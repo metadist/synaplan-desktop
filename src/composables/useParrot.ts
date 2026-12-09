@@ -320,7 +320,7 @@ export function useParrot(deps: ParrotDeps) {
   // A team on screen follows when the project says something else about what
   // it is for: another project, or a new answer in this one.
   watch(
-    () => [deps.project.value?.id, deps.project.value?.purpose],
+    () => `${deps.project.value?.id ?? ''}:${deps.project.value?.purpose ?? ''}`,
     () => {
       if (advice.value && !workIsThePersons && answers.value.work !== workOfProject()) {
         void load()

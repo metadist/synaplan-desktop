@@ -12,7 +12,7 @@ dated entry, not a chat message.
 | W2 | in review | [#62](https://github.com/metadist/synaplan-desktop/pull/62) | Model facts, picker, thinking level, measured speed |
 | W3 | in review | [#63](https://github.com/metadist/synaplan-desktop/pull/63) | The parrot |
 | W4 | in review | [#64](https://github.com/metadist/synaplan-desktop/pull/64) | Website of several pages, opened in the browser |
-| W5 | first part in review | [#65](https://github.com/metadist/synaplan-desktop/pull/65) | A more comfortable chat: links and sources, calm scrolling, ask again, next steps. The guided start follows |
+| W5 | in review, two parts | [#65](https://github.com/metadist/synaplan-desktop/pull/65), [#66](https://github.com/metadist/synaplan-desktop/pull/66) | #65: a more comfortable chat (links and sources, calm scrolling, ask again, next steps). #66: the guided start (what a project is for, ideas to start with) |
 | W6 | planned | — | Local gateway for Claude Code |
 
 ---
@@ -820,3 +820,75 @@ have moved an empty chat to its end and cut the top of the welcome.
 
 Commands: `npx vitest run` 541 tests in 60 files; `npm run lint`; `npm run
 type-check`.
+
+## 2026-12-09 — W5, second part: the guided start, built and walked
+
+Branch `feat/guided-start`, on top of `feat/comfortable-chat` (#65).
+
+- **What a project is for.** The dialog of a new project asks: studying
+  and writing, legal work, data analysis, or something else. The same
+  dialog renames a project and can change the answer. The project keeps
+  one word (`purpose`), or none.
+- **Ideas to start with.** The empty chat shows four ideas for that
+  purpose. A click puts the text into the composer with its first gap
+  selected, so typing replaces `[topic]`; nothing is sent. What the person
+  had typed stays under the idea.
+- **Asked where it is missing.** A project that does not say yet, every
+  project made before this step, is asked in its empty chat. "Change"
+  asks again.
+- **The consultant starts from it.** "Help me choose" opens with its first
+  question answered by the purpose, until the person answers it.
+
+Found while walking it:
+
+- The view of an empty chat went to its end when the ideas appeared, and
+  the top of the welcome was cut. The cause was in #65: the height of
+  everything in the list was followed, the welcome included. Fixed there
+  (`391c6d2`): only messages are followed.
+- The stand-in handed over a new project without the fields the window
+  reads (`assistantIds`), so a walk that made a project stopped with an
+  error. It now builds a new project the way it builds the first two.
+
+Walked in Chromium against the dev server with the stand-in:
+
+1. A project without a purpose: the empty chat asks, with three choices.
+   "Studying and writing" brings four ideas and names the purpose, and the
+   view stays at the top of the welcome.
+2. "Explain a topic": the text is in the composer, `[topic]` is selected
+   and the composer has the focus. Typed over with "photosynthesis" and
+   sent, the answer comes; the ideas are gone with the first message.
+3. A new project "Case file" for legal work, from the dialog: its empty
+   chat shows the four legal ideas. With "half a thought" typed, "Draft a
+   letter" puts its text above that, `[recipient]` selected.
+4. A new project "Sales data" for data analysis: on the Models screen
+   "Help me choose" opens with "Data analysis" answered.
+5. The project settings name the purpose. Taken back to "Something else"
+   in the dialog there, the empty chat asks again.
+6. "Change" in the chat marks the answer in force and takes a new one.
+   German: the ideas and their heading are worded in German.
+
+No error on the console. By keyboard the four choices of the dialog are
+one group: Tab reaches it, the arrow keys move through it.
+
+Limits, said plainly:
+
+- No first-steps card. The plan had one with ticks for files, the first
+  question, the first research and the first document. The pills over the
+  chat already count chats, notes and files, and the window has no count
+  of research runs or documents to tick the rest.
+- A project with a skill turned on shows its task cards in the empty
+  chat, not the ideas.
+- An idea is a text for the person to complete. Nothing checks that a gap
+  was filled before it is sent.
+- The ideas were written by hand in five languages and not read by a
+  native speaker of each.
+- Still open from the plan of W5: edit and resend, Continue (the app does
+  not tell the window yet that an answer was cut off), and "turn into a
+  document".
+- Walked in Chromium only.
+
+Commands at the head of this step: `npx vitest run` 582 tests in 62 files;
+`npm run lint`; `npm run type-check`; `cargo fmt --all --check`; `cargo
+clippy --workspace --all-targets -- -D warnings`; `cargo test -p
+synaplan-core` 413 tests; `cargo test -p synaplan-desktop` 8 tests; `make
+guard-no-shell`.
