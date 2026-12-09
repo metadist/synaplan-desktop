@@ -288,6 +288,27 @@ describe('useSendGate', () => {
       expect(g.messages.value).toEqual([])
     })
 
+    it('leaves the starter of another chat alone when an old yes arrives late', async () => {
+      const g = gate({ typed: 'Chart it', skills: true })
+      g.writing.slow = true
+      await g.through(g.send())
+      const answered = g.confirmConsent(true)
+      // While the yes is written down, the person opens a new chat and Agents
+      // hands that chat a starter.
+      g.messages.value = []
+      g.pendingAgent.value = true
+      g.writing.done?.()
+      await answered
+      expect(g.sent).toEqual([])
+      expect(g.pendingAgent.value).toBe(true)
+
+      // The starter then runs as the skill turn it is, with the yes that was kept.
+      g.input.value = 'Make the invoice'
+      await g.send()
+      expect(g.sent).toEqual([{ text: 'Make the invoice', useAgent: true, allowExec: true }])
+      expect(g.pendingAgent.value).toBe(false)
+    })
+
     it('closes the question with the project it was asked in', async () => {
       const g = gate({ typed: 'Chart it', skills: true })
       await g.through(g.send())

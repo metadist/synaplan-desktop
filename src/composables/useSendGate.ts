@@ -169,10 +169,12 @@ export function useSendGate(deps: {
         routing.value = false
       }
     }
-    deps.pendingAgent.value = false
+    // Asked first: the chat on screen may be another one by now, and a
+    // starter that waits there is not this message's to use up.
     if (!stillThere(out)) {
       return
     }
+    deps.pendingAgent.value = false
     await goOut(out, true, allow)
   }
 
