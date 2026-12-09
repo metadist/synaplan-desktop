@@ -869,7 +869,8 @@
     "parrot_timeout": "Das Modell hat zu lange für die Antwort gebraucht. Versuch es noch einmal.",
     "parrot_no_answer": "Das Modell hat keine Antwort gegeben. Versuch es noch einmal oder frag mit anderen Worten.",
     "site_missing": "Diese Website liegt nicht mehr im Ordner des Projekts.",
-    "site_folder_elsewhere": "Der Website-Ordner dieses Projekts führt an einen anderen Ort auf diesem Computer. Die App erstellt eine Website nur im eigenen Ordner des Projekts."
+    "site_folder_elsewhere": "Der Website-Ordner dieses Projekts führt an einen anderen Ort auf diesem Computer. Die App erstellt eine Website nur im eigenen Ordner des Projekts.",
+    "site_names_used_up": "Dieses Projekt enthält bereits so viele Websites mit diesem Namen, wie möglich sind. Beschreibe die Website mit anderen Worten oder entferne eine der alten aus dem Ordner des Projekts."
   },
   "assistants": {
     "title": "Assistenten",

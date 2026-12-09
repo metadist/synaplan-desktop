@@ -204,19 +204,26 @@ pub fn sites_root(out_dir: &Path) -> Option<PathBuf> {
     }
 }
 
+/// The highest number a site of one name can carry: the name itself, then
+/// `-2` up to this.
+const SAME_NAME_MAX: u32 = 999;
+
 /// The folder a new site is written to: `<out>/sites/<slug>`, with `-2`, `-3`
-/// and so on when a site of that name is already there. Nothing is created.
-pub fn new_folder(out_dir: &Path, request: &str) -> PathBuf {
+/// and so on when something of that name is already there. `None` when every
+/// one of those names is taken: a new site is never written into the folder
+/// of another. Nothing is created.
+pub fn new_folder(out_dir: &Path, request: &str) -> Option<PathBuf> {
     let sites = out_dir.join(SITES_FOLDER);
     let name = slug(request);
-    let first = sites.join(&name);
-    if !first.exists() {
-        return first;
-    }
-    (2..1000)
-        .map(|n| sites.join(format!("{name}-{n}")))
-        .find(|folder| !folder.exists())
-        .unwrap_or(first)
+    std::iter::once(sites.join(&name))
+        .chain((2..=SAME_NAME_MAX).map(|n| sites.join(format!("{name}-{n}"))))
+        .find(|folder| !is_taken(folder))
+}
+
+/// Something of this name is there. A link counts, also one that leads
+/// nowhere: the name is not free for a new folder.
+fn is_taken(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok()
 }
 
 /// The site a path belongs to: the folder itself, its index or any file in
@@ -2073,16 +2080,46 @@ tps://split.example/x.png">
     #[test]
     fn a_second_site_of_the_same_name_gets_a_number() {
         let out = tempfile::tempdir().unwrap();
-        let first = new_folder(out.path(), "A shop for chairs");
+        let first = new_folder(out.path(), "A shop for chairs").unwrap();
         assert_eq!(first, out.path().join("sites").join("a-shop-for-chairs"));
         fs::create_dir_all(&first).unwrap();
-        let second = new_folder(out.path(), "A shop for chairs");
+        let second = new_folder(out.path(), "A shop for chairs").unwrap();
         assert_eq!(second, out.path().join("sites").join("a-shop-for-chairs-2"));
         fs::create_dir_all(&second).unwrap();
         assert_eq!(
             new_folder(out.path(), "A shop for chairs"),
-            out.path().join("sites").join("a-shop-for-chairs-3")
+            Some(out.path().join("sites").join("a-shop-for-chairs-3"))
         );
+    }
+
+    #[test]
+    fn a_new_site_has_no_folder_when_every_name_is_taken() {
+        let out = tempfile::tempdir().unwrap();
+        let sites = out.path().join("sites");
+        fs::create_dir_all(sites.join("shop")).unwrap();
+        for n in 2..SAME_NAME_MAX {
+            fs::create_dir_all(sites.join(format!("shop-{n}"))).unwrap();
+        }
+        // One name is left, the last one.
+        assert_eq!(
+            new_folder(out.path(), "shop"),
+            Some(sites.join(format!("shop-{SAME_NAME_MAX}")))
+        );
+        fs::create_dir_all(sites.join(format!("shop-{SAME_NAME_MAX}"))).unwrap();
+        // None is left: the first site is not handed out a second time.
+        assert_eq!(new_folder(out.path(), "shop"), None);
+        // Another name is as free as before.
+        assert_eq!(new_folder(out.path(), "chairs"), Some(sites.join("chairs")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_name_held_by_a_link_that_leads_nowhere_is_taken() {
+        let out = tempfile::tempdir().unwrap();
+        let sites = out.path().join("sites");
+        fs::create_dir_all(&sites).unwrap();
+        std::os::unix::fs::symlink(out.path().join("gone"), sites.join("shop")).unwrap();
+        assert_eq!(new_folder(out.path(), "shop"), Some(sites.join("shop-2")));
     }
 
     #[test]
