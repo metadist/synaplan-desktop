@@ -94,18 +94,32 @@ export function namedFiles(text: string): string[] {
   return filesNamed(text, EXTENSION_PATTERN)
 }
 
+/** Capitals with full stops between them: the "J" of "J.R." and the "J.R" of "J.R.R.". */
+const INITIALS = /^\p{Lu}(?:\.\p{Lu})*$/u
+/** The full stop of the last initial, then the name they stand before. */
+const A_NAME_FOLLOWS = /^\.\s+\p{Lu}/u
+
+/**
+ * The initials of a person, which end like a file of R: "J.R. Smith",
+ * "J.R.R. Tolkien". Only capitals with a name after them are read so:
+ * `x.R`, `X.R` at the end of a sentence and `"X.R"` are files.
+ */
+function areInitials(stem: string, extension: string, after: string): boolean {
+  return extension === 'R' && INITIALS.test(stem) && A_NAME_FOLLOWS.test(after)
+}
+
 function filesNamed(text: string, pattern: RegExp): string[] {
   const found: string[] = []
   for (const match of text.matchAll(pattern)) {
     const stem = match[1] ?? ''
+    const extension = match[2] ?? ''
     if (stem.includes('://') || stem.toLowerCase().startsWith('www.')) {
       continue
     }
-    // "analysis.R" is a file; the initials in "J.R. Smith" are none.
-    if (stem.length < 2 && (match[2] ?? '').toLowerCase() === 'r') {
+    if (areInitials(stem, extension, text.slice(match.index + match[0].length))) {
       continue
     }
-    const name = `${stem}.${match[2]}`
+    const name = `${stem}.${extension}`
     if (!found.some((have) => have.toLowerCase() === name.toLowerCase())) {
       found.push(name)
     }

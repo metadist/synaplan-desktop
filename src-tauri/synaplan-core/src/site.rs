@@ -8,6 +8,10 @@
 //! line into every page, so the browser refuses what a scan missed.
 //!
 //! One rule decides whether a site may open: [`SiteReport::may_open`].
+//!
+//! A browser may have a site open while a later turn writes it. So a file is
+//! fit to be loaded from the moment it is on disk, not only once the turn has
+//! ended and the folder was read: [`for_disk`].
 
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
@@ -1302,6 +1306,79 @@ pub fn seal_site(folder: &Path) -> std::io::Result<usize> {
     Ok(written)
 }
 
+// ---- What a turn puts on disk ---------------------------------------------------
+
+/// A file of a site as a turn may put it on disk, or why it does not go there.
+/// `file` is its place in the site, with `/` between the parts.
+///
+/// The check of a site runs when the model stops. Until then a browser that
+/// has the site open from an earlier turn would find whatever the model wrote:
+/// a reload, or a click on a link, loads it. So nothing waits for the check
+/// that a browser must not load:
+///
+/// - A page goes to disk with the app's line at its top. A page that cannot
+///   be sealed, because something else in it names `http-equiv`, is not
+///   written.
+/// - A drawing has no place for the line and can be opened as a document of
+///   its own. It is written only when it holds no script and loads nothing.
+/// - A style sheet, a script file and a file that loads nothing are written
+///   as they are: the line of the page decides what they may do.
+/// - A file of any other kind is not written. Opened by hand or by a link it
+///   could be a page nobody read.
+pub fn for_disk(file: &str, content: &str) -> Result<String, String> {
+    let file = file.replace('\\', "/");
+    let name = file.rsplit('/').next().unwrap_or(&file).to_string();
+    match kind_of(&file) {
+        Some(Kind::Page) => {
+            let sealed = seal_page(content);
+            if is_sealed(&sealed) {
+                Ok(sealed)
+            } else {
+                Err(format!(
+                    "{name} was not written. It names `http-equiv` outside its first line, which is the app's own: in a <meta> that sends the browser on by itself, or somewhere in its text or source. A browser could follow such a line. Write the page again without it."
+                ))
+            }
+        }
+        Some(Kind::Markup) => {
+            let found = drawing_faults(&file, content);
+            if found.is_empty() {
+                Ok(content.to_string())
+            } else {
+                Err(format!(
+                    "{name} was not written. A drawing can be opened as a page of its own, where nothing holds it back, so it holds no script and loads nothing. Found: {}. Write it again without that.",
+                    found.join("; ")
+                ))
+            }
+        }
+        Some(Kind::Style | Kind::Script) => Ok(content.to_string()),
+        None if usable(&file) => Ok(content.to_string()),
+        None => Err(format!(
+            "{name} was not written. A site holds pages (.html), style sheets (.css), drawings (.svg) and plain text (.txt, .md, .json, .csv). A file of another kind could be opened as a page that nobody checked. Write it as one of those."
+        )),
+    }
+}
+
+/// What a drawing holds that a browser must not load when the drawing is
+/// opened by itself: script, and anything from outside the folder. A link to
+/// a file that is not there is left to the check of the whole site.
+fn drawing_faults(file: &str, doc: &str) -> Vec<String> {
+    let no_files = BTreeSet::new();
+    let mut scan = Scan {
+        root: Path::new(""),
+        files: &no_files,
+        file: file.to_string(),
+        broken: BTreeSet::new(),
+        remote: BTreeSet::new(),
+        script: BTreeSet::new(),
+    };
+    scan.markup(doc);
+    let mut found: Vec<String> = scan.remote.into_iter().map(|use_| use_.found).collect();
+    if !scan.script.is_empty() {
+        found.push("script (a <script> element, an on… attribute or a javascript: address)".into());
+    }
+    found
+}
+
 /// Seal the folder, then read it. A page that could not be sealed shows in
 /// the report as a site that is not sealed.
 pub fn seal_and_check(folder: &Path) -> SiteReport {
@@ -2000,6 +2077,104 @@ tps://split.example/x.png">
         // A comment that is one: nothing in it counts.
         let report = with_page("<!-- <img src=\"https://cdn.example/a.png\"> -->");
         assert!(report.remote.is_empty());
+    }
+
+    #[test]
+    fn a_page_goes_to_disk_with_the_line_at_its_top() {
+        // Raw from the model: script, a remote sheet and a policy of its own.
+        let raw = "<!doctype html>\n<html><head>\
+<meta http-equiv=\"Content-Security-Policy\" content=\"default-src *\">\
+<link rel=\"stylesheet\" href=\"https://cdn.example/x.css\">\
+<script>fetch('https://tracker.example')</script></head><body>Oak</body></html>";
+        for name in [
+            "index.html",
+            "INDEX.HTM",
+            "team/about.html",
+            "team\\about.html",
+        ] {
+            let fit = for_disk(name, raw).unwrap();
+            assert!(is_sealed(&fit), "{name}");
+            assert!(fit.starts_with(&format!("<!doctype html>{}", policy_line())));
+            assert!(!fit.contains("default-src *"));
+            // What the line makes the browser refuse is left for the check to name.
+            assert!(fit.contains("tracker.example"));
+        }
+        // Read back and written again by the model, the page stays as it is.
+        let fit = for_disk("index.html", raw).unwrap();
+        assert_eq!(for_disk("index.html", &fit).unwrap(), fit);
+    }
+
+    #[test]
+    fn a_page_that_cannot_be_sealed_does_not_go_to_disk() {
+        for raw in [
+            // Sends the browser on, which no policy holds back.
+            "<html><head><meta http-equiv=\"refresh\" content=\"0; url=https://elsewhere.example\"></head></html>",
+            // Written where this reader sees no tag, and a browser may.
+            "<html><head><title><meta http-equiv=refresh content=0></title></head></html>",
+            // Named in the text: the page cannot be told from one that hides a line.
+            "<html><body><p>The attribute http-equiv is old.</p></body></html>",
+        ] {
+            let why = for_disk("index.html", raw).unwrap_err();
+            assert!(why.starts_with("index.html was not written."), "{why}");
+            assert!(why.contains("http-equiv"), "{why}");
+        }
+    }
+
+    #[test]
+    fn a_drawing_goes_to_disk_only_when_it_runs_and_loads_nothing() {
+        let plain = "<svg xmlns=\"http://www.w3.org/2000/svg\"><circle r=\"4\"/>\
+<image href=\"../photo.png\"/><a href=\"https://example.org\"><text>Source</text></a></svg>";
+        // Inside the folder, and a link the person follows: as it is.
+        assert_eq!(for_disk("img/logo.svg", plain).unwrap(), plain);
+
+        for (drawing, found) in [
+            ("<svg><script>alert(1)</script></svg>", "script"),
+            ("<svg onload=\"alert(1)\"></svg>", "script"),
+            ("<svg><a href=\"javascript:alert(1)\"><text>x</text></a></svg>", "script"),
+            ("<svg><image href=\"https://tracker.example/p.png\"/></svg>", "tracker.example"),
+            ("<svg><image href=\"../../secret.png\"/></svg>", "secret.png"),
+            (
+                "<svg><a href=\"#\"><set attributeName=\"href\" to=\"https://x.example\"/></a></svg>",
+                "animation",
+            ),
+        ] {
+            let why = for_disk("img/logo.svg", drawing).unwrap_err();
+            assert!(why.starts_with("logo.svg was not written."), "{why}");
+            assert!(why.contains(found), "{drawing}: {why}");
+        }
+    }
+
+    #[test]
+    fn only_a_file_the_check_covers_goes_to_disk() {
+        // Written as they are: the line of the page decides what they may do.
+        for name in [
+            "styles.css",
+            "menu.js",
+            "notes.txt",
+            "data.json",
+            "README.md",
+        ] {
+            assert_eq!(
+                for_disk(name, "anything <script>").unwrap(),
+                "anything <script>"
+            );
+        }
+        // A page under another name, a name a file system would change, no name at all.
+        for name in [
+            "page.xhtml",
+            "sitemap.xml",
+            "page.shtml",
+            "page.html.",
+            "page.html ",
+            "page.html::$DATA",
+            ".htaccess",
+            "LICENSE",
+            "sub/",
+            "",
+        ] {
+            let why = for_disk(name, "<html></html>").unwrap_err();
+            assert!(why.contains("was not written"), "{name}: {why}");
+        }
     }
 
     #[test]

@@ -120,12 +120,28 @@ describe('siteTurnFor', () => {
     }
   })
 
+  it('takes a file of R with a name of one letter for a file', () => {
+    for (const text of [
+      'Run x.R',
+      'Run "x.R"',
+      'Run X.R',
+      'Run X.R.',
+      'Source a.r, then plot the result',
+      'Run x.R. Then show me the plot.',
+      'Führe "M.R" aus',
+    ]) {
+      expect(turn({ messages: built, text })).toBeNull()
+    }
+  })
+
   it('still takes what belongs to a site as a turn about it', () => {
     for (const text of [
       'Make the headline in styles.css bigger',
       'Use logo.png in the header',
       'Make it look more like tiffany.com',
       'Add a quote by J.R. Smith',
+      'Add a quote by J.R.R. Tolkien',
+      'Zitat von J.R. Müller auf die Startseite',
       'Write it in Node.js style, but calmer',
     ]) {
       expect(turn({ messages: built, text })).toEqual({ site: site.path })
