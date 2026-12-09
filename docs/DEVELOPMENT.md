@@ -152,11 +152,16 @@ truth stays in the Synaplan repo.
 
 ## The gate
 
+**All Checks Passed** on the pull request is the gate and the one full run.
+Before a push, run the quick checks of what you changed (`AGENTS.md`, "Before
+the push"). The whole local mirror of CI is for a wide run before a risky
+push:
+
 ```bash
 make ci-local
 ```
 
-Mirrors CI exactly. Individual pieces:
+Individual pieces:
 
 ```bash
 make lint            # ESLint + Prettier
