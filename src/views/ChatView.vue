@@ -15,6 +15,7 @@ import { useChatSession } from '@/composables/useChatSession'
 import { createTurnClock, useStreamTurn } from '@/composables/useStreamTurn'
 import { useAgentTurn } from '@/composables/useAgentTurn'
 import { useFollowUps } from '@/composables/useFollowUps'
+import { useSendGate } from '@/composables/useSendGate'
 import { useChatModel } from '@/composables/useChatModel'
 import ChatComposer from '@/components/ChatComposer.vue'
 import ResearchHost from '@/components/research/ResearchHost.vue'
@@ -46,10 +47,6 @@ const threadAssistantId = ref<number | null>(null)
 const threadRef = ref<{ scrollToBottom: (force?: boolean) => Promise<void> } | null>(null)
 const composerRef = ref<{ focus: () => void; cancelTake: () => Promise<void> } | null>(null)
 const composerDrafts = new Map<string, string>()
-const showConsent = ref(false)
-const pendingText = ref('')
-/** A message is being read for what it asks: a second send waits for the first. */
-const routing = ref(false)
 /** True when Agents handed us a starter — send as a skill turn even if tiles are still loading. */
 const pendingAgent = ref(false)
 const researchAvailable = ref(false)
@@ -193,7 +190,24 @@ const agent = useAgentTurn({
   onStreamError: stream.onStreamError,
 })
 
-const followUps = useFollowUps({ messages, input, sending, send })
+/** The way of a message to its turn: what it asks is read first, and programs are asked about once. */
+const gate = useSendGate({
+  projectId,
+  messages,
+  input,
+  sending,
+  hasChatModel,
+  agentMode,
+  pendingAgent,
+  executionConsent,
+  needsFileTools: turnNeedsFileTools,
+  isSiteTurn: stream.isSiteTurn,
+  dispatch: stream.dispatchSend,
+  keepConsent: () => api.setExecutionConsent(),
+  focusComposer,
+})
+const { showConsent, send, confirmConsent, dismissConsent } = gate
+const followUps = useFollowUps({ messages, sending, send: gate.sendAside })
 
 const unlisteners: UnlistenFn[] = []
 
@@ -266,9 +280,8 @@ watch(projectId, async (next, prev) => {
     await stream.stop()
     sending.value = false
   }
-  showConsent.value = false
+  gate.drop()
   activity.value = null
-  pendingText.value = ''
   pendingAgent.value = false
   if (composerRef.value) {
     await composerRef.value.cancelTake()
@@ -307,76 +320,6 @@ function onResearchExport(text: string): void {
   input.value = text
   pendingAgent.value = true
   void send()
-}
-
-/** Done once the message is out, a question to the person came up first, or nothing was sent. */
-async function send(): Promise<void> {
-  const text = input.value.trim()
-  if (!text || sending.value || routing.value || !hasChatModel.value || !projectId.value) {
-    return
-  }
-  const useAgent = agentMode.value || pendingAgent.value || turnNeedsFileTools(text)
-  // A skill turn asks for execution consent once. Naming a file does not:
-  // list, read and write need no skill, and run_program stays behind consent.
-  if ((agentMode.value || pendingAgent.value) && !executionConsent.value) {
-    await askUnlessSite(text)
-    return
-  }
-  pendingAgent.value = false
-  void stream.dispatchSend(text, useAgent, executionConsent.value)
-}
-
-/** A website is written, not run: its turn goes out without the question about programs. */
-async function askUnlessSite(text: string): Promise<void> {
-  const sendProject = projectId.value
-  // The chat the message was written in. A new chat, or another one opened
-  // meanwhile, holds a list of its own: the message is not sent into it.
-  const chat = messages.value
-  routing.value = true
-  const site = await stream.isSiteTurn(text)
-  routing.value = false
-  if (projectId.value !== sendProject || messages.value !== chat || sending.value) {
-    return
-  }
-  if (site) {
-    // The send reads the message once more. Should it then be no site turn
-    // after all, it runs as a skill turn without programs.
-    pendingAgent.value = false
-    void stream.dispatchSend(text, true, false)
-    return
-  }
-  pendingText.value = text
-  showConsent.value = true
-}
-
-async function confirmConsent(allow: boolean): Promise<void> {
-  const text = pendingText.value
-  const sendProject = projectId.value
-  showConsent.value = false
-  pendingText.value = ''
-  if (!text || !sendProject) {
-    return
-  }
-  if (allow) {
-    try {
-      await api.setExecutionConsent()
-      executionConsent.value = true
-    } catch {
-      // If persisting fails we still proceed for this turn without exec.
-    }
-  }
-  pendingAgent.value = false
-  if (projectId.value !== sendProject) {
-    return
-  }
-  await stream.dispatchSend(text, true, allow)
-}
-
-/** Escape or a click beside the card: nothing is sent and the text stays in the composer. */
-function dismissConsent(): void {
-  showConsent.value = false
-  pendingText.value = ''
-  focusComposer()
 }
 
 function onCommandFailed(failure: unknown): void {

@@ -2115,6 +2115,51 @@ describe('ChatView', () => {
       expect(composerText(wrapper)).toBe('half a thought')
     })
 
+    it('keeps the answer and what is typed while the person is asked about programs', async () => {
+      vi.mocked(api.listSkills).mockResolvedValue([skill('docx')])
+      vi.mocked(api.sendAgentChat).mockClear()
+      const wrapper = await factory()
+      await flushPromises()
+      const consent = '[data-testid="chat-consent"]'
+      const notNow = '[data-testid="chat-consent-not-now"]'
+      // A project with skills asks once; "not now" is no lasting answer.
+      await wrapper.find('textarea').setValue('What is oak?')
+      await wrapper.findAll('button.btn-primary').at(-1)?.trigger('click')
+      await flushPromises()
+      await wrapper.get(notNow).trigger('click')
+      await flushPromises()
+      h.agentTextCb?.('A soft wood.')
+      h.agentDoneCb?.()
+      await flushPromises()
+      expect(api.sendAgentChat).toHaveBeenCalledTimes(1)
+      await wrapper.find('textarea').setValue('half a thought')
+
+      // Asked again: the question about programs comes first, and nothing has moved.
+      await wrapper.get('[data-testid="chat-next-again"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.find(consent).exists()).toBe(true)
+      expect(wrapper.text()).toContain('A soft wood.')
+      expect(composerText(wrapper)).toBe('half a thought')
+
+      // Escape sends nothing: the answer and the half-written message stay.
+      await wrapper.get(consent).trigger('keydown', { key: 'Escape' })
+      await flushPromises()
+      expect(wrapper.find(consent).exists()).toBe(false)
+      expect(api.sendAgentChat).toHaveBeenCalledTimes(1)
+      expect(wrapper.text()).toContain('A soft wood.')
+      expect(composerText(wrapper)).toBe('half a thought')
+
+      // With an answer the question goes out again, in place of the old exchange.
+      await wrapper.get('[data-testid="chat-next-again"]').trigger('click')
+      await flushPromises()
+      await wrapper.get(notNow).trigger('click')
+      await flushPromises()
+      expect(api.sendAgentChat).toHaveBeenCalledTimes(2)
+      expect(wrapper.text()).not.toContain('A soft wood.')
+      expect(wrapper.findAll('.msg.user')).toHaveLength(1)
+      expect(composerText(wrapper)).toBe('half a thought')
+    })
+
     it('offers to check the sources only in a project that searches the web', async () => {
       const web = { ...plain, webSearch: true }
       const wrapper = await factory(web, [web])

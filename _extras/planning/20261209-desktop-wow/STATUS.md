@@ -735,9 +735,6 @@ Limits, said plainly:
   yet.
 - A next step is a sentence sent as the person's message. The model reads
   it like any other; nothing else tells it what "shorter" means.
-- "Ask again" in a project with skills that has no consent yet brings up
-  the consent dialog first; the old answer then stays, and the question
-  stands a second time under it once the person has answered.
 - With scroll anchoring off, a person who reads further up sees the text
   move once when something above it changes its height. That happens at
   the end of a turn, when the steps of the answer fold.
@@ -746,3 +743,51 @@ Limits, said plainly:
 
 Commands at the head of this step: `npx vitest run` 514 tests in 59 files; `npm
 run lint`; `npm run type-check`; `npm run build`. No Rust file changed.
+
+### W5, first part, after its review
+
+The review found four points. All four are taken.
+
+- **A row that borrowed the composer.** "Ask again" and a next step wrote
+  their text into the composer, sent it, and gave the person's own text
+  back afterwards. Whenever the message did not go out at once, the own
+  text was lost: with no Chat model set, and behind the question about
+  programs, whatever its answer. A switch of the project in that moment
+  also put the borrowed text away as the draft of the project left. A
+  message from the row now never touches the composer
+  (`useSendGate.sendAside`).
+- **An exchange put into the wrong chat.** "Ask again" took the last
+  exchange out first and put it back when the question did not go out. With
+  a switch of the project while the message was read, it was put back into
+  the chat of the other project. Nothing is taken out ahead any more: the
+  old exchange leaves in the moment the turn starts, so there is nothing to
+  put back. The limit of the first part, that the old answer stayed next to
+  the new one behind the question about programs, is gone with it.
+- **A chat switch while a message is read** was already fixed in W4 (#64,
+  `3ca435d`); this branch holds it by merge. The answer to the question
+  about programs is held to the same rule now: it is dropped when the chat
+  on screen is no longer the one the message was written in.
+- **A project folder or an `out` that leads elsewhere** belongs to W4 and
+  is fixed there (#64, `33a4f98`).
+
+The way of a message to its turn moved out of the view into one place,
+`src/composables/useSendGate.ts`, with tests of its own: from the composer
+or from the row, read first where the project has skills, asked about
+programs once, and sent only into the chat it was written in.
+`ChatView.vue` went from 577 lines to 520.
+
+Walked again in Chromium against the stand-in, the five steps above and a
+sixth in a project with a skill and no answer about programs yet: with
+"half a thought" typed, "Ask again" brings the question up while the answer
+and the typed text stay; Escape sends nothing and both still stand; with
+"Not now" the question goes out again, one answer replaces the other and
+the question stands once; "As a table" behind the same question, dismissed,
+leaves the typed text and the chat as they were. No error on the console.
+
+Limit that stays: "not now" is no lasting answer, so a project with skills
+asks about programs again at the next skill turn, also when that turn is
+"Ask again".
+
+Commands: `npx vitest run` 533 tests in 60 files; `npm run lint`; `npm run
+type-check`. No Rust file changed in this step; `cargo test -p
+synaplan-core` is at 410 tests with the merge of W4.
