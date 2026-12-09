@@ -56,13 +56,15 @@ fn view(folder: &Path, report: SiteReport) -> SiteView {
 }
 
 /// The site a path belongs to. Only a path inside a project's `out/sites`
-/// names one, whatever the window sends.
+/// names one, whatever the window sends. A project whose folder or whose
+/// `out` is a link to another place has no site: reading, sealing and opening
+/// all start here, so none of them reaches through such a link.
 fn site_of(state: &AppState, path: &str) -> Result<PathBuf, CommandError> {
     let store = state.project_store();
     let out_dirs: Vec<PathBuf> = store
         .list_projects()?
         .iter()
-        .map(|project| store.out_dir(project))
+        .filter_map(|project| store.own_out_dir(project))
         .collect();
     site::site_folder(&out_dirs, Path::new(path.trim())).ok_or_else(|| {
         CommandError::new(
