@@ -41,16 +41,68 @@ const FOLDER_PHRASES = [
   'çıktı kutusu',
 ]
 
-const EXTENSION_PATTERN = new RegExp(
-  `(?:^|[\\s"'“”«»(\\[])([^\\s"'()[\\]<>]+)\\.(${FILE_EXTENSIONS.join('|')})(?=$|[\\s"'.,;:!?)\\]])`,
-  'gi',
-)
+/**
+ * Files that are run or analysed: programs and data. A message that names one
+ * is other work than a website (`siteTurnFor`). They are no signal for the
+ * file tools: those read documents, and a program runs with a skill.
+ */
+const WORK_EXTENSIONS = [
+  'py',
+  'ipynb',
+  'r',
+  'rmd',
+  'jl',
+  'sql',
+  'sh',
+  'bat',
+  'ps1',
+  'parquet',
+  'feather',
+  'arrow',
+  'tsv',
+  'jsonl',
+  'ndjson',
+  'geojson',
+  'sqlite',
+  'db',
+  'sav',
+  'dta',
+  'rds',
+  'npy',
+  'npz',
+  'pkl',
+  'h5',
+  'hdf5',
+  'mat',
+  'zip',
+  'gz',
+  'log',
+] as const
+
+/** A file name with one of these endings, as a word of its own in a text. */
+function fileNamePattern(extensions: readonly string[]): RegExp {
+  return new RegExp(
+    `(?:^|[\\s"'“”«»(\\[])([^\\s"'()[\\]<>]+)\\.(${extensions.join('|')})(?=$|[\\s"'.,;:!?)\\]])`,
+    'gi',
+  )
+}
+
+const EXTENSION_PATTERN = fileNamePattern(FILE_EXTENSIONS)
+const ANY_FILE_PATTERN = fileNamePattern([...FILE_EXTENSIONS, ...WORK_EXTENSIONS])
 
 export function namedFiles(text: string): string[] {
+  return filesNamed(text, EXTENSION_PATTERN)
+}
+
+function filesNamed(text: string, pattern: RegExp): string[] {
   const found: string[] = []
-  for (const match of text.matchAll(EXTENSION_PATTERN)) {
+  for (const match of text.matchAll(pattern)) {
     const stem = match[1] ?? ''
     if (stem.includes('://') || stem.toLowerCase().startsWith('www.')) {
+      continue
+    }
+    // "analysis.R" is a file; the initials in "J.R. Smith" are none.
+    if (stem.length < 2 && (match[2] ?? '').toLowerCase() === 'r') {
       continue
     }
     const name = `${stem}.${match[2]}`
@@ -100,9 +152,11 @@ export function latestSite(messages: ReadonlyArray<WithCards>): string | null {
  * or the one it speaks of as being there. The second is the site this chat
  * built, and a new one only in a chat that built none. After that, the chat
  * is about its site: every later message is a turn about it, unless it asks
- * for a file of another kind or names a file that is no page. Skills make no
- * difference: a project with skills runs every turn with them, and a site is
- * written, not run. Other work has a chat of its own.
+ * for a file of another kind or names a file that is no page: a document, a
+ * program or a data file. That message is a turn like in any other chat.
+ * For the rest skills make no difference: a project with skills runs every
+ * turn with them, and a site is written, not run. Other work that names no
+ * file has a chat of its own.
  */
 export function siteTurnFor(input: {
   kind: string | null
@@ -122,7 +176,7 @@ export function siteTurnFor(input: {
   if (!earlier) {
     return null
   }
-  const files = namedFiles(input.text)
+  const files = filesNamed(input.text, ANY_FILE_PATTERN)
   const namesOtherFiles = files.some((name) => !/\.html?$/i.test(name))
   if (namesOtherFiles || refersToProjectFolder(input.text)) {
     return null
