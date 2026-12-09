@@ -715,6 +715,17 @@ write:
   (`generation::requested_kind`), where the tests of CI hold it. Core is
   at 418 tests.
 
+A seventh look, from the review of the fifth:
+
+- **A file of R with a short name.** To keep "J.R. Smith" from being a
+  file, every name of one letter before `.R` was thrown out, and "Run x.R"
+  in a chat with a site went to the site turn, which runs nothing. Now
+  only initials are left out: capitals with full stops between them and a
+  name after them. That also catches "J.R.R. Tolkien", which the first
+  rule took for a file. Not seen: "Run X.R. Then plot it", where a file
+  with a capital for a name ends one sentence and the next begins. The
+  window is at 474 tests.
+
 Limits, said plainly, where they changed:
 
 - A site has no script. A menu that needs it is built with `details`,

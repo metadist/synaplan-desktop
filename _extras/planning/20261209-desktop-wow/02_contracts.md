@@ -349,7 +349,10 @@ message in a chat that built a site is a change of that site too
 kind of request, names a file that is no part of a site (a document, a
 program such as `analyze.py`, a data file such as `data.parquet`), or
 speaks of the project's folder. Such a message is a turn like in any
-other chat, with the project's skills where it has them.
+other chat, with the project's skills where it has them. The initials of
+a person end like a file of R and are none: capitals with full stops and
+a name after them ("J.R. Smith", "J.R.R. Tolkien"). `x.R`, `"X.R"` and
+`X.R` at the end of a sentence are files.
 
 - Folder: `<project>/out/sites/<slug>/`, slug from the first words of the
   request, made unique with `-2`, `-3`, up to `-999`. A name held by
