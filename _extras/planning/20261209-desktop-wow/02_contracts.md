@@ -180,7 +180,7 @@ comes from a table in the app:
 | Shown | Rule |
 | ----- | ---- |
 | Place | `local` reads "own machines", with the country when the row names one. Otherwise the country's name in the language of the window. Neither: "not published" |
-| "Europe" filter | `country` is a member of the European Union, Iceland, Liechtenstein, Norway, Switzerland, the United Kingdom, or `EU`. A local model passes only when its row names such a country |
+| "Europe" filter | `country` is a member of the European Union or of the European Economic Area (Iceland, Liechtenstein, Norway), or `EU`; the same list as the parrot's `europe` in §5. Switzerland and the United Kingdom are not in it. A local model passes only when its row names such a country |
 | "Own machines" filter | `local` is true, with or without a country |
 | Cost | Only for `per1M` in and out: the cost of reading ten pages and writing one, a page being 670 units of the price list. 0 is "free", under 0.01 USD "low", under 0.05 USD "medium", from there "high". Another unit: "not priced by the amount of text". `priceKnown` false: "no price published" |
 | Speed | From 30 words a second "fast", under 10 "slow", between them "steady". Shown for Chat models only. No counted turn: "not measured yet" |

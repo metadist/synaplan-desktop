@@ -515,7 +515,7 @@
         "images": "Görselleri okur"
       },
       "filterHint": {
-        "europe": "Avrupa Birliği, İzlanda, Lihtenştayn, Norveç, İsviçre ve Birleşik Krallık",
+        "europe": "Avrupa Birliği üyesi bir ülke, İzlanda, Lihtenştayn veya Norveç",
         "ownMachines": "Çalışma alanını işletenin makinelerinde çalışır",
         "lowCost": "Ücretsiz veya on sayfa okuyup bir sayfa yazmak için bir ABD sentinden az",
         "fastHere": "Bu bilgisayarda saniyede otuz veya daha fazla kelimeyle yanıt verdi",

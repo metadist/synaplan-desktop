@@ -515,7 +515,7 @@
         "images": "Reads images"
       },
       "filterHint": {
-        "europe": "The European Union, Iceland, Liechtenstein, Norway, Switzerland and the United Kingdom",
+        "europe": "A member of the European Union, Iceland, Liechtenstein or Norway",
         "ownMachines": "Runs on the machines of whoever runs your workspace",
         "lowCost": "Free, or under one US cent to read ten pages and write one",
         "fastHere": "Answered with thirty words a second or more on this computer",

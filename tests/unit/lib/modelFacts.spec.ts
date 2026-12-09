@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CatalogEntry, SpeedFigures } from '@/services/tauri'
 import {
+  EUROPE,
   PRICE_HIGH_FROM,
   PRICE_LOW_BELOW,
   SPEED_FAST_FROM,
@@ -89,6 +90,17 @@ describe('the Europe and own-machines filters', () => {
     for (const dropped of [usa, localInUsa, localNowhere, noPlace]) {
       expect(inEurope(dropped)).toBe(false)
     }
+  })
+
+  it('Europe is the European Union and the European Economic Area, no more', () => {
+    for (const code of ['AT', 'IE', 'PL', 'SE', 'IS', 'LI', 'NO', 'EU']) {
+      expect(inEurope(entry('a:b:chat', { country: code }))).toBe(true)
+    }
+    // In Europe on the map, outside the list: the card names the country instead.
+    for (const code of ['CH', 'GB', 'UA', 'TR']) {
+      expect(inEurope(entry('a:b:chat', { country: code }))).toBe(false)
+    }
+    expect(EUROPE.size).toBe(31)
   })
 
   it('own machines keeps every local model, with or without a country', () => {

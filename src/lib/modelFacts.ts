@@ -8,15 +8,15 @@ import type { CatalogEntry, SpeedFigures } from '@/services/tauri'
  */
 
 /**
- * The countries the "Europe" filter keeps: the European Union and the three
- * other states of the European Economic Area, Switzerland and the United
- * Kingdom, and `EU` for a model the workspace places in the Union as a whole.
+ * The countries the "Europe" filter keeps (`02_contracts.md` §5): the members
+ * of the European Union, the three other states of the European Economic
+ * Area, and `EU` for a model the workspace places in the Union as a whole.
+ * Switzerland and the United Kingdom are not in it; the card names them.
  */
 export const EUROPE: ReadonlySet<string> = new Set([
   ...['AT', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'HU'],
   ...['IE', 'IT', 'LT', 'LU', 'LV', 'MT', 'NL', 'PL', 'PT', 'RO', 'SE', 'SI', 'SK'],
   ...['IS', 'LI', 'NO'],
-  ...['CH', 'GB'],
   'EU',
 ])
 

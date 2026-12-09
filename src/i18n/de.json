@@ -515,7 +515,7 @@
         "images": "Liest Bilder"
       },
       "filterHint": {
-        "europe": "Europäische Union, Island, Liechtenstein, Norwegen, Schweiz und Vereinigtes Königreich",
+        "europe": "Ein Mitglied der Europäischen Union, Island, Liechtenstein oder Norwegen",
         "ownMachines": "Läuft auf den Rechnern derer, die deinen Arbeitsbereich betreiben",
         "lowCost": "Kostenlos oder unter einem US-Cent, um zehn Seiten zu lesen und eine zu schreiben",
         "fastHere": "Hat auf diesem Computer mit mindestens dreißig Wörtern pro Sekunde geantwortet",

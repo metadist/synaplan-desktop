@@ -140,7 +140,8 @@ workspace is listed while it runs; nothing in the app changes for that.
 A model now says where it runs, what it costs, how good it is and how fast
 it answered on this computer, or says that the workspace does not publish
 it. `02` §4 has the rules: what counts as a measured turn, the "Europe"
-list, the cost of "ten pages read, one written" and its three bands.
+list (European Union and European Economic Area, as in §5), the cost of
+"ten pages read, one written" and its three bands.
 
 - Models: under each pick stands its card. "Compare models" opens every
   model of that use with the same card, a search by name and the filters
