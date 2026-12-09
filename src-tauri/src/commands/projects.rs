@@ -84,6 +84,7 @@ pub(crate) fn turn_context_for(
         // model takes it (`ModelCatalog::effort_for`).
         effort: None,
         exact_model: false,
+        context_off: false,
     })
 }
 

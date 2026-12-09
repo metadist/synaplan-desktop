@@ -63,6 +63,11 @@ pub const HEADER_RAG_GROUP_KEY: &str = "x-synaplan-rag-group-key";
 pub const HEADER_MEMORIES: &str = "x-synaplan-memories";
 /// The only value this app sends for [`HEADER_MEMORIES`].
 pub const MEMORIES_OFF: &str = "off";
+/// Header that keeps out of one call what the workspace would add by itself:
+/// passages it finds in the account's files, and its memories.
+pub const HEADER_CONTEXT: &str = "x-synaplan-context";
+/// The only value this app sends for [`HEADER_CONTEXT`].
+pub const CONTEXT_OFF: &str = "off";
 /// Header that asks the gateway to say what it does while a turn runs: a
 /// `synaplan_activity` event before and after every call it makes itself.
 pub const HEADER_ACTIVITY: &str = "x-synaplan-activity";
@@ -100,6 +105,11 @@ pub struct TurnContext {
     /// that was promised to one provider: a workspace may hold another model
     /// under the provider's id alone, by an alias its operator set.
     pub exact_model: bool,
+    /// The workspace adds nothing of its own to the call. A workspace whose
+    /// operator turned context on searches the account's files for every
+    /// call that names no knowledge folder, and adds the passages it finds.
+    /// For a call that is said to carry nothing of the person's work.
+    pub context_off: bool,
 }
 
 impl TurnContext {
@@ -141,6 +151,9 @@ impl TurnContext {
         }
         if let Some(key) = self.rag_group_key.as_deref().filter(|k| !k.is_empty()) {
             out.push((HEADER_RAG_GROUP_KEY, key.to_string()));
+        }
+        if self.context_off {
+            out.push((HEADER_CONTEXT, CONTEXT_OFF.to_string()));
         }
         out
     }
@@ -889,6 +902,31 @@ data: {{\"type\":\"message_stop\"}}\n\n"
         assert!(pinned.headers().contains(&no_memories[0]));
         assert!(pinned.headers().contains(&no_memories[1]));
         assert_eq!(HEADER_MEMORIES, "x-synaplan-memories");
+    }
+
+    #[test]
+    fn only_a_call_that_says_so_tells_the_workspace_to_add_nothing() {
+        let context_off = (HEADER_CONTEXT, "off".to_string());
+        assert_eq!(HEADER_CONTEXT, "x-synaplan-context");
+
+        // A project turn names its knowledge folder and wants it searched.
+        let project = TurnContext {
+            rag_group_key: Some("DESKTOP:p".into()),
+            ..TurnContext::model("m")
+        };
+        assert!(!project.headers().contains(&context_off));
+        assert!(!TurnContext::default().headers().contains(&context_off));
+
+        let bare = TurnContext {
+            context_off: true,
+            ..TurnContext::model("m")
+        };
+        assert!(bare.headers().contains(&context_off));
+        // Asked again under another name, the call still says so.
+        assert!(bare
+            .renamed("other".into())
+            .headers()
+            .contains(&context_off));
     }
 
     #[test]

@@ -10,7 +10,7 @@ use std::time::Duration;
 use synaplan_core::catalog::{fetch_catalog_within, CatalogError, ModelCatalog};
 use synaplan_core::config::DesktopConfig;
 use synaplan_core::consultant::{self, Advice, Answers, Shown};
-use synaplan_core::messages::{self, ChatMessage, TurnContext};
+use synaplan_core::messages::{self, ChatMessage};
 use synaplan_core::speed::SpeedBook;
 use tauri::{AppHandle, State};
 
@@ -112,11 +112,9 @@ pub async fn parrot_ask(
     let system = consultant::question_prompt(&catalog, &speed, &answers, &team, &language);
     // By its key: the card names the provider the question goes to, and
     // another provider may offer a model under the same id. With a chosen
-    // place the question is asked under no other name at all.
-    let ctx = TurnContext {
-        exact_model: consultant::question_stays_with_its_provider(&answers),
-        ..TurnContext::model(asked.id.clone())
-    };
+    // place the question is asked under no other name at all. The workspace
+    // is told to add nothing of its own, so the note under the question holds.
+    let ctx = consultant::question_turn(&asked.id, &answers);
     let ask = [ChatMessage {
         role: "user".into(),
         content: question.clone(),

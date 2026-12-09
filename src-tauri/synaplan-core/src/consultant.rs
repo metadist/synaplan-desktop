@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::catalog::{CatalogEntry, ModelCatalog, ModelFacts, EFFORT_LEVELS};
+use crate::messages::TurnContext;
 use crate::projects::ModelSlot;
 use crate::speed::SpeedFigures;
 
@@ -401,6 +402,20 @@ pub fn question_stays_with_its_provider(answers: &Answers) -> bool {
     answers.place.is_some_and(|place| place != Place::Anywhere)
 }
 
+/// What a question to the consultant carries besides its text: the model by
+/// its key, and the word that the workspace adds nothing of its own. The card
+/// says that the model gets the question, the three answers and the list of
+/// models, and nothing from the project. A workspace whose operator turned
+/// context on would otherwise search the account's files for the question
+/// and hand the model the passages it finds.
+pub fn question_turn(model_key: &str, answers: &Answers) -> TurnContext {
+    TurnContext {
+        exact_model: question_stays_with_its_provider(answers),
+        context_off: true,
+        ..TurnContext::model(model_key)
+    }
+}
+
 /// The question as it is sent: trimmed, one line breaks kept, cut at
 /// [`MAX_QUESTION_CHARS`]. `None` when nothing is left to ask.
 pub fn clean_question(raw: &str) -> Option<String> {
@@ -781,6 +796,33 @@ mod tests {
             Place::Anywhere
         ))));
         assert!(!question_stays_with_its_provider(&with(None)));
+    }
+
+    #[test]
+    fn a_question_tells_the_workspace_to_add_nothing_of_its_own() {
+        let with = |place: Option<Place>| Answers {
+            place,
+            ..Answers::default()
+        };
+        let context_off = ("x-synaplan-context", "off".to_string());
+        // Whatever the answers are: the note under the question holds for
+        // every question.
+        for place in [
+            None,
+            Some(Place::Anywhere),
+            Some(Place::Europe),
+            Some(Place::Own),
+        ] {
+            let turn = question_turn("acme:swift:chat", &with(place));
+            assert_eq!(turn.model.as_deref(), Some("acme:swift:chat"));
+            assert!(turn.headers().contains(&context_off));
+            // No folder and no Assistant of a project ride along either.
+            assert_eq!(turn.rag_group_key, None);
+            assert_eq!(turn.agent_id, None);
+            assert_eq!(turn.effort, None);
+        }
+        assert!(question_turn("acme:swift:chat", &with(Some(Place::Europe))).exact_model);
+        assert!(!question_turn("acme:swift:chat", &with(None)).exact_model);
     }
 
     #[test]

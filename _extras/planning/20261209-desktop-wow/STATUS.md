@@ -434,13 +434,23 @@ What the app cannot see is a model the workspace holds but does not list.
 The whole of this belongs in the workspace: a key should be looked up among
 all its models, not only the ones it shipped with. Noted for the owner.
 
+A fourth look was at the note under the question, "Nothing from this
+project is sent". The app sent nothing, but a workspace whose operator
+turned context on searches the account's files for every call that names
+no knowledge folder, and adds the passages it finds to what the model
+reads. A project turn names its folder, so only the question was open to
+this. It now tells the workspace to add nothing of its own
+(`x-synaplan-context: off`, `consultant::question_turn`). The workspace
+reads that word before it searches, and then adds nothing.
+
 Not walked in the window: nothing on screen changes. Held by tests against
 a scripted workspace: the key alone when it is known; the id after a
 refusal when one provider lists it; the refusal when two do, when the model
 is gone, when the list does not come, when the id is refused too, and when
 the turn was promised to one provider; and the later rounds of a skill
-turn.
+turn. Held by tests of the headers: every question carries the word,
+whatever the answers are, and a project turn does not.
 
 Commands at the head of this step: `npx vitest run` 436 tests in 52 files;
-`cargo test -p synaplan-core` 366 tests; `cargo clippy --workspace
+`cargo test -p synaplan-core` 368 tests; `cargo clippy --workspace
 --all-targets -- -D warnings`; `make guard-no-shell`.
