@@ -104,4 +104,37 @@ describe('siteTurnFor', () => {
     expect(turn({ messages: built, text: 'Compare index.html with notes.md' })).toBeNull()
     expect(turn({ messages: built, text: 'What is in the project folder?' })).toBeNull()
   })
+
+  it('leaves a turn about a program or a data file alone', () => {
+    // These are run or analysed: a site turn offers neither skills nor programs.
+    for (const text of [
+      'Run analyze.py',
+      'Analyse data.parquet',
+      'Plot the columns of survey.tsv with analysis.R',
+      'Führe auswertung.ipynb aus',
+      'Was steht in export.sqlite?',
+      'Unzip photos.zip',
+      'Check "server.log" for errors',
+    ]) {
+      expect(turn({ messages: built, text })).toBeNull()
+    }
+  })
+
+  it('still takes what belongs to a site as a turn about it', () => {
+    for (const text of [
+      'Make the headline in styles.css bigger',
+      'Use logo.png in the header',
+      'Make it look more like tiffany.com',
+      'Add a quote by J.R. Smith',
+      'Write it in Node.js style, but calmer',
+    ]) {
+      expect(turn({ messages: built, text })).toEqual({ site: site.path })
+    }
+  })
+
+  it('does not let a program or a data file switch the file tools on', () => {
+    // Those read documents. A program runs with a skill, in a project that has one.
+    expect(turnNeedsFileTools('Run analyze.py')).toBe(false)
+    expect(turnNeedsFileTools('Analyse data.parquet')).toBe(false)
+  })
 })

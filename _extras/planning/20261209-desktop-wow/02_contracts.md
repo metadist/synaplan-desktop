@@ -322,11 +322,29 @@ new site, a pointing word (the, my, this, die, unsere, el, mi, le, mon, bu,
 words leave it open it is a new one: a second folder loses nothing, and a
 site changed by mistake does.
 
+A sentence that says not to asks for no site (`site_request.rs`). The word
+of saying no has to stand at the verb or at the website:
+
+| Where | Examples | Not meant |
+| ----- | -------- | --------- |
+| One or two words before the verb, no comma in between | "do **not** create", "do**n't** just build", "**never** make", "**no** crear", "**ne pas** créer", "**ne** crée pas" | "**No,** create a website", "If **not,** create a website" |
+| Right after the verb | "erstelle **nicht** noch eine", "erstelle bitte **nicht**" | "make a **not** too loud website" |
+| Before the website, with the website or its article next | "**no** website", "**keine** neue Webseite", "a logo, **not** a website", "**ohne** eine Webseite" | "a **no**-frills website" |
+| German, right after the website | "mach die Webseite **nicht** blau" | "un site web **pas** trop chargé" |
+| Between the website and the verb at the end | "die Webseite bitte **nicht** erstellen", "web sitesi **yapma**, bir logo yap", "web sitesi **değil**" | |
+
+The verb next to the website decides: where that one is taken back, no
+verb further away makes the site instead.
+
 It is a rule of words and has the limits of one: "make my website faster"
-in a new chat builds a site. Any other message in a chat that built a site
-is a change of that site too (`siteTurnFor` in `src/lib/turnRouting.ts`),
-unless the message is another kind of request, names a file that is not a
-page, or speaks of the project's folder.
+in a new chat builds a site, and "do not, under any circumstances, create
+a website" does too, because the "not" is too far from its verb. Any other
+message in a chat that built a site is a change of that site too
+(`siteTurnFor` in `src/lib/turnRouting.ts`), unless the message is another
+kind of request, names a file that is no part of a site (a document, a
+program such as `analyze.py`, a data file such as `data.parquet`), or
+speaks of the project's folder. Such a message is a turn like in any
+other chat, with the project's skills where it has them.
 
 - Folder: `<project>/out/sites/<slug>/`, slug from the first words of the
   request, made unique with `-2`, `-3`, up to `-999`. A name held by
