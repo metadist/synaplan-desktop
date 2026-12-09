@@ -38,7 +38,15 @@ function gate(setup: Setup = {}) {
     input.value = ''
     sending.value = true
   })
-  const keepConsent = vi.fn(async () => undefined)
+  /** Set by a test to decide when the yes is written down. */
+  const writing: { done: (() => void) | null; slow: boolean } = { done: null, slow: false }
+  const keepConsent = vi.fn(() =>
+    writing.slow
+      ? new Promise<void>((done) => {
+          writing.done = done
+        })
+      : Promise.resolve(),
+  )
   const focusComposer = vi.fn()
   const made = useSendGate({
     projectId,
@@ -79,6 +87,7 @@ function gate(setup: Setup = {}) {
     focusComposer,
     read,
     through,
+    writing,
   }
 }
 
@@ -161,6 +170,38 @@ describe('useSendGate', () => {
         { text: 'Build a website for a bakery', useAgent: true, allowExec: false },
       ])
       expect(g.pendingAgent.value).toBe(false)
+    })
+
+    it('lets no other message pass while the yes is written down', async () => {
+      const g = gate({ typed: 'Chart it', skills: true })
+      await g.through(g.send())
+      g.writing.slow = true
+      const answered = g.confirmConsent(true)
+      // The dialog is gone and the turn has not started.
+      expect(g.showConsent.value).toBe(false)
+      expect(g.routing.value).toBe(true)
+
+      // A click on the row in that moment: no second question, nothing sent.
+      await g.sendAside('Show that as a table.', null)
+      expect(g.isSiteTurn).toHaveBeenCalledTimes(1)
+      expect(g.showConsent.value).toBe(false)
+      expect(g.sent).toEqual([])
+
+      g.writing.done?.()
+      await answered
+      expect(g.routing.value).toBe(false)
+      expect(g.sent).toEqual([{ text: 'Chart it', useAgent: true, allowExec: true }])
+    })
+
+    it('opens the gate again when the yes cannot be written down', async () => {
+      const g = gate({ typed: 'Chart it', skills: true })
+      g.keepConsent.mockRejectedValueOnce(new Error('disk full'))
+      await g.through(g.send())
+      await g.confirmConsent(true)
+      expect(g.routing.value).toBe(false)
+      // The turn still runs, and the question comes again next time.
+      expect(g.sent).toEqual([{ text: 'Chart it', useAgent: true, allowExec: true }])
+      expect(g.executionConsent.value).toBe(false)
     })
 
     it('lets a second send wait while the first is read', async () => {

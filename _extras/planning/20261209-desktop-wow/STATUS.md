@@ -791,3 +791,28 @@ asks about programs again at the next skill turn, also when that turn is
 Commands: `npx vitest run` 533 tests in 60 files; `npm run lint`; `npm run
 type-check`. No Rust file changed in this step; `cargo test -p
 synaplan-core` is at 410 tests with the merge of W4.
+
+A second review of that head found two more points. Both are taken.
+
+- **A gate that opened while the yes was written down.** After "Allow" the
+  dialog was gone and the turn had not started while the answer was saved.
+  A click on the row in that moment could bring up a second question, and
+  the first turn would have started underneath it. The gate stays held
+  until the answer is saved, and opens again when saving fails.
+- **A message that grows after its turn.** The preview of a site loads
+  after the turn is over, and it is 360 px tall. With the browser's
+  scroll anchoring off, nothing kept the end in view: the newest content
+  slid below the window while the view still counted as following, so
+  "Jump to latest" did not appear either. The height of every message is
+  now watched (`ResizeObserver`, with the messages that join later), and
+  while the person is at the end the view follows that too. Further up it
+  stays, as before.
+
+Tried in Chromium, with a card of 360 px put into the last answer after
+its turn: without the change the view stood 365 px short of the end
+(1423 of 1788) and no button was shown; with it the view is at the end,
+and a second card while reading further up moves nothing. The six steps
+of the walk pass unchanged.
+
+Commands: `npx vitest run` 540 tests in 60 files; `npm run lint`; `npm run
+type-check`.

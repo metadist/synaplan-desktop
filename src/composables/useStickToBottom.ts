@@ -17,6 +17,11 @@ const NEAR_THE_END = 48
  * (`overflow-anchor: none`). With it on, a browser moves the view up by
  * itself when something above it loses height, and that move would count
  * as the person's.
+ *
+ * With anchoring off, nothing keeps the end in view when a message changes
+ * its height by itself after it was drawn: a preview that loads, a picture
+ * that arrives. So the height of every message is watched, and while the
+ * person is at the end the view follows that too.
  */
 export function useStickToBottom(list: Ref<HTMLElement | null>) {
   const following = ref(true)
@@ -66,17 +71,60 @@ export function useStickToBottom(list: Ref<HTMLElement | null>) {
     }
   }
 
+  /** A message changed its height by itself: while following, stay at the end. */
+  function follow(): void {
+    const el = list.value
+    if (!el) {
+      return
+    }
+    // A move of the person may not have been reported yet.
+    look()
+    if (following.value) {
+      el.scrollTop = el.scrollHeight
+      lastTop = el.scrollTop
+    }
+  }
+
+  let heights: ResizeObserver | null = null
+  let messages: MutationObserver | null = null
+
+  /** Watch the height of every message of `el`, also of those that join later. */
+  function watchHeights(el: HTMLElement | null): void {
+    heights?.disconnect()
+    messages?.disconnect()
+    heights = null
+    messages = null
+    if (!el || typeof ResizeObserver === 'undefined' || typeof MutationObserver === 'undefined') {
+      return
+    }
+    const sizes = new ResizeObserver(follow)
+    const watchAll = (): void => {
+      sizes.disconnect()
+      for (const message of Array.from(el.children)) {
+        sizes.observe(message)
+      }
+    }
+    heights = sizes
+    messages = new MutationObserver(watchAll)
+    messages.observe(el, { childList: true })
+    watchAll()
+  }
+
   watch(
     list,
     (el, old) => {
       old?.removeEventListener('scroll', look)
       el?.addEventListener('scroll', look, { passive: true })
       lastTop = el?.scrollTop ?? 0
+      watchHeights(el)
     },
     // As soon as the list is there: a scroll right after it is drawn counts.
     { immediate: true, flush: 'sync' },
   )
-  onUnmounted(() => list.value?.removeEventListener('scroll', look))
+  onUnmounted(() => {
+    list.value?.removeEventListener('scroll', look)
+    watchHeights(null)
+  })
 
   return { following, scrollToBottom }
 }

@@ -39,7 +39,10 @@ export function useSendGate(deps: {
   focusComposer: () => void
 }) {
   const showConsent = ref(false)
-  /** A message is being read for what it asks: a second send waits for the first. */
+  /**
+   * The gate is held for one message: it is being read for what it asks, or
+   * the person's yes to programs is being written down. Any other send waits.
+   */
   const routing = ref(false)
   /** The message the question about programs is about. */
   let waiting: Outgoing | null = null
@@ -143,11 +146,17 @@ export function useSendGate(deps: {
       return
     }
     if (allow) {
+      // The dialog is gone and no turn runs yet: without the hold, a click on
+      // the row could bring up a second question, and this turn would start
+      // underneath it.
+      routing.value = true
       try {
         await deps.keepConsent()
         deps.executionConsent.value = true
       } catch {
         // If persisting fails we still proceed for this turn.
+      } finally {
+        routing.value = false
       }
     }
     deps.pendingAgent.value = false
