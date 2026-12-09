@@ -294,6 +294,18 @@ pub fn build_system_prompt(
     s
 }
 
+/// What the window shows beside the kind of a step: the file or the program
+/// the call is about. Never a sentence; the window words the step itself.
+pub fn tool_step_detail(name: &str, input: &Value) -> Option<String> {
+    let text = |key: &str| input.get(key).and_then(Value::as_str).unwrap_or("");
+    let detail = match name {
+        "list_files" | "read_file" | "write_file" => short_path(text("path")),
+        "run_program" => program_name(text("command")),
+        _ => return None,
+    };
+    (!detail.is_empty()).then_some(detail)
+}
+
 pub fn tool_start_summary(name: &str, input: &Value) -> String {
     match name {
         "list_files" => format!(
@@ -562,6 +574,33 @@ fn program_name(command: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_step_shows_the_file_or_the_program_and_never_an_argument() {
+        assert_eq!(
+            tool_step_detail(
+                "write_file",
+                &json!({ "path": "out/sites/shop/index.html", "content": "<html>" })
+            ),
+            Some("index.html".to_string())
+        );
+        assert_eq!(
+            tool_step_detail("read_file", &json!({ "path": "notes/plan.md" })),
+            Some("plan.md".to_string())
+        );
+        assert_eq!(
+            tool_step_detail(
+                "run_program",
+                &json!({ "command": "python run.py --to team@nordlicht.example --subject secret" })
+            ),
+            Some("python".to_string())
+        );
+        assert_eq!(tool_step_detail("list_files", &json!({ "path": "" })), None);
+        assert_eq!(
+            tool_step_detail("web_search", &json!({ "query": "x" })),
+            None
+        );
+    }
 
     #[test]
     fn run_program_log_line_carries_no_argument_values() {

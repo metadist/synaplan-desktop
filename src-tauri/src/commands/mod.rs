@@ -23,7 +23,7 @@ pub(crate) use synaplan_core::agent_tools::{
 };
 use synaplan_core::agent_tools::{
     file_exists_in, files_written_since, prompt_today_local, snapshot_files, tool_log_line,
-    tool_start_summary,
+    tool_start_summary, tool_step_detail,
 };
 use synaplan_core::catalog;
 use synaplan_core::config::{DesktopConfig, UiPrefs};
@@ -38,6 +38,7 @@ use synaplan_core::platform::secret_store::SecretStore;
 use synaplan_core::poll::PollStatus;
 use synaplan_core::skills::{self, Skill, SkillSource};
 use synaplan_core::sse::ChatEvent;
+use synaplan_core::steps::{StepTracker, StreamSignal, TurnStep};
 use synaplan_core::{hostname, url as core_url};
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -589,8 +590,24 @@ struct StreamError {
     message: String,
 }
 
+/// Tell the window the steps of the running turn, in order (`turn://step`).
+fn emit_steps(app: &AppHandle, steps: Vec<TurnStep>) {
+    for step in steps {
+        let _ = app.emit("turn://step", step);
+    }
+}
+
+/// Pass on what a stream says besides text. The words of the thinking go to
+/// the window as they arrive (`turn://thinking`) and are kept nowhere.
+fn emit_signal(app: &AppHandle, tracker: &mut StepTracker, signal: StreamSignal) {
+    if let StreamSignal::ThinkingText(text) = &signal {
+        let _ = app.emit("turn://thinking", text);
+    }
+    emit_steps(app, tracker.on_signal(&signal));
+}
+
 /// Stream one assistant turn inside `project_id`, emitting `chat://token`,
-/// `chat://done`, and `chat://error` events. The body model is always the
+/// `turn://step`, `chat://done`, and `chat://error` events. The body model is always the
 /// project's Chat model (C15); the send is refused when none is set. On 401
 /// the stored key + config are wiped so the UI returns to the pairing screen.
 #[tauri::command]
@@ -646,6 +663,8 @@ pub async fn send_chat(
     let turn = state.begin_turn();
     let emitter = app.clone();
     let turn_for_emit = turn.clone();
+    let mut tracker = StepTracker::new();
+    emit_steps(&app, tracker.begin());
     let result = messages::stream_chat(
         &base,
         &key,
@@ -661,8 +680,10 @@ pub async fn send_chat(
             }
             match event {
                 ChatEvent::Token(text) => {
+                    emit_steps(&emitter, tracker.on_text(&text));
                     let _ = emitter.emit("chat://token", text);
                 }
+                ChatEvent::Signal(signal) => emit_signal(&emitter, &mut tracker, signal),
                 ChatEvent::Truncated => {
                     let _ = emitter.emit("chat://truncated", ());
                 }
@@ -792,7 +813,8 @@ pub struct LocalDay {
 }
 
 /// Run one agentic turn with the skill tools (Read/Write/Bash). Emits
-/// `agent://text`, `agent://tool`, `agent://done`, `agent://error`. Programs are
+/// `agent://text`, `turn://step`, `agent://done`, `agent://error`, and for one
+/// more release `agent://tool`, which the window no longer reads. Programs are
 /// only offered to the model when `allow_exec` is true (execution consent given).
 #[tauri::command]
 pub async fn send_agent_chat(
@@ -909,6 +931,8 @@ pub async fn send_agent_chat(
     let outbox_for_dispatch = outbox.clone();
     let turn_for_emit = turn.clone();
     let before_out = snapshot_files(&outbox);
+    let mut tracker = StepTracker::new();
+    emit_steps(&app, tracker.begin());
     let result = agent::run_agent_turn(
         &base,
         &key,
@@ -941,7 +965,7 @@ pub async fn send_agent_chat(
                 log.log("agent", &format!("text chars={}", text.chars().count()));
             }
             if turn_for_emit.is_live() {
-                emit_agent_event(&emitter, event);
+                emit_agent_event(&emitter, &mut tracker, event);
             }
         },
     )
@@ -986,12 +1010,18 @@ pub async fn send_agent_chat(
     Ok(())
 }
 
-fn emit_agent_event(app: &AppHandle, event: AgentEvent) {
+fn emit_agent_event(app: &AppHandle, tracker: &mut StepTracker, event: AgentEvent) {
     match event {
         AgentEvent::Text(text) => {
+            emit_steps(app, tracker.on_text(&text));
             let _ = app.emit("agent://text", text);
         }
+        AgentEvent::Signal(signal) => emit_signal(app, tracker, signal),
         AgentEvent::ToolStart { name, input } => {
+            emit_steps(
+                app,
+                tracker.on_tool_start(&name, tool_step_detail(&name, &input)),
+            );
             let _ = app.emit(
                 "agent://tool",
                 AgentToolEvent {
@@ -1004,6 +1034,10 @@ fn emit_agent_event(app: &AppHandle, event: AgentEvent) {
             );
         }
         AgentEvent::ToolEnd { name, result } => {
+            emit_steps(
+                app,
+                tracker.on_tool_end(&name, !result.is_error, result.artifact.clone()),
+            );
             let _ = app.emit(
                 "agent://tool",
                 AgentToolEvent {

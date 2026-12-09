@@ -51,12 +51,31 @@ export interface DemoPick {
   size: number
 }
 
-/** One tool step in the run feed: start copy, then end copy, optionally a produced file. */
+/**
+ * One step of a turn, optionally with a file it produced. `tool` is the kind
+ * the app sends in `turn://step`; the window words it. `start` and `end` are
+ * notes for the reader of the scenario. What the step is about (`detail`) is
+ * read from `start` when it is not given: the file or program after the verb.
+ */
 export interface StepEvent {
   kind: 'step'
-  tool: 'list_files' | 'read_file' | 'write_file' | 'run_program'
+  tool:
+    | 'think'
+    | 'web_search'
+    | 'web_fetch'
+    | 'knowledge_search'
+    | 'read_document'
+    | 'list_files'
+    | 'read_file'
+    | 'write_file'
+    | 'run_program'
+    | 'tool'
   start: string
   end: string
+  /** Search words, a host, a file name, a program name. */
+  detail?: string
+  /** Words of the model's thinking, sent while a `think` step runs. */
+  thinking?: string
   ok?: boolean
   artifact?: string
   size?: number
@@ -81,6 +100,8 @@ export interface TurnScript {
   /** Delay before the first event, the model "thinking". */
   thinkMs?: number
   events: TurnEvent[]
+  /** End the turn with this error after its events, the way a failed turn ends. */
+  fail?: { code: string; message: string }
 }
 
 export interface DoctorTool {

@@ -117,6 +117,7 @@ pub async fn agent_turn(ctx: &Ctx, model: &str, label: &str, prompt: &str, web: 
                     );
                 }
             }
+            AgentEvent::Signal(_) => {}
             AgentEvent::Done | AgentEvent::Cancelled => run.done = true,
         },
     )

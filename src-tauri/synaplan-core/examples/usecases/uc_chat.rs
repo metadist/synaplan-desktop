@@ -30,6 +30,8 @@ pub struct ClientTurn {
     pub total_ms: u64,
     pub done: bool,
     pub truncated: bool,
+    /// What the stream said besides text: thinking, calls Synaplan ran.
+    pub signals: usize,
 }
 
 pub async fn client_turn(
@@ -58,6 +60,7 @@ pub async fn client_turn(
             }
             ChatEvent::Done => out.done = true,
             ChatEvent::Truncated => out.truncated = true,
+            ChatEvent::Signal(_) => out.signals += 1,
             ChatEvent::Error(_) => {}
         },
     )

@@ -12,6 +12,8 @@ const h = vi.hoisted(() => ({
   errorCb: null as ((e: { code: string; message: string }) => void) | null,
   agentTextCb: null as ((t: string) => void) | null,
   agentDoneCb: null as (() => void) | null,
+  stepCb: null as ((e: TurnStepEvent) => void) | null,
+  thinkingCb: null as ((t: string) => void) | null,
   dropCb: null as ((e: FileDropEvent) => void) | null,
 }))
 
@@ -36,7 +38,14 @@ vi.mock('@/services/tauri', () => ({
     h.agentTextCb = cb
     return () => {}
   }),
-  onAgentTool: vi.fn(async () => () => {}),
+  onTurnStep: vi.fn(async (cb: (e: TurnStepEvent) => void) => {
+    h.stepCb = cb
+    return () => {}
+  }),
+  onTurnThinking: vi.fn(async (cb: (t: string) => void) => {
+    h.thinkingCb = cb
+    return () => {}
+  }),
   onAgentDone: vi.fn(async (cb: () => void) => {
     h.agentDoneCb = cb
     return () => {}
@@ -120,7 +129,7 @@ vi.mock('@/components/NoteEditor.vue', () => ({
 
 import ChatView from '@/views/ChatView.vue'
 import * as api from '@/services/tauri'
-import type { FileDropEvent, Project, Skill } from '@/services/tauri'
+import type { FileDropEvent, Project, Skill, TurnStepEvent } from '@/services/tauri'
 import { useProjectsStore } from '@/stores/projects'
 import { useUiStore } from '@/stores/ui'
 
@@ -591,23 +600,57 @@ describe('ChatView', () => {
     expect(wrapper.text()).toContain('PONG')
   })
 
-  it('shows a live working indicator while a turn is in flight and clears it when done', async () => {
+  it('shows the steps of a turn while it runs and folds them into one line when it is done', async () => {
     const wrapper = await factory()
     await flushPromises()
 
     await wrapper.find('textarea').setValue('Ping')
     await wrapper.find('button.btn-primary').trigger('click')
     await flushPromises()
-    // The wait is never silent: the person sees what is happening.
-    expect(wrapper.get('[data-testid="chat-activity"]').text()).toContain('Working on your answer')
+    // The wait is never silent, and it has one voice: the steps, not a second card.
+    expect(wrapper.get('[data-testid="turn-step-list"]').text()).toContain(
+      'Sending your question to the model',
+    )
+    expect(wrapper.find('[data-testid="chat-activity"]').exists()).toBe(false)
 
+    h.stepCb?.({ kind: 'ask', phase: 'start' })
+    h.stepCb?.({ kind: 'ask', phase: 'end', ok: true })
+    h.stepCb?.({ kind: 'think', phase: 'start' })
+    h.thinkingCb?.('Weighing two readings.')
+    await flushPromises()
+    const live = wrapper.get('[data-testid="turn-step-list"]')
+    expect(live.findAll('li')).toHaveLength(2)
+    expect(live.text()).toContain('Question sent')
+    expect(live.text()).toContain('Thinking it through')
+    expect(wrapper.get('[data-testid="turn-thinking"]').text()).toBe('Weighing two readings.')
+
+    h.stepCb?.({ kind: 'think', phase: 'end', ok: true })
+    h.stepCb?.({ kind: 'answer', phase: 'start' })
     h.tokenCb?.('PONG')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="turn-step-list"]').text()).toContain('Writing the answer')
+
     h.doneCb?.()
     await flushPromises()
-    expect(wrapper.find('[data-testid="chat-activity"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="turn-step-list"]').exists()).toBe(false)
+    const receipt = wrapper.get('[data-testid="turn-receipt"]')
+    expect(receipt.text()).toContain('gpt-4o-mini')
+    expect(receipt.text()).toContain('Thought it through')
+    await receipt.trigger('click')
+    expect(wrapper.get('[data-testid="turn-step-list"]').text()).toContain('Wrote the answer')
+
+    // The steps are kept with the answer; what the model thought is not.
+    const saved = vi.mocked(api.saveChat).mock.calls.at(-1)?.[0].messages[1]
+    expect(saved?.steps?.map((step) => [step.kind, step.status])).toEqual([
+      ['ask', 'ok'],
+      ['think', 'ok'],
+      ['answer', 'ok'],
+    ])
+    expect(typeof saved?.elapsedMs).toBe('number')
+    expect(JSON.stringify(saved)).not.toContain('Weighing two readings')
   })
 
-  it('says it is searching the web while a web turn is running', async () => {
+  it('says what Synaplan looks up while a web turn runs, and names a search that failed', async () => {
     const web = { ...withModel, webSearch: true }
     const wrapper = await factory(web, [web])
     await flushPromises()
@@ -615,13 +658,169 @@ describe('ChatView', () => {
     await wrapper.find('textarea').setValue('What is the current Node LTS?')
     await wrapper.find('button.btn-primary').trigger('click')
     await flushPromises()
-    expect(wrapper.get('[data-testid="chat-activity"]').text()).toContain('Searching the web')
+    h.stepCb?.({ kind: 'ask', phase: 'end', ok: true })
+    h.stepCb?.({ kind: 'web_search', phase: 'start', detail: 'node lts release' })
+    await flushPromises()
+    const live = wrapper.get('[data-testid="turn-step-list"]')
+    expect(live.text()).toContain('Searching the web')
+    expect(live.text()).toContain('node lts release')
 
-    // The indicator stays with the answer as it streams, then clears at the end.
+    h.stepCb?.({ kind: 'web_search', phase: 'end', ok: false })
+    await flushPromises()
+    // Between two steps the turn still runs, and says so.
+    expect(wrapper.find('[data-testid="turn-steps-working"]').exists()).toBe(true)
+
+    h.stepCb?.({ kind: 'answer', phase: 'start' })
     h.tokenCb?.('Node 24 is the current LTS.')
     h.doneCb?.()
     await flushPromises()
-    expect(wrapper.find('[data-testid="chat-activity"]').exists()).toBe(false)
+    const receipt = wrapper.get('[data-testid="turn-receipt"]')
+    expect(receipt.text()).toContain('Searched the web')
+    await receipt.trigger('click')
+    expect(wrapper.get('[data-testid="turn-step-list"]').text()).toContain('did not work')
+  })
+
+  it('marks the running step as failed when the turn fails, and leaves none running', async () => {
+    const wrapper = await factory()
+    await flushPromises()
+
+    await wrapper.find('textarea').setValue('Ping')
+    await wrapper.find('button.btn-primary').trigger('click')
+    await flushPromises()
+    h.errorCb?.({ code: 'unreachable', message: 'offline' })
+    await flushPromises()
+
+    expect(wrapper.find('.spinner').exists()).toBe(false)
+    const receipt = wrapper.get('[data-testid="turn-receipt"]')
+    expect(receipt.text()).toContain('Did not finish')
+    await receipt.trigger('click')
+    const list = wrapper.get('[data-testid="turn-step-list"]')
+    expect(list.findAll('li.error')).toHaveLength(1)
+    expect(list.text()).toContain('did not work')
+    expect(vi.mocked(api.saveChat).mock.calls.at(-1)?.[0].messages[1].outcome).toBe('failed')
+
+    // A step that arrives after the end belongs to no turn.
+    h.stepCb?.({ kind: 'answer', phase: 'start' })
+    await flushPromises()
+    expect(wrapper.find('.spinner').exists()).toBe(false)
+
+    // The next question does not send the answer that never got a word.
+    await wrapper.find('textarea').setValue('Ping again')
+    await wrapper.find('button.btn-primary').trigger('click')
+    await flushPromises()
+    const wire = vi.mocked(api.sendChat).mock.calls.at(-1)?.[1] ?? []
+    expect(wire.map((message) => message.role)).toEqual(['user', 'user'])
+  })
+
+  it('says that a turn did not finish when it fails between two steps', async () => {
+    const web = { ...withModel, webSearch: true }
+    const wrapper = await factory(web, [web])
+    await flushPromises()
+
+    await wrapper.find('textarea').setValue('What is the current Node LTS?')
+    await wrapper.find('button.btn-primary').trigger('click')
+    await flushPromises()
+    h.stepCb?.({ kind: 'ask', phase: 'end', ok: true })
+    h.stepCb?.({ kind: 'web_search', phase: 'start', detail: 'node lts release' })
+    h.stepCb?.({ kind: 'web_search', phase: 'end', ok: true })
+    await flushPromises()
+    // The failure is reported twice, as the app does: once as an event, once by the call.
+    h.errorCb?.({ code: 'unreachable', message: 'offline' })
+    h.errorCb?.({ code: 'unreachable', message: 'offline' })
+    await flushPromises()
+
+    // Every step it got to worked, so no step is blamed; the line still does not say "all well".
+    const receipt = wrapper.get('[data-testid="turn-receipt"]')
+    expect(receipt.text()).toContain('Searched the web · Did not finish')
+    expect(wrapper.get('.receipt-mark').classes()).toContain('failed')
+    await receipt.trigger('click')
+    expect(wrapper.get('[data-testid="turn-step-list"]').findAll('li.error')).toHaveLength(0)
+    expect(wrapper.find('.spinner').exists()).toBe(false)
+  })
+
+  it('shows a turn the person stopped as stopped, not as done', async () => {
+    const wrapper = await factory()
+    await flushPromises()
+
+    await wrapper.find('textarea').setValue('Find the termination clause')
+    await wrapper.find('button.btn-primary').trigger('click')
+    await flushPromises()
+    h.stepCb?.({ kind: 'ask', phase: 'end', ok: true })
+    h.stepCb?.({ kind: 'knowledge_search', phase: 'start', detail: 'termination clause' })
+    await flushPromises()
+    expect(wrapper.get('[data-testid="turn-step-list"]').text()).toContain(
+      'Searching your project files',
+    )
+
+    await wrapper.get('.composer button.btn-ghost').trigger('click')
+    expect(api.cancelChat).toHaveBeenCalled()
+    // A stopped turn ends on the wire the way a finished one does.
+    h.doneCb?.()
+    await flushPromises()
+
+    expect(wrapper.find('.spinner').exists()).toBe(false)
+    const receipt = wrapper.get('[data-testid="turn-receipt"]')
+    expect(receipt.text()).toContain('Stopped')
+    expect(receipt.text()).not.toContain('Searched your project files')
+    expect(wrapper.get('.receipt-mark').classes()).toContain('stopped')
+    await receipt.trigger('click')
+    const row = wrapper.get('[data-testid="turn-step-list"]').get('li.stopped')
+    expect(row.text()).toContain('Searching your project files')
+    expect(row.text()).toContain('stopped')
+
+    const saved = vi.mocked(api.saveChat).mock.calls.at(-1)?.[0].messages[1]
+    expect(saved?.outcome).toBe('stopped')
+    expect(saved?.steps?.map((step) => [step.kind, step.status])).toEqual([
+      ['ask', 'ok'],
+      ['knowledge_search', 'stopped'],
+    ])
+
+    // The next turn starts clean: it is not "stopped" because the last one was.
+    await wrapper.find('textarea').setValue('And the notice period?')
+    await wrapper.find('button.btn-primary').trigger('click')
+    await flushPromises()
+    h.stepCb?.({ kind: 'ask', phase: 'end', ok: true })
+    h.stepCb?.({ kind: 'answer', phase: 'start' })
+    h.tokenCb?.('Three months.')
+    h.doneCb?.()
+    await flushPromises()
+    const receipts = wrapper.findAll('[data-testid="turn-receipt"]')
+    expect(receipts).toHaveLength(2)
+    expect(receipts[1].text()).not.toContain('Stopped')
+    expect(vi.mocked(api.saveChat).mock.calls.at(-1)?.[0].messages[3].outcome).toBeUndefined()
+  })
+
+  it('shows a file a step wrote as a card, for a skill turn too', async () => {
+    vi.mocked(api.listSkills).mockResolvedValue([skill('docx')])
+    vi.mocked(api.getExecutionConsent).mockResolvedValue(true)
+    const wrapper = await factory()
+    await flushPromises()
+
+    await wrapper.find('textarea').setValue('Write report.md into the out folder')
+    await wrapper.find('button.btn-primary').trigger('click')
+    await vi.waitFor(() => expect(api.sendAgentChat).toHaveBeenCalled(), FOLLOW)
+
+    h.stepCb?.({ kind: 'ask', phase: 'end', ok: true })
+    h.stepCb?.({ kind: 'answer', phase: 'start' })
+    h.agentTextCb?.('I will write the report.')
+    h.stepCb?.({ kind: 'answer', phase: 'end', ok: true })
+    h.stepCb?.({ kind: 'write_file', phase: 'start', detail: 'report.md' })
+    await flushPromises()
+    const live = wrapper.get('[data-testid="turn-step-list"]')
+    expect(live.text()).toContain('Writing a file')
+    expect(live.text()).toContain('report.md')
+
+    h.stepCb?.({ kind: 'write_file', phase: 'end', ok: true, artifact: '/home/u/out/report.md' })
+    h.stepCb?.({ kind: 'answer', phase: 'start' })
+    h.agentTextCb?.('Saved.')
+    h.agentDoneCb?.()
+    await flushPromises()
+    expect(wrapper.get('.artifact-name').text()).toBe('report.md')
+    expect(wrapper.get('[data-testid="turn-receipt"]').text()).toContain('Wrote a file')
+    // What the model says after a step starts a new paragraph.
+    const saved = vi.mocked(api.saveChat).mock.calls.at(-1)?.[0].messages[1]
+    expect(saved?.content).toBe('I will write the report.\n\nSaved.')
+    expect(wrapper.findAll('.msg.assistant .msg-body p')).toHaveLength(2)
   })
 
   it('sends inside the active project and never picks a model itself', async () => {
@@ -963,7 +1162,18 @@ describe('ChatView', () => {
       assistantId: null,
       messages: [
         { role: 'user', content: 'Earlier question', model: '', createdAt: '' },
-        { role: 'assistant', content: 'Earlier answer', model: 'x', createdAt: '' },
+        {
+          role: 'assistant',
+          content: 'Earlier answer',
+          model: 'x',
+          createdAt: '',
+          steps: [
+            { kind: 'read_file', detail: 'plan.md', status: 'ok', ms: 40 },
+            { kind: 'knowledge_search', detail: 'clause', status: 'stopped', ms: 1200 },
+          ],
+          elapsedMs: 2100,
+          outcome: 'stopped',
+        },
       ],
     })
     const wrapper = await factory()
@@ -973,6 +1183,10 @@ describe('ChatView', () => {
     await flushPromises()
     expect(api.loadChat).toHaveBeenCalledWith('p1', 'c1')
     expect(wrapper.text()).toContain('Earlier answer')
+    // The answer comes back with what its turn did and how it ended; nothing runs.
+    const receipt = wrapper.get('[data-testid="turn-receipt"]')
+    expect(receipt.text()).toContain('2 s · Read a file · Stopped')
+    expect(wrapper.find('.spinner').exists()).toBe(false)
 
     vi.mocked(api.listChats).mockResolvedValueOnce([])
     vi.mocked(api.setActiveProject).mockResolvedValue({

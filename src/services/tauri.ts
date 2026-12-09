@@ -4,6 +4,9 @@ import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import { classifyGenerationLocal } from '@/lib/classifyGeneration'
 import { localDay } from '@/lib/localDay'
+import type { StoredStep, TurnStepEvent } from '@/lib/turnSteps'
+
+export type { StoredStep, TurnStepEvent }
 
 /** The paired/unpaired status reported by the Rust side. */
 export interface Status {
@@ -334,21 +337,22 @@ export function sendAgentChat(
   })
 }
 
-/** One step in the run activity feed. */
-export interface AgentToolEvent {
-  phase: 'start' | 'end'
-  name: string
-  summary: string
-  ok: boolean
-  artifact: string | null
+/**
+ * One step of the running turn, plain chat or skill turn: the question went
+ * out, the model thinks, Synaplan searches, a file is written. The window
+ * words it; the app sends the kind and what it is about.
+ */
+export function onTurnStep(cb: (event: TurnStepEvent) => void): Promise<UnlistenFn> {
+  return listen<TurnStepEvent>('turn://step', (event) => cb(event.payload))
+}
+
+/** Words of the model's thinking while they arrive. Shown, never stored. */
+export function onTurnThinking(cb: (text: string) => void): Promise<UnlistenFn> {
+  return listen<string>('turn://thinking', (event) => cb(event.payload))
 }
 
 export function onAgentText(cb: (text: string) => void): Promise<UnlistenFn> {
   return listen<string>('agent://text', (event) => cb(event.payload))
-}
-
-export function onAgentTool(cb: (event: AgentToolEvent) => void): Promise<UnlistenFn> {
-  return listen<AgentToolEvent>('agent://tool', (event) => cb(event.payload))
 }
 
 export function onAgentDone(cb: () => void): Promise<UnlistenFn> {
@@ -860,6 +864,12 @@ export interface StoredChatMessage {
   model: string
   createdAt: string
   artifacts?: ChatArtifact[]
+  /** What the turn did to produce this answer, as it ended. */
+  steps?: StoredStep[]
+  /** The whole turn in milliseconds. */
+  elapsedMs?: number | null
+  /** `failed` or `stopped` when the turn did not run to its end. */
+  outcome?: string | null
 }
 
 export interface ChatThread {

@@ -84,7 +84,7 @@ async function sendPrompt(page: Page, prompt: string, consent: boolean): Promise
   }
   await expect(stopButton(page)).toBeVisible()
   await expect(stopButton(page)).toBeHidden({ timeout: 180_000 })
-  await expect(page.locator('.run-step.running')).toHaveCount(0)
+  await expect(page.locator('.turn-steps .step.running')).toHaveCount(0)
   await page.waitForTimeout(900)
 }
 

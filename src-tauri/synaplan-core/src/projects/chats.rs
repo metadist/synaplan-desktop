@@ -19,6 +19,21 @@ pub enum ChatRole {
     Assistant,
 }
 
+/// One step of the turn that produced an assistant message, as it ended.
+///
+/// `kind` and `status` are kept as text. A thread written by a newer app may
+/// name a kind this one does not know; it must still open.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoredStep {
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    pub status: String,
+    /// How long the step took, in milliseconds.
+    #[serde(default)]
+    pub ms: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChatMessage {
     pub role: ChatRole,
@@ -32,6 +47,17 @@ pub struct ChatMessage {
     /// Local files this turn created (images, audio, documents, skill output).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub artifacts: Vec<ChatArtifact>,
+    /// What the turn did to produce this answer. The thinking itself is not
+    /// kept, only that it happened and for how long.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<StoredStep>,
+    /// The whole turn, from send to the last word, in milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elapsed_ms: Option<u64>,
+    /// `failed` or `stopped` when the turn did not run to its end. Kept as
+    /// text for the same reason as a step's kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
 }
 
 /// A full thread as stored on disk.
@@ -122,6 +148,9 @@ impl ChatThread {
             },
             created_at: now.clone(),
             artifacts: Vec::new(),
+            steps: Vec::new(),
+            elapsed_ms: None,
+            outcome: None,
         });
         if self.title.is_empty() && role == ChatRole::User {
             self.title = auto_title(content);
@@ -234,6 +263,41 @@ mod tests {
         );
         let index = s.ensure_personal(&PersonalSeed::default()).unwrap();
         (dir, s, index.personal_id)
+    }
+
+    #[test]
+    fn a_message_written_before_steps_existed_still_opens() {
+        let old = r#"{"role":"assistant","content":"Hi","model":"m","created_at":"2026-09-10T00:00:00Z"}"#;
+        let message: ChatMessage = serde_json::from_str(old).unwrap();
+        assert!(message.steps.is_empty());
+        assert_eq!(message.elapsed_ms, None);
+        assert_eq!(message.outcome, None);
+        // And it is written back without the new fields.
+        let written = serde_json::to_value(&message).unwrap();
+        assert!(written.get("steps").is_none());
+        assert!(written.get("elapsed_ms").is_none());
+        assert!(written.get("outcome").is_none());
+    }
+
+    #[test]
+    fn steps_are_kept_with_the_answer_and_an_unknown_kind_does_not_break_a_thread() {
+        let stored = r#"{"role":"assistant","content":"Done","model":"m","created_at":"2026-12-09T00:00:00Z",
+            "steps":[{"kind":"web_search","detail":"eu ai act","status":"ok","ms":1840},
+                     {"kind":"a_kind_of_a_later_release","status":"stopped"}],
+            "elapsed_ms":5120,"outcome":"stopped"}"#;
+        let message: ChatMessage = serde_json::from_str(stored).unwrap();
+        assert_eq!(message.steps.len(), 2);
+        assert_eq!(message.steps[0].detail.as_deref(), Some("eu ai act"));
+        assert_eq!(message.steps[0].ms, 1840);
+        assert_eq!(message.steps[1].kind, "a_kind_of_a_later_release");
+        assert_eq!(message.steps[1].ms, 0);
+        assert_eq!(message.elapsed_ms, Some(5120));
+        assert_eq!(message.steps[1].status, "stopped");
+        assert_eq!(message.outcome.as_deref(), Some("stopped"));
+
+        let again: ChatMessage =
+            serde_json::from_str(&serde_json::to_string(&message).unwrap()).unwrap();
+        assert_eq!(again, message);
     }
 
     #[test]
