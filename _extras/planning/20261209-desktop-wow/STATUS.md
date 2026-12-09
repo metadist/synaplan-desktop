@@ -918,5 +918,12 @@ hold it: written on while the message is read, written on while the yes
 is kept, emptied on the way, and sent as it stood. `npx vitest run` is at
 548 tests in 60 files with the three the site rules gained.
 
+A fourth review found the last way an answer could be lost. A question
+asked again waits while it is read, or while the person is asked about
+programs. With the Chat model taken away in that wait, the question still
+went out: the old answer left the chat, and no new one came. The gate now
+asks once more for a Chat model before anything leaves the chat
+(`stillThere`). `npx vitest run` is at 550 tests in 60 files.
+
 Commands: `npx vitest run` 541 tests in 60 files; `npm run lint`; `npm run
 type-check`.
