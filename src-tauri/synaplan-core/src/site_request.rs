@@ -9,7 +9,9 @@
 //! - a website that is not the object: "a logo for my website", "a report
 //!   about our website";
 //! - a question: "how do I make a website?". A polite request is none: "can
-//!   you build a website for my bakery?".
+//!   you build a website for my bakery?";
+//! - a sentence that says not to: "do not create a website", "erstelle keine
+//!   Webseite", "make a logo, not a website".
 //!
 //! `/site` always asks for one, whatever follows it.
 //!
@@ -357,9 +359,61 @@ const POLITE_ANYWHERE: &[&str] = &[
     "müsünüz",
 ];
 
-/// One sentence: its words, and whether it ends on a question mark.
+/// How far before a verb of making a word still takes it back: "do not
+/// create", "do not ever create".
+const WORDS_TAKEN_BACK: usize = 2;
+
+/// Before a verb that stands before what it makes, these take it back: "do
+/// not create", "never build", "ne pas créer". "Don't" is read as its two
+/// halves and the Spanish "no" has a rule of its own, see [`is_taken_back`].
+const NOT_BEFORE: &[&str] = &[
+    "not", "never", "dont", "cannot", "without", "nicht", "nie", "niemals", "ohne", "nunca",
+    "jamás", "jamas", "tampoco", "sin", "ne", "n", "pas", "jamais", "sans",
+];
+
+/// Right after such a verb these do: "erstelle nicht", "crée pas".
+const NOT_AFTER: &[&str] = &["not", "never", "nicht", "nie", "niemals", "pas", "jamais"];
+
+/// Before a website these say it is not the thing to make, when the website
+/// or its article follows: "not a website", "nicht noch eine Webseite",
+/// "ohne eine Webseite".
+const NOT_THIS: &[&str] = &[
+    "not", "no", "nicht", "pas", "without", "ohne", "sin", "sans",
+];
+
+/// "No website" in one word. The German one takes endings: "keine",
+/// "keinen".
+const NO_SUCH: &[&str] = &["ningún", "ningun", "ninguna", "aucun", "aucune"];
+const NO_SUCH_STEM: &str = "kein";
+
+/// Between a website and the German verb that ends its clause.
+const NOT_AT_THE_END: &[&str] = &["nicht", "nie", "niemals"];
+
+/// A Turkish verb says no with an ending of its own: "oluşturma",
+/// "yapmayın". And "değil" says it of the word before: "web sitesi değil".
+const TURKISH_STEMS: &[&str] = &[
+    "oluştur",
+    "yap",
+    "tasarla",
+    "hazırla",
+    "kur",
+    "geliştir",
+    "yaz",
+];
+const TURKISH_NOT: &[&str] = &["ma", "me", "mayın", "meyin", "mayınız", "meyiniz"];
+const TURKISH_IS_NOT: &str = "değil";
+
+/// Marks inside a sentence that part one clause from the next: "No, create a
+/// website" does not take the verb back.
+const PAUSES: &[char] = &[',', '(', ')', '\u{2013}', '\u{2014}'];
+
+/// One sentence: its words, where a pause stands before one of them, and
+/// whether it ends on a question mark.
 struct Sentence<'a> {
     words: Vec<&'a str>,
+    /// For each word: a mark of [`PAUSES`] stands between it and the word
+    /// before.
+    pause_before: Vec<bool>,
     question: bool,
 }
 
@@ -388,13 +442,120 @@ fn sentences(lower: &str) -> Vec<Sentence<'_>> {
 }
 
 fn push_sentence<'a>(out: &mut Vec<Sentence<'a>>, text: &'a str, question: bool) {
-    let words: Vec<&str> = text
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|word| !word.is_empty())
-        .collect();
-    if !words.is_empty() {
-        out.push(Sentence { words, question });
+    let mut words = Vec::new();
+    let mut pause_before = Vec::new();
+    let mut pause = false;
+    let mut word_from: Option<usize> = None;
+    for (at, c) in text.char_indices() {
+        if c.is_alphanumeric() {
+            word_from.get_or_insert(at);
+            continue;
+        }
+        if let Some(from) = word_from.take() {
+            words.push(&text[from..at]);
+            pause_before.push(pause);
+            pause = false;
+        }
+        pause = pause || PAUSES.contains(&c);
     }
+    if let Some(from) = word_from {
+        words.push(&text[from..]);
+        pause_before.push(pause);
+    }
+    if !words.is_empty() {
+        out.push(Sentence {
+            words,
+            pause_before,
+            question,
+        });
+    }
+}
+
+/// A pause stands somewhere between the word at `from` and the one at `to`.
+fn pause_between(sentence: &Sentence<'_>, from: usize, to: usize) -> bool {
+    sentence.pause_before[from + 1..=to]
+        .iter()
+        .any(|pause| *pause)
+}
+
+/// The verb at `verb`, which stands before what it makes, is taken back by a
+/// word close to it: "do not create", "don't just build", "no crear",
+/// "erstelle bitte nicht". A pause in between parts the two: "No, create a
+/// website" asks for one.
+fn is_taken_back(sentence: &Sentence<'_>, verb: usize) -> bool {
+    let words = &sentence.words;
+    let before = (1..=WORDS_TAKEN_BACK.min(verb)).any(|back| {
+        let at = verb - back;
+        let word = words[at];
+        let says_no = NOT_BEFORE.contains(&word)
+            // "don't", "won't", "shouldn't": the mark between the halves is gone.
+            || (word == "t" && at > 0 && words[at - 1].ends_with('n'))
+            // The Spanish "no" takes back the basic form, "no crear". Before
+            // any other form it is an answer: "no, crea un sitio web".
+            || (word == "no" && words[verb].ends_with('r'));
+        says_no && !pause_between(sentence, at, verb)
+    });
+    if before {
+        return true;
+    }
+    // "Erstelle nicht …", "erstelle bitte nicht …". After an article the word
+    // speaks of the website: "make a not too loud website".
+    let Some(next) = words.get(verb + 1) else {
+        return false;
+    };
+    if NOT_AFTER.contains(next) {
+        return !pause_between(sentence, verb, verb + 1);
+    }
+    !is_determiner(next)
+        && words
+            .get(verb + 2)
+            .is_some_and(|second| NOT_AFTER.contains(second))
+        && !pause_between(sentence, verb, verb + 2)
+}
+
+/// The website at `start` is named as what is not to be made: "no website",
+/// "keine neue Webseite", "a logo, not a website". `floor` is the first word
+/// that can belong to the website, as in [`which_site`].
+fn is_not_wanted(words: &[&str], start: usize, floor: usize) -> bool {
+    let from = start.saturating_sub(WORDS_GOVERNED).max(floor.min(start));
+    (from..start).any(|at| {
+        let word = words[at];
+        if NO_SUCH.contains(&word) || word.starts_with(NO_SUCH_STEM) {
+            return true;
+        }
+        // "Not a website", "not another website". "A not too loud website"
+        // and "a no-frills website" are websites.
+        NOT_THIS.contains(&word)
+            && (at + 1 == start || is_determiner(words[at + 1]) || ANOTHER.contains(&words[at + 1]))
+    })
+}
+
+/// German puts the word after what is made: "mach die Webseite nicht blau",
+/// "erstelle die Webseite nicht". In French and Spanish that place belongs
+/// to the website: "un site web pas trop chargé".
+fn is_refused_right_after(sentence: &Sentence<'_>, end: usize) -> bool {
+    sentence
+        .words
+        .get(end)
+        .is_some_and(|after| NOT_AT_THE_END.contains(after))
+        && !sentence.pause_before[end]
+}
+
+fn is_turkish_no(word: &str) -> bool {
+    word == TURKISH_IS_NOT
+        || TURKISH_STEMS.iter().any(|stem| {
+            word.strip_prefix(stem)
+                .is_some_and(|ending| TURKISH_NOT.contains(&ending))
+        })
+}
+
+/// Between the website that ends at `end` and the verb that follows it at
+/// `verb`, a word says no: "die Webseite bitte nicht erstellen", "web sitesi
+/// yapma, bir logo yap".
+fn is_refused_before_the_verb(words: &[&str], end: usize, verb: usize) -> bool {
+    words[end..verb].iter().any(|word| {
+        NOT_AT_THE_END.contains(word) || word.starts_with(NO_SUCH_STEM) || is_turkish_no(word)
+    })
 }
 
 fn is_determiner(word: &str) -> bool {
@@ -515,18 +676,25 @@ fn sentence_asks_for_a_site(sentence: &Sentence<'_>) -> Option<SiteAsk> {
     let asked: Vec<SiteAsk> = named
         .iter()
         .filter_map(|&(start, end)| {
+            // The verb next to the website decides. Where that one says not
+            // to, no verb further away makes the website instead.
             let made_before = before
                 .iter()
                 .rev()
                 .find(|&&verb| verb < start && start - verb - 1 <= WORDS_TO_THE_OBJECT);
+            if let Some(&verb) = made_before {
+                let refused = is_taken_back(sentence, verb)
+                    || is_not_wanted(words, start, verb + 1)
+                    || is_refused_right_after(sentence, end);
+                return (!refused).then(|| which_site(words, start, end, verb + 1));
+            }
             let made_after = after
                 .iter()
-                .any(|&verb| verb >= end && verb - end <= WORDS_TO_THE_VERB);
-            match made_before {
-                Some(&verb) => Some(which_site(words, start, end, verb + 1)),
-                None if made_after => Some(which_site(words, start, end, 0)),
-                None => None,
-            }
+                .find(|&&verb| verb >= end && verb - end <= WORDS_TO_THE_VERB);
+            let &verb = made_after?;
+            let refused =
+                is_not_wanted(words, start, 0) || is_refused_before_the_verb(words, end, verb);
+            (!refused).then(|| which_site(words, start, end, 0))
         })
         .collect();
     newest(asked)
@@ -675,6 +843,87 @@ mod tests {
     }
 
     #[test]
+    fn a_sentence_that_says_not_to_asks_for_no_site() {
+        for text in [
+            "Do not create a website; summarize notes.md instead.",
+            "Do not build a website. Just explain the options.",
+            "Don't build a website, just answer here",
+            "Please do not ever make a landing page for this",
+            "Never create a website for this client",
+            "You shouldn't design a homepage yet",
+            "Answer without creating anything and do not make the website blue",
+            "Create no website, only a list of ideas",
+            "Create a brochure without a website address",
+            "Make a logo, not a website",
+            "Make a flyer, not another landing page",
+            "Erstelle keine Webseite, fasse nur die Notizen zusammen",
+            "Erstelle bitte keine neue Webseite",
+            "Bau mir bloß keine Landingpage",
+            "Erstelle nicht noch eine Webseite",
+            "Mach die Webseite nicht blau",
+            "Erstelle die Webseite nicht, erkläre nur die Möglichkeiten",
+            "Ich möchte keine Internetseite bauen",
+            "Die Webseite bitte nicht erstellen",
+            "Bitte die Website auf keinen Fall neu bauen",
+            "Ohne eine Webseite zu erstellen: was kostet das?",
+            "No crear un sitio web, solo resumir las notas",
+            "No quiero crear una página web",
+            "No crees un sitio web; resume notas.md",
+            "Nunca crear un sitio web para esto",
+            "Haz un logo, no un sitio web",
+            "Crea un logo, ningún sitio web",
+            "Ne crée pas de site web, résume seulement les notes",
+            "Ne pas créer de site web",
+            "N’écris pas le site web, explique seulement",
+            "Fais un logo, pas un site web",
+            "Ne fais aucun site web",
+            "Web sitesi oluşturma, sadece notları özetle",
+            "Web sitesi yapma, bir logo yap",
+            "Bir web sitesi değil, bir logo oluştur",
+            "Lütfen web sitesi hazırlamayın, bir özet yaz",
+        ] {
+            assert_eq!(site_request(text), None, "it says not to: {text}");
+        }
+    }
+
+    #[test]
+    fn a_no_that_belongs_elsewhere_does_not_take_the_request_back() {
+        for text in [
+            "No, create a website for my bakery",
+            "If not, create a website instead",
+            "Never mind, build a website for the choir",
+            "I am not sure about the name, create a website for it anyway",
+            "Do not change the logo. Create a website for the bakery.",
+            "Create a simple, not too colourful website for my bakery",
+            "Create a no-frills website for my plumbing business",
+            "Build a website that does not look cheap",
+            "Create a website, not a logo",
+            "Create a website with no images",
+            "Nein, erstelle eine Webseite für die Bäckerei",
+            "Erstelle eine schlichte, nicht zu bunte Webseite",
+            "Erstelle eine Webseite, kein Logo",
+            "Erstelle eine Webseite, nicht zu bunt, für meine Bäckerei",
+            "Erstelle eine Webseite die nicht billig aussieht",
+            "Crée un site web pas trop chargé",
+            "Crea un sitio web no muy recargado",
+            "Kannst du mir eine schlichte, nicht zu bunte Webseite erstellen?",
+            "No, crea un sitio web para mi panadería",
+            "Crea un sitio web, no un logo",
+            "Non, crée un site web pour ma boulangerie",
+            "Crée un site web, pas un logo",
+            "Hayır, bir web sitesi oluştur",
+            "Logo değil, bir web sitesi oluştur",
+        ] {
+            assert!(is_site_request(text), "a site is asked for: {text}");
+        }
+        // The one at hand stays the one at hand.
+        assert_eq!(
+            site_request("No, make the website blue"),
+            Some(SiteAsk::AtHand)
+        );
+    }
+
+    #[test]
     fn a_request_says_whether_the_site_is_a_new_one_or_the_one_at_hand() {
         for text in [
             "Create a website, that looks like Tiffany.com but sells furniture",
@@ -732,5 +981,24 @@ mod tests {
         );
         assert!(!parts[0].question);
         assert!(sentences("is it?")[0].question);
+    }
+
+    #[test]
+    fn a_sentence_knows_where_its_pauses_are() {
+        let parts = sentences("no, create (please) a site \u{2014} now");
+        assert_eq!(parts.len(), 1);
+        assert_eq!(
+            parts[0].words,
+            ["no", "create", "please", "a", "site", "now"]
+        );
+        assert_eq!(
+            parts[0].pause_before,
+            [false, true, true, true, false, true]
+        );
+        // The mark inside "don't" and "crée-moi" is none.
+        assert_eq!(
+            sentences("don't crée-moi")[0].pause_before,
+            [false, false, false, false]
+        );
     }
 }
