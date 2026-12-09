@@ -653,6 +653,17 @@ one was tried and stands:
 `cargo test -p synaplan-core` is at 408 tests with these, `npx vitest run`
 at 470 in 54 files.
 
+A third look, from the review of #65, went one folder up:
+
+- **A project folder or an `out` that leads elsewhere.** A site turn
+  already refused both before it wrote (`create_dirs`). Reading a site,
+  drawing its preview and opening it did not ask: with `out` as a link to
+  another place, opening a site there would have written the app's line
+  into pages outside the project. These three now start from
+  `ProjectStore::own_out_dir`: the project's folder and its `out` are real
+  folders inside the projects home, or the project has no site. Nothing is
+  created by the question. Core is at 410 tests.
+
 Limits, said plainly, where they changed:
 
 - A site has no script. A menu that needs it is built with `details`,
