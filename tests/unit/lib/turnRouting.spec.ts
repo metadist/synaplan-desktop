@@ -63,6 +63,14 @@ describe('siteTurnFor', () => {
     expect(turn({ kind: 'site', messages: built })).toEqual({ site: null })
   })
 
+  it('changes the site at hand when the message speaks of it as being there', () => {
+    const ask = { kind: 'site_change', text: 'Make the website blue' }
+    expect(turn({ ...ask, messages: built })).toEqual({ site: site.path })
+    // A chat that built none has none to change: one is built.
+    expect(turn(ask)).toEqual({ site: null })
+    expect(turn({ ...ask, messages: [{ artifacts: [report] }] })).toEqual({ site: null })
+  })
+
   it('is no site turn in a chat that built no site', () => {
     expect(turn({})).toBeNull()
     expect(turn({ messages: [{ artifacts: [report] }] })).toBeNull()

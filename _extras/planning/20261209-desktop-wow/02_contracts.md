@@ -287,11 +287,14 @@ As built:
 ## 6. W4 — the website
 
 A turn is a site turn when the person's message asks for a website. It
-runs as a skill turn without `run_program`, so it needs no consent.
+runs as a skill turn without `run_program`, so it needs no consent: in a
+project with skills the window asks whether the message is a site turn
+(`isSiteTurn`) before it asks for leave to run programs, and sends a site
+turn without the question. Other work in that project asks as before.
 
-**Which message asks for one.** `site_request::is_site_request` in the core
-crate decides, and `classify_generation` answers `site` before it looks for
-a picture, a sound, a video or a document. The rule reads sentence by
+**Which message asks for one.** `site_request::site_request` in the core
+crate decides, and `classify_generation` answers before it looks for a
+picture, a sound, a video or a document. The rule reads sentence by
 sentence, in English, German, Spanish, French and Turkish:
 
 - a sentence asks for a site when it holds a verb of making (create, build,
@@ -304,9 +307,24 @@ sentence, in English, German, Spanish, French and Turkish:
   website?"), unless it is a polite one ("can you build me a website?");
 - `/site` at the start of a message always asks for one.
 
+**Which site it is about.** The answer is one of two (`SiteAsk`):
+
+| The message | `classify_generation` | The turn |
+| ----------- | --------------------- | -------- |
+| asks for one that is not there yet: "create **a** website", "build **another** website", `/site` | `site` | a new folder, also in a chat that built a site |
+| speaks of one as being there: "make **the** website blue", "design **my** website again", "web sitesini mavi yap" | `site_change` | the site this chat built; a new one in a chat that built none |
+
+The words before the website are read backwards from it, at most three,
+and the first that says it decides: a word for another one (new, another,
+second, weitere, otro, autre, yeni, …) or an indefinite article makes it a
+new site, a pointing word (the, my, this, die, unsere, el, mi, le, mon, bu,
+…) or the Turkish ending (`sitesini`, `sitemi`) the one at hand. Where the
+words leave it open it is a new one: a second folder loses nothing, and a
+site changed by mistake does.
+
 It is a rule of words and has the limits of one: "make my website faster"
-in a new chat builds a site. The next message in a chat that built a site
-is a change of that site (`siteTurnFor` in `src/lib/turnRouting.ts`),
+in a new chat builds a site. Any other message in a chat that built a site
+is a change of that site too (`siteTurnFor` in `src/lib/turnRouting.ts`),
 unless the message is another kind of request, names a file that is not a
 page, or speaks of the project's folder.
 
@@ -316,7 +334,8 @@ page, or speaks of the project's folder.
   further pages, one `styles.css`, the same navigation on every page,
   relative links only between the pages, a "References" or "Sources" part
   with full `https://` links where the content relies on a source, inline
-  SVG for every picture, and no remote resource of any kind.
+  SVG for every picture, no remote resource of any kind, and no script:
+  menus, tabs and effects are HTML and CSS.
 
 ```rust
 pub struct SiteReport {
@@ -325,7 +344,8 @@ pub struct SiteReport {
     pub pages: Vec<SitePage>,       // every .html file, index first
     pub broken: Vec<BrokenLink>,    // page, target
     pub remote: Vec<RemoteUse>,     // file, what was found: anything that would load from outside the folder
-    pub sealed: bool,               // every page carries the app's policy line
+    pub script: Vec<String>,        // the files that hold script; it keeps no site shut
+    pub sealed: bool,               // every page carries the app's policy line, at its top
 }
 
 impl SiteReport {
@@ -336,23 +356,31 @@ impl SiteReport {
 }
 ```
 
-**A site is offline.** A page loads nothing from outside its folder. Two
-things hold that, and the second does not rely on the first being complete.
+**A site is offline and runs no script.** A page loads nothing from outside
+its folder and sends the browser nowhere by itself. Two things hold that,
+and the second does not rely on the first being complete.
 
-1. **The scan.** `check_site` reads every `.html`, `.css`, `.js`, `.svg`
-   and `.xml` file in the folder, not only two attributes. `remote` lists:
+1. **The scan.** `check_site` reads every `.html`, `.css` and `.svg` file
+   in the folder, not only two attributes. `remote` lists:
    - `src`, `srcset`, `poster`, `data` and `action` on any element, and
      `href` on `link` and `base`, when the target leaves the folder;
    - `@import` and `url(…)` in a style sheet, a `<style>` block or a `style`
      attribute, unless the target is in the folder or a `data:` URL;
-   - `<meta http-equiv="refresh">` with an address;
-   - in script (a `.js` file, a `<script>` block, an `on…` attribute): any
-     text that starts with `http://`, `https://`, `//`, `ws://` or `wss://`.
-
-   - the style sheet an XML file asks for (`<?xml-stylesheet href>`).
+   - `<meta http-equiv="refresh">` with an address, and an `http-equiv`
+     written where the reader of the scan does not find it as an attribute
+     of a tag (see the seal);
+   - the style sheet a drawing asks for (`<?xml-stylesheet href>`).
 
    An `<a href="https://…">` is not on the list. It loads nothing. The person
    follows it, and the references are made of such links.
+
+   **Script is named, not searched.** A `<script>` element, an `on…`
+   attribute and a `javascript:` address put the file on `script`. What the
+   script says is not read: no reading of it can tell where it would send
+   the browser (`location.replace('https:' + '/' + '/…')`), so a site is
+   opened with script turned off instead. `script` keeps no site shut. The
+   model is asked to take it out in the fix rounds, and the card says where
+   it is and that it does nothing.
 
    **A page leads only to files the check covers.** A link between pages,
    and anything a page loads from the folder, must be a file the scan reads
@@ -362,29 +390,57 @@ things hold that, and the second does not rely on the first being complete.
    extension (`.xhtml`, a name without one) are on disk and still count as
    a link that leads nowhere (`broken`): a browser could show them as a
    page that nobody read. A file no page leads to is not part of the site.
-2. **The seal.** Before a site may open, the app writes its own policy line
-   as the first element of `<head>` in every page and removes any other
-   policy line the page had:
+
+   **No link leads to a drawing, and `.xml` is no file of a site.** A page
+   shows an `.svg` with `<img>`, where a browser runs no script in it and
+   loads nothing for it. Opened by a link it is a document of its own, with
+   no place for the policy line, so a link to one is `broken`. An `.xml`
+   file is not read and no page may lead to it.
+
+   **The first page is one the check read.** `index` is set only when
+   `index.html` is among the pages read. One that lies past the 400 files
+   the scan walks is on disk and is no first page.
+2. **The seal.** Before a site may open, the app writes its own line at the
+   very top of every page and takes out every other `<meta http-equiv>` the
+   page had, except a refresh:
 
    ```html
-   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; media-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'">
+   <meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'none'; img-src 'self' data:; font-src 'self' data:; media-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'">
    ```
 
-   The browser then refuses a `fetch()`, a remote `@import`, a remote font
-   and a form post, also where the scan missed one. `sealed` is true when
-   every page carries exactly this line. This list is the one that shipped
-   (`site::POLICY`). It was tried with a control: a page opened from
-   `file://` that asks a counting server for a style sheet, a picture and a
-   `fetch`. Without the line the server counts three requests in Chromium,
-   in Firefox and in WebKit; with it, none in all three, and the page's own
-   style sheet and pictures still load.
+   - **Where it stands.** Only a byte order mark, blank space and a leading
+     doctype come before it (`seal_at`). Nothing a page holds can then hide
+     the line from the browser: no comment, no `<template>`, no `<svg>`, no
+     unclosed attribute opens before it. A browser puts the two elements
+     into the head it makes for them, and the page stays in standards mode.
+   - **What it does.** `script-src 'none'` runs no script at all: no
+     `<script>`, no handler, no `javascript:` address. With that, nothing
+     on a page can send the browser on. `connect-src`, `form-action`,
+     `base-uri`, `object-src` and `frame-src` refuse the rest, and the
+     page's own style sheet, pictures, fonts and sound still load.
+   - **`sealed`.** A page is sealed when it carries exactly this line at
+     that place and the text `http-equiv` stands nowhere else in the file
+     (`is_sealed`). The count is of the text, not of what a reader makes of
+     it, so a second such line the reader of the scan does not see (inside
+     something it reads as text) still keeps the page unsealed. A refresh is
+     not taken out: it stays, is named in `remote`, and the site stays shut
+     until the model has removed it.
+
+   This list is the one that shipped (`site::POLICY`). It was tried with a
+   control: a page opened from `file://` that reaches a counting server in
+   five ways: a style sheet, a picture, a script file, a `fetch`, and
+   script that sends the browser to another address. Without the line the
+   server counts all five in Chromium, in Firefox and in WebKit. With it,
+   none in all three; the page is drawn in standards mode with its own
+   sheet and picture, and a click on a button with a handler or on a
+   `javascript:` link does nothing.
 
 **One gate.** `may_open` is the only rule, and three places ask it:
 
 - After the model stops, `check_site` runs and seals. With a missing index,
-  a broken link or a remote use the model gets the list and one more round,
-  at most twice (`MAX_FIX_ROUNDS`). The check is a step of the turn
-  (`check_site`, "Checking the website").
+  a broken link, a remote use or script the model gets the list and one
+  more round, at most twice (`MAX_FIX_ROUNDS`). The check is a step of the
+  turn (`check_site`, "Checking the website").
 - `turn://site` carries the report. The window opens `index` in the browser
   by itself only when `may_open` holds and the setting is on.
 - The card's Open button calls `open_site`. That command runs `check_site`
@@ -415,9 +471,11 @@ As built:
 | A turn that wrote nothing | No card and no browser: the model asked back or answered a question. A folder made for a new site is removed when it stayed empty |
 | A stopped or failed turn | What was written is sealed all the same. The folder is the person's, and a page opened from there by hand is then a sealed one |
 | Opening by itself | The window calls `open_site` on `turn://site` when `mayOpen` holds, the turn is still the one on screen, and the setting says so. `UiPrefs.sitesStayClosed` (Settings, "Open a finished website in the browser", on by default) turns it off; the card's button stays |
-| The preview | A static drawing of the first page in a frame without script, filtered by the window (`staticPagePreview`) like every other page preview |
+| The preview | A static drawing of the first page in a frame without script, filtered by the window (`staticPagePreview`) like every other page preview. The app writes at most 1.5 MB of it (`MAX_PREVIEW_BYTES`, counted before each style sheet is written in); a larger one is no preview, and the site still opens from the button |
 | Limits of the scan | At most 400 files, 6 folders deep, 2 MB a file, 50 findings of each kind. A file too large to read, or not UTF-8 text, keeps the site shut and is named. A file past the number or the depth is not read, and no page may lead to it |
-| Where the seal is | On every page (`.html`, `.htm`). A drawing or an `.xml` file has no place for the line and is held by the scan alone |
+| Where the seal is | On every page (`.html`, `.htm`). A drawing has no place for the line: it is read by the scan, shown with `<img>` only, and never linked |
+| Script on the card | `SiteView.script` lists the files. The card says "Found script in … A site opens with script turned off …" (`chat.site.scriptOff`) and Open stays on |
+| The consent dialog | `ExecutionConsentDialog.vue`, as before in looks and answers. `ChatView.send` shows it only after `isSiteTurn` said the message is no site turn; a second send waits while that is read |
 
 ## 7. W5 — the project's purpose
 

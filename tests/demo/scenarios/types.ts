@@ -135,6 +135,8 @@ export interface DemoSite {
   pages: Array<{ file: string; title: string }>
   broken?: Array<{ page: string; target: string }>
   remote?: Array<{ file: string; found: string }>
+  /** The files that hold script, which a site opens without. */
+  script?: string[]
   /** The first page, as the small preview in the chat gets it. */
   preview?: string
 }

@@ -295,6 +295,7 @@
       "broken": "{page} enlaza a {target}, que no existe o no se puede comprobar.",
       "remote": "{file} cargaría algo desde fuera de la carpeta: {found}",
       "unsealed": "No se pudo bloquear una página contra la carga desde fuera.",
+      "scriptOff": "Se encontró script en {files}. Un sitio se abre con el script desactivado, así que lo que depende de él no hace nada. Pide en este chat que se haga sin script.",
       "more": "y {count} más",
       "fixHint": "Pide en este chat que lo arregle. Después el sitio se abre desde aquí."
     }

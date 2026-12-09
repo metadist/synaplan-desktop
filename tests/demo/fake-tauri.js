@@ -313,6 +313,7 @@
       pages: site.pages,
       broken,
       remote,
+      script: site.script || [],
       sealed: true,
     }
   }
@@ -331,11 +332,25 @@
    * The stand-in's own, crude reading of "build me a website". The rule of
    * the app is in `site_request.rs` and is tested there.
    */
+  const SITE_WORDS = 'website|web site|webseite|landing page|sitio web|site web|web sitesi'
   function asksForSite(text) {
     return (
-      /\b(create|build|make|design|erstelle|bau|crea|crée|oluştur)\b/i.test(text) &&
-      /\b(website|web site|webseite|landing page|sitio web|site web|web sitesi)\b/i.test(text)
+      /\b(create|build|make|design|erstelle|bau|mach|crea|haz|crée|fais|oluştur|yap)\b/i.test(
+        text,
+      ) && new RegExp(`\\b(${SITE_WORDS})\\b`, 'i').test(text)
     )
+  }
+
+  /** A new site, or the one the message speaks of as being there ("the website"). */
+  function siteKind(text) {
+    if (!asksForSite(text)) {
+      return null
+    }
+    const atHand = new RegExp(
+      `\\b(the|my|our|this|die|meine|unsere|diese|el|mi|este|le|mon|ce|bu)\\s+(${SITE_WORDS})\\b`,
+      'i',
+    )
+    return atHand.test(text) ? 'site_change' : 'site'
   }
 
   // ---- models: the catalog of the scenario, or "no list yet" ----------------
@@ -658,7 +673,7 @@
     },
     list_out_files: ({ projectId }) => outFiles.get(projectId) || [],
 
-    classify_generation: ({ text }) => (asksForSite(text) ? 'site' : null),
+    classify_generation: ({ text }) => siteKind(text),
     send_site_chat: async ({ projectId, site }) => {
       noteTurn(projectId)
       // Kept for assertions: a new site carries no path, a change carries its card's.

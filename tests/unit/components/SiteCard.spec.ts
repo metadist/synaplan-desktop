@@ -30,6 +30,7 @@ function site(over: Partial<SiteView> = {}): SiteView {
     ],
     broken: [],
     remote: [],
+    script: [],
     sealed: true,
     ...over,
   }
@@ -128,6 +129,23 @@ describe('SiteCard', () => {
     expect(wrapper.get('[data-testid="site-blocked"]').text()).toContain(
       'could not be locked against loading from outside',
     )
+  })
+
+  it('says that script was found and does nothing, without keeping the site shut', async () => {
+    vi.mocked(api.readSite).mockResolvedValue(site({ script: ['index.html', 'contact.html'] }))
+    const wrapper = await factory()
+
+    const note = wrapper.get('[data-testid="site-script"]').text()
+    expect(note).toContain('index.html, contact.html')
+    expect(note).toContain('script turned off')
+    expect(wrapper.get('[data-testid="site-open-0"]').attributes('disabled')).toBeUndefined()
+    expect(wrapper.find('[data-testid="site-blocked"]').exists()).toBe(false)
+  })
+
+  it('says nothing about script where there is none', async () => {
+    const wrapper = await factory()
+
+    expect(wrapper.find('[data-testid="site-script"]').exists()).toBe(false)
   })
 
   it('says so when a site has no first page', async () => {

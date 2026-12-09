@@ -366,6 +366,11 @@ export interface SiteView {
   pages: SitePage[]
   broken: SiteBrokenLink[]
   remote: SiteRemoteUse[]
+  /**
+   * The files that hold script. A site opens with script turned off, so it
+   * does nothing: this is said on the card, and it keeps no site shut.
+   */
+  script: string[]
   /** Every page carries the app's lock against loading from outside. */
   sealed: boolean
 }
@@ -955,8 +960,12 @@ export function deleteProjectFile(projectId: string, fileId: number): Promise<vo
 }
 
 export type GenerationKind = 'image' | 'audio' | 'video' | 'document'
-/** What a message asks the project to make: a file of one kind, or a website. */
-export type RequestKind = GenerationKind | 'site'
+/**
+ * What a message asks the project to make: a file of one kind, a website
+ * (`site`), or a change to the website it speaks of as being there
+ * (`site_change`: "make the website blue").
+ */
+export type RequestKind = GenerationKind | 'site' | 'site_change'
 
 export interface ChatArtifact {
   path: string

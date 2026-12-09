@@ -70,8 +70,10 @@ export function turnNeedsFileTools(text: string): boolean {
   return namedFiles(text).length > 0 || refersToProjectFolder(text)
 }
 
-/** The kind of card a website has in a chat. */
+/** The kind of card a website has in a chat, and of a message that asks for a new one. */
 export const SITE_CARD = 'site'
+/** The kind of a message that speaks of a website as being there: "make the website blue". */
+export const SITE_AT_HAND = 'site_change'
 
 interface WithCards {
   artifacts?: ReadonlyArray<{ path: string; kind: string }>
@@ -94,7 +96,9 @@ export function latestSite(messages: ReadonlyArray<WithCards>): string | null {
  * Whether a turn is a website turn, and about which site: `null` for none,
  * `{ site: null }` for a new one, `{ site: path }` for the one this chat built.
  *
- * The app says when a message asks for a site (`kind`). After that, the chat
+ * The app says when a message asks for a site, and which (`kind`): a new one,
+ * or the one it speaks of as being there. The second is the site this chat
+ * built, and a new one only in a chat that built none. After that, the chat
  * is about its site: every later message is a turn about it, unless it asks
  * for a file of another kind or names a file that is no page. Skills make no
  * difference: a project with skills runs every turn with them, and a site is
@@ -108,10 +112,13 @@ export function siteTurnFor(input: {
   if (input.kind === SITE_CARD) {
     return { site: null }
   }
+  const earlier = latestSite(input.messages)
+  if (input.kind === SITE_AT_HAND) {
+    return { site: earlier }
+  }
   if (input.kind !== null) {
     return null
   }
-  const earlier = latestSite(input.messages)
   if (!earlier) {
     return null
   }

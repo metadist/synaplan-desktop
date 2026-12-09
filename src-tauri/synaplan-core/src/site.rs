@@ -24,10 +24,10 @@ pub const INDEX: &str = "index.html";
 pub const MAX_FIX_ROUNDS: usize = 2;
 
 /// The policy every page of a site carries. Opened from `file://` in
-/// Chromium, Firefox and WebKit it lets the site's own style sheet, pictures
-/// and script load, and refuses a request to any other address.
+/// Chromium, Firefox and WebKit it lets the site's own style sheet and
+/// pictures load, runs no script, and refuses a request to any other address.
 pub const POLICY: &str = "default-src 'none'; style-src 'self' 'unsafe-inline'; \
-script-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; \
+script-src 'none'; img-src 'self' data:; font-src 'self' data:; \
 media-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'; \
 object-src 'none'; frame-src 'none'";
 
@@ -40,18 +40,11 @@ const MAX_DEPTH: usize = 6;
 const MAX_FILE_BYTES: u64 = 2_000_000;
 /// The most entries one list of a report holds.
 const MAX_FINDINGS: usize = 50;
+/// The preview is the first page with its style sheets written into it. More
+/// than this and there is no preview.
+const MAX_PREVIEW_BYTES: usize = 1_500_000;
 const OUTPUT_BUDGET_CAP: u32 = 16_384;
 const OUTPUT_BUDGET_UNKNOWN: u32 = 8_192;
-/// Names of markup languages. A script names them without loading them.
-const NAMESPACES: [&str; 6] = [
-    "http://www.w3.org/2000/svg",
-    "http://www.w3.org/1999/xhtml",
-    "http://www.w3.org/1999/xlink",
-    "http://www.w3.org/1998/Math/MathML",
-    "http://www.w3.org/XML/1998/namespace",
-    "http://www.w3.org/2000/xmlns/",
-];
-
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SitePage {
@@ -88,7 +81,10 @@ pub struct SiteReport {
     pub pages: Vec<SitePage>,
     pub broken: Vec<BrokenLink>,
     pub remote: Vec<RemoteUse>,
-    /// Every page carries the app's policy line as its first element.
+    /// The files that hold script. A site is opened with script turned off,
+    /// so it does nothing there. It does not keep a site shut.
+    pub script: Vec<String>,
+    /// Every page carries the app's policy line before anything else.
     pub sealed: bool,
 }
 
@@ -101,7 +97,11 @@ impl SiteReport {
     /// What the model is asked to fix, or `None` when nothing is the model's
     /// to fix. The seal is the app's own and is never asked of the model.
     pub fn fix_request(&self, folder: &Path) -> Option<String> {
-        if self.index.is_some() && self.broken.is_empty() && self.remote.is_empty() {
+        let nothing_to_fix = self.index.is_some()
+            && self.broken.is_empty()
+            && self.remote.is_empty()
+            && self.script.is_empty();
+        if nothing_to_fix {
             return None;
         }
         let mut text = String::from(
@@ -116,9 +116,9 @@ with two sentences. Do not explain the fixes.\n",
         }
         for link in &self.broken {
             text.push_str(&format!(
-                "- {} points to \"{}\". That is no file the site can use: it is missing, \
-hidden, or of a kind that cannot be checked. A page is an .html file. Write that file, or \
-change the address to one that exists.\n",
+                "- {} points to \"{}\". That is no file the site can link to: it is missing, \
+hidden, or of a kind that cannot be checked. A page is an .html file, and a drawing is shown \
+with <img>, not linked. Write that file, or change the address to one that exists.\n",
                 link.page, link.target
             ));
         }
@@ -127,6 +127,13 @@ change the address to one that exists.\n",
                 "- {} would load from outside the folder ({}). Remove it: no remote font, \
 style sheet, script, picture or frame. Draw pictures as inline SVG.\n",
                 remote.file, remote.found
+            ));
+        }
+        for file in &self.script {
+            text.push_str(&format!(
+                "- {file} holds script (a <script> element, an on… attribute or a javascript: \
+address). A site is opened with script turned off, so it does nothing. Remove it, and do \
+menus, tabs and effects with HTML and CSS.\n"
             ));
         }
         Some(text)
@@ -220,8 +227,10 @@ pages is the file name alone (about.html): no absolute path, no folder, no addre
 - The site is offline. Nothing loads from an address: no remote font, style sheet, \
 script, picture, video, frame or map. Draw every picture as inline SVG and use system \
 fonts.\n\
-- No form that sends data and no script that names an address. A small script for the \
-page itself is fine.\n\
+- No script at all: the site is opened with script turned off. No <script>, no on… \
+attribute, no javascript: address. Menus, tabs and effects are HTML and CSS (details and \
+summary, :hover, :focus-within, :target). No form that sends data, and no page that sends \
+the browser on by itself.\n\
 - Where the content relies on a source, add a part called \"References\" or \"Sources\" \
 with full https:// addresses as ordinary links (<a href>).\n\
 - Write real content, in the language of the request. No placeholder text.\n\
@@ -447,6 +456,27 @@ fn open_tag(doc: &str, start: usize) -> Option<Tag> {
     })
 }
 
+/// Where the comment ends whose text starts at `body`, the way a browser ends
+/// it: `<!-->` and `<!--->` are whole comments, and `--!>` ends one as `-->`
+/// does. A reader that waited for `-->` would take what follows for comment
+/// while the browser draws it.
+fn comment_end(doc: &str, body: usize) -> usize {
+    let rest = &doc[body..];
+    if rest.starts_with('>') {
+        return body + 1;
+    }
+    if rest.starts_with("->") {
+        return body + 2;
+    }
+    let plain = rest.find("-->").map(|at| at + 3);
+    let bang = rest.find("--!>").map(|at| at + 4);
+    match (plain, bang) {
+        (Some(a), Some(b)) => body + a.min(b),
+        (Some(end), None) | (None, Some(end)) => body + end,
+        (None, None) => doc.len(),
+    }
+}
+
 /// Every opening tag of a document, in order. Comments are skipped, and so is
 /// the text of a `script` or `style` element, which the tag carries as `raw`.
 fn tags(doc: &str) -> Vec<Tag> {
@@ -455,10 +485,7 @@ fn tags(doc: &str) -> Vec<Tag> {
     while let Some(off) = doc[at..].find('<') {
         let start = at + off;
         if doc[start..].starts_with("<!--") {
-            at = doc[start..]
-                .find("-->")
-                .map(|end| start + end + 3)
-                .unwrap_or(doc.len());
+            at = comment_end(doc, start + 4);
             continue;
         }
         let Some(mut tag) = open_tag(doc, start) else {
@@ -534,8 +561,8 @@ enum Target {
     Fragment,
     /// Bytes written into the address itself.
     Data,
-    /// `javascript:` and its code.
-    Script(String),
+    /// `javascript:`: script written as an address.
+    Script,
     /// Any other scheme, in lower case.
     Scheme(String),
     /// `//host/…`.
@@ -573,7 +600,7 @@ fn target(raw: &str) -> Target {
             let scheme = scheme.to_ascii_lowercase();
             return match scheme.as_str() {
                 "data" => Target::Data,
-                "javascript" => Target::Script(cleaned[colon + 1..].to_string()),
+                "javascript" => Target::Script,
                 // One letter is a drive, not a scheme.
                 _ if scheme.len() == 1 => Target::Outside,
                 _ => Target::Scheme(scheme),
@@ -649,8 +676,10 @@ fn short(text: &str) -> String {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Page,
-    /// A drawing or another XML file. A browser runs the script in one, so it
-    /// is read like a page. It has no place for the policy line.
+    /// A drawing. A page shows one with `<img>`, where the browser runs no
+    /// script in it and loads nothing for it. Opened as a document of its own
+    /// it would run script, and it has no place for the policy line, so no
+    /// link may lead to one.
     Markup,
     Style,
     Script,
@@ -674,7 +703,7 @@ fn extension(file: &str) -> Option<String> {
 fn kind_of(file: &str) -> Option<Kind> {
     match extension(file)?.as_str() {
         "html" | "htm" => Some(Kind::Page),
-        "svg" | "xml" => Some(Kind::Markup),
+        "svg" => Some(Kind::Markup),
         "css" => Some(Kind::Style),
         "js" | "mjs" => Some(Kind::Script),
         _ => None,
@@ -761,6 +790,8 @@ struct Scan<'a> {
     file: String,
     broken: BTreeSet<BrokenLink>,
     remote: BTreeSet<RemoteUse>,
+    /// The files that hold script.
+    script: BTreeSet<String>,
 }
 
 impl Scan<'_> {
@@ -782,6 +813,12 @@ impl Scan<'_> {
         }
     }
 
+    fn note_script(&mut self) {
+        if self.script.len() < MAX_FINDINGS {
+            self.script.insert(self.file.clone());
+        }
+    }
+
     /// A file of the site: on disk inside the folder, and one this check
     /// covers. A hidden file, one past what the app reads, or one of a kind
     /// it cannot read is none, though it is on disk: a page that leads there
@@ -795,12 +832,13 @@ impl Scan<'_> {
     fn link(&mut self, raw: &str) {
         match target(raw) {
             Target::Nothing | Target::Fragment | Target::Data => {}
-            Target::Script(code) => self.script(&code),
+            Target::Script => self.note_script(),
             Target::Scheme(scheme) if scheme == "file" => self.note_broken(raw),
             Target::Scheme(_) => {}
             Target::Network | Target::Outside => self.note_broken(raw),
             Target::Local(address) => match inside(&self.file, &address) {
-                Some(file) if self.has(&file) => {}
+                // A drawing opened by a link is a document without the policy line.
+                Some(file) if self.has(&file) && kind_of(&file) != Some(Kind::Markup) => {}
                 _ => self.note_broken(raw),
             },
         }
@@ -810,7 +848,7 @@ impl Scan<'_> {
     fn resource(&mut self, what: &str, raw: &str) {
         match target(raw) {
             Target::Nothing | Target::Fragment | Target::Data => {}
-            Target::Script(code) => self.script(&code),
+            Target::Script => self.note_script(),
             Target::Scheme(_) | Target::Network | Target::Outside => {
                 self.note_remote(format!("{what}: {}", short(raw)));
             }
@@ -865,26 +903,21 @@ impl Scan<'_> {
                     }
                     "srcset" | "imagesrcset" => self.srcset(&what, value),
                     "style" => self.css(value),
-                    on if on.starts_with("on") && on.len() > 2 => self.script(value),
+                    on if on.starts_with("on") && on.len() > 2 => self.note_script(),
                     _ => {}
                 }
             }
-            if name == "meta"
-                && tag
-                    .attr("http-equiv")
-                    .is_some_and(|value| value.trim().eq_ignore_ascii_case("refresh"))
-            {
+            if name == "meta" && tag.attr(EQUIV).is_some_and(is_refresh) {
                 let content = tag.attr("content").unwrap_or("");
                 if content.contains(';') || find_ci(content, "url").is_some() {
                     self.note_remote(format!("<meta http-equiv=\"refresh\">: {}", short(content)));
                 }
             }
-            if let Some(raw) = &tag.raw {
-                if name == "style" {
-                    self.css(raw);
-                } else if is_script_type(tag.attr("type")) {
-                    self.script(raw);
-                }
+            if name == "script" && is_script_type(tag.attr("type")) {
+                self.note_script();
+            }
+            if let Some(raw) = tag.raw.as_deref().filter(|_| name == "style") {
+                self.css(raw);
             }
         }
     }
@@ -921,50 +954,6 @@ impl Scan<'_> {
                 .trim();
             self.resource("url()", address);
             at = end;
-        }
-    }
-
-    /// Script is not run to see what it does: an address written in it is
-    /// enough to count.
-    fn script(&mut self, text: &str) {
-        let stop = |ch: char| {
-            ch.is_whitespace() || matches!(ch, '"' | '\'' | '`' | ')' | '<' | '>' | '\\')
-        };
-        for prefix in ["https://", "http://", "wss://", "ws://"] {
-            let mut at = 0;
-            while let Some(off) = find_ci(&text[at..], prefix) {
-                let start = at + off;
-                at = start + prefix.len();
-                // "news://" is not "ws://".
-                let part_of_a_word = text[..start]
-                    .chars()
-                    .next_back()
-                    .is_some_and(|ch| ch.is_ascii_alphanumeric());
-                if part_of_a_word {
-                    continue;
-                }
-                let address: String = text[start..].chars().take_while(|ch| !stop(*ch)).collect();
-                if !NAMESPACES.contains(&address.as_str()) {
-                    self.note_remote(format!("script: {}", short(&address)));
-                }
-            }
-        }
-        // A string that starts with `//` is an address without its scheme.
-        for quote in ['"', '\'', '`'] {
-            let opener = format!("{quote}//");
-            let mut at = 0;
-            while let Some(off) = text[at..].find(&opener) {
-                let start = at + off + 1;
-                at = start + 2;
-                let address: String = text[start..].chars().take_while(|ch| !stop(*ch)).collect();
-                let names_a_host = address[2..]
-                    .chars()
-                    .next()
-                    .is_some_and(|ch| ch.is_ascii_alphanumeric());
-                if names_a_host {
-                    self.note_remote(format!("script: {}", short(&address)));
-                }
-            }
         }
     }
 }
@@ -1009,6 +998,7 @@ pub fn check_site(folder: &Path) -> SiteReport {
         file: String::new(),
         broken: BTreeSet::new(),
         remote: BTreeSet::new(),
+        script: BTreeSet::new(),
     };
     let mut sealed = true;
     for file in files {
@@ -1040,6 +1030,18 @@ pub fn check_site(folder: &Path) -> SiteReport {
             Kind::Page => {
                 scan.markup(&text);
                 sealed &= is_sealed(&text);
+                // Written somewhere this reader sees no tag, and a browser may.
+                let read = tags(&text)
+                    .iter()
+                    .filter(|tag| tag.attr(EQUIV).is_some())
+                    .count();
+                if count_ci(&text, EQUIV) > read {
+                    scan.note_remote(
+                        "http-equiv: written where the app cannot read it. Such a line can \
+send the browser to another address"
+                            .to_string(),
+                    );
+                }
                 let title = page_title(&text);
                 report.pages.push(SitePage {
                     title: if title.is_empty() {
@@ -1052,14 +1054,18 @@ pub fn check_site(folder: &Path) -> SiteReport {
             }
             Kind::Markup => scan.markup(&text),
             Kind::Style => scan.css(&text),
-            Kind::Script => scan.script(&text),
+            // Script runs nowhere in a site; a page that asks for it is named.
+            Kind::Script => {}
         }
     }
     // The index first, then the pages by name.
     report
         .pages
         .sort_by(|a, b| (a.file != INDEX, &a.file).cmp(&(b.file != INDEX, &b.file)));
-    if file_inside(&root, INDEX) {
+    // The first page is one this check read. One that is on disk past what the
+    // check reads is no first page: it would open without having been read.
+    let index_was_read = report.pages.first().is_some_and(|page| page.file == INDEX);
+    if index_was_read && file_inside(&root, INDEX) {
         report.index = Some(folder.join(INDEX).to_string_lossy().into_owned());
         report.title = report
             .pages
@@ -1069,87 +1075,112 @@ pub fn check_site(folder: &Path) -> SiteReport {
     }
     report.broken = scan.broken.into_iter().collect();
     report.remote = scan.remote.into_iter().collect();
+    report.script = scan.script.into_iter().collect();
     report.sealed = !report.pages.is_empty() && sealed;
     report
 }
 
 // ---- The seal -----------------------------------------------------------------
 
-/// The app's policy line, as it stands in a page.
+/// The attribute a page uses to tell the browser what a server would: the
+/// policy, and also a move to another address.
+const EQUIV: &str = "http-equiv";
+
+/// The app's line, as it stands in a page: the character set the file is in,
+/// and the policy. The character set comes first and is the one the file was
+/// read in, so the browser reads the page as this check did.
 pub fn policy_line() -> String {
-    format!("<meta http-equiv=\"Content-Security-Policy\" content=\"{POLICY}\">")
+    format!(
+        "<meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"{POLICY}\">"
+    )
 }
 
-/// Where the opening of a page ends: after the byte order mark, the doctype,
-/// comments, `<html>` and `<head>`. What is written there is the first
-/// element of the head, also in a page that names no head.
-fn opening_end(html: &str) -> usize {
-    let mut at = html
+/// How often `needle` (lower case) stands in `text`, whatever the case there.
+fn count_ci(text: &str, needle: &str) -> usize {
+    let mut count = 0;
+    let mut at = 0;
+    while let Some(off) = find_ci(&text[at..], needle) {
+        count += 1;
+        at += off + needle.len();
+    }
+    count
+}
+
+/// Where the app's line goes: at the very top, after a byte order mark and a
+/// doctype that stands first.
+///
+/// Nothing the page holds stands before that place, so nothing can keep the
+/// line from the browser: no comment, title or text area that swallows it,
+/// and no element that would put it into the body, where a policy does not
+/// count. The browser opens the head for it; the `<html>` and `<head>` of the
+/// page that follow add their attributes and change nothing else. Only what a
+/// browser skips before a doctype is skipped here.
+fn seal_at(html: &str) -> usize {
+    let bom = html
         .strip_prefix('\u{feff}')
         .map_or(0, |_| '\u{feff}'.len_utf8());
-    loop {
-        at += html[at..].len() - html[at..].trim_start().len();
-        let rest = &html[at..];
-        if rest.starts_with("<!--") {
-            match rest.find("-->") {
-                Some(end) => at += end + 3,
-                None => return at,
-            }
-        } else if starts_with_ci(rest, "<!doctype") {
-            match rest.find('>') {
-                Some(end) => at += end + 1,
-                None => return at,
-            }
-        } else {
-            match open_tag(html, at).filter(|_| rest.starts_with('<')) {
-                Some(tag) if tag.name == "html" => at = tag.end,
-                Some(tag) if tag.name == "head" => return tag.end,
-                _ => return at,
-            }
+    let rest = &html[bom..];
+    let blank = rest.len()
+        - rest
+            .trim_start_matches([' ', '\t', '\n', '\r', '\x0c'])
+            .len();
+    if starts_with_ci(&rest[blank..], "<!doctype") {
+        if let Some(end) = rest[blank..].find('>') {
+            return bom + blank + end + 1;
         }
     }
+    bom
 }
 
-/// Where the policy lines of a page stand: the app's and any other.
-fn policy_spans(html: &str) -> Vec<(usize, usize)> {
+/// The page carries the app's line where it belongs.
+fn carries_the_line(html: &str) -> bool {
+    html[seal_at(html)..].starts_with(&policy_line())
+}
+
+/// Where the lines stand with which a page speaks to the browser as a server
+/// would (`<meta http-equiv>`) and which the seal takes out: a policy of its
+/// own, a character set, anything else. A move to another address stays: the
+/// check names it, so the model is told and the page stays unsealed until it
+/// is gone.
+fn equiv_spans(html: &str) -> Vec<(usize, usize)> {
     tags(html)
         .into_iter()
-        .filter(|tag| {
-            tag.name == "meta"
-                && tag.attr("http-equiv").is_some_and(|value| {
-                    value.trim().eq_ignore_ascii_case("content-security-policy")
-                })
-        })
+        .filter(|tag| tag.name == "meta" && tag.attr(EQUIV).is_some_and(|value| !is_refresh(value)))
         .map(|tag| (tag.start, tag.end))
         .collect()
 }
 
-/// The page with the app's policy line as its first element, and no other
-/// policy line. Sealing a sealed page changes nothing.
+fn is_refresh(equiv: &str) -> bool {
+    equiv.trim().eq_ignore_ascii_case("refresh")
+}
+
+/// The page with the app's line at its top, and no other line that speaks to
+/// the browser as a server would. Sealing a sealed page changes nothing.
 pub fn seal_page(html: &str) -> String {
-    let mut bare = String::with_capacity(html.len());
+    let line = policy_line();
+    let at = seal_at(html);
+    let rest = html[at..]
+        .strip_prefix(line.as_str())
+        .unwrap_or(&html[at..]);
+
+    let mut sealed = String::with_capacity(html.len() + line.len());
+    sealed.push_str(&html[..at]);
+    sealed.push_str(&line);
     let mut last = 0;
-    for (start, end) in policy_spans(html) {
-        bare.push_str(&html[last..start]);
+    for (start, end) in equiv_spans(rest) {
+        sealed.push_str(&rest[last..start]);
         last = end;
     }
-    bare.push_str(&html[last..]);
-
-    let at = opening_end(&bare);
-    let line = policy_line();
-    let mut sealed = String::with_capacity(bare.len() + line.len());
-    sealed.push_str(&bare[..at]);
-    sealed.push_str(&line);
-    sealed.push_str(&bare[at..]);
+    sealed.push_str(&rest[last..]);
     sealed
 }
 
-/// The page carries exactly the app's policy line, as its first element.
+/// The page carries the app's line at its top, and nothing else in it names
+/// `http-equiv`. The second part is read from the text as it is, not from
+/// the tags this reader finds: a line that this reader missed and a browser
+/// would follow keeps the page unsealed.
 pub fn is_sealed(html: &str) -> bool {
-    let line = policy_line();
-    let spans = policy_spans(html);
-    let at = opening_end(html);
-    spans.len() == 1 && spans[0].0 == at && html[at..].starts_with(&line)
+    carries_the_line(html) && count_ci(html, EQUIV) == 1
 }
 
 /// Write the app's policy line into every page of the folder. A page that
@@ -1213,6 +1244,10 @@ pub fn preview_html(folder: &Path) -> Option<String> {
             // A sheet cannot be allowed to end the element it is written into.
             .filter(|css| find_ci(css, "</style").is_none());
         if let Some(css) = sheet {
+            // A page can name one sheet a thousand times.
+            if out.len() + css.len() + html.len() > MAX_PREVIEW_BYTES {
+                return None;
+            }
             out.push_str(&html[last..tag.start]);
             out.push_str("<style>");
             out.push_str(&css);
@@ -1221,7 +1256,7 @@ pub fn preview_html(folder: &Path) -> Option<String> {
         }
     }
     out.push_str(&html[last..]);
-    Some(out)
+    (out.len() <= MAX_PREVIEW_BYTES).then_some(out)
 }
 
 #[cfg(test)]
@@ -1445,74 +1480,72 @@ tps://split.example/x.png">
     }
 
     #[test]
-    fn script_is_read_in_a_file_in_a_block_and_in_an_attribute() {
+    fn script_is_named_wherever_it_stands_and_keeps_no_site_shut() {
         let dir = good_site();
         fs::write(
             dir.path().join("app.js"),
-            "const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')\n\
-// a note\nconst parts = path.split('//')\nfetch('https://api.example/v1')\n\
-new WebSocket(\"wss://live.example/s\")\nconst cdn = '//cdn.example/x.js'\n",
+            "fetch('https://api.example/v1')\n",
+        )
+        .unwrap();
+        let write = |name: &str, body: &str| {
+            fs::write(dir.path().join(name), page(name, body)).unwrap();
+        };
+        write("about.html", "<script src=\"app.js\"></script>");
+        write("contact.html", "<button onclick=\"go()\">go</button>");
+        write(
+            "products.html",
+            "<a href=\"javascript:void(0)\">run</a>\
+<script type=\"application/ld+json\">{\"@context\": \"https://schema.org\"}</script>",
+        );
+        let report = checked(&dir);
+
+        // A block of data is no script. The file of script itself is not
+        // named: nothing can run it once no page asks for it.
+        assert_eq!(
+            report.script,
+            ["about.html", "contact.html", "products.html"]
+        );
+        assert!(report.remote.is_empty());
+        // The browser is told to run none, so it is safe to open. The model
+        // is still asked to take it out: a button that does nothing is a fault.
+        assert!(report.may_open());
+        let fix = report.fix_request(dir.path()).unwrap();
+        assert!(fix.contains("about.html holds script"));
+        assert!(fix.contains("opened with script turned off"));
+        assert!(POLICY.contains("script-src 'none'"));
+    }
+
+    #[test]
+    fn a_drawing_is_read_and_shown_but_never_linked() {
+        let dir = good_site();
+        fs::write(
+            dir.path().join("logo.svg"),
+            r#"<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<image xlink:href="https://pic.example/p.png"/><script>fetch("https:" + "//pic.example/s")</script></svg>"#,
         )
         .unwrap();
         fs::write(
             dir.path().join("about.html"),
             page(
                 "About",
-                r#"<script src="app.js"></script>
-<script>navigator.sendBeacon("http://beacon.example/b")</script>
-<script type="application/ld+json">{"@context": "https://schema.org"}</script>
-<button onclick="location='https://click.example/'">go</button>
-<a href="javascript:fetch('https://href.example/x')">run</a>"#,
+                "<img src=\"logo.svg\" alt=\"\"><a href=\"logo.svg\">The logo</a>",
             ),
-        )
-        .unwrap();
-        let report = checked(&dir);
-
-        let remote: Vec<(&str, &str)> = report
-            .remote
-            .iter()
-            .map(|r| (r.file.as_str(), r.found.as_str()))
-            .collect();
-        assert_eq!(
-            remote,
-            [
-                ("about.html", "script: http://beacon.example/b"),
-                ("about.html", "script: https://click.example/"),
-                ("about.html", "script: https://href.example/x"),
-                ("app.js", "script: //cdn.example/x.js"),
-                ("app.js", "script: https://api.example/v1"),
-                ("app.js", "script: wss://live.example/s"),
-            ],
-            "the name of a markup language, a comment, '//' alone and a data block are no address"
-        );
-        assert_eq!(report.broken, vec![]);
-    }
-
-    #[test]
-    fn a_picture_file_is_read_like_a_page() {
-        let dir = good_site();
-        fs::write(
-            dir.path().join("logo.svg"),
-            r#"<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
-<image xlink:href="https://pic.example/p.png"/><script>fetch("https://pic.example/s")</script></svg>"#,
         )
         .unwrap();
         let report = checked(&dir);
         assert_eq!(
             found(&report),
-            [
-                "<image xlink:href>: https://pic.example/p.png",
-                "script: https://pic.example/s"
-            ]
+            ["<image xlink:href>: https://pic.example/p.png"]
         );
-        assert!(
-            report.sealed,
-            "a picture is no page and carries no policy line"
-        );
+        // Shown with <img> a browser runs nothing in it. Opened by a link it
+        // is a document of its own, with script and without the policy line.
+        assert_eq!(targets(&report), ["logo.svg"]);
+        assert_eq!(report.script, ["logo.svg"]);
+        assert!(report.sealed, "a drawing is no page and carries no line");
     }
 
     #[test]
-    fn a_style_sheet_an_xml_file_asks_for_is_read_too() {
+    fn a_style_sheet_a_drawing_asks_for_is_read_too() {
         let dir = good_site();
         fs::write(
             dir.path().join("logo.svg"),
@@ -1522,19 +1555,10 @@ new WebSocket(\"wss://live.example/s\")\nconst cdn = '//cdn.example/x.js'\n",
 <svg xmlns="http://www.w3.org/2000/svg"></svg>"#,
         )
         .unwrap();
-        fs::write(
-            dir.path().join("feed.xml"),
-            r#"<?xml version="1.0"?><feed><html xmlns="http://www.w3.org/1999/xhtml">
-<script>fetch("https://feed.example/s")</script></html></feed>"#,
-        )
-        .unwrap();
         let report = checked(&dir);
         assert_eq!(
             found(&report),
-            [
-                "script: https://feed.example/s",
-                "<?xml-stylesheet href>: https://pic.example/look.css"
-            ]
+            ["<?xml-stylesheet href>: https://pic.example/look.css"]
         );
         assert!(report.broken.is_empty(), "the site's own sheet is there");
     }
@@ -1608,8 +1632,8 @@ new WebSocket(\"wss://live.example/s\")\nconst cdn = '//cdn.example/x.js'\n",
         assert_eq!(extension("a.b/README"), None);
         assert_eq!(extension(".htaccess"), None);
         assert_eq!(extension("name."), None);
-        assert!(usable("feed.xml") && usable("art.svg") && usable("fonts/inter.woff2"));
-        assert!(!usable("notes.xhtml") && !usable("LICENSE") && !usable("run.php"));
+        assert!(usable("art.svg") && usable("fonts/inter.woff2") && usable("notes.txt"));
+        assert!(!usable("notes.xhtml") && !usable("feed.xml") && !usable("LICENSE"));
     }
 
     #[test]
@@ -1677,9 +1701,8 @@ new WebSocket(\"wss://live.example/s\")\nconst cdn = '//cdn.example/x.js'\n",
         let report =
             with_page(r#"<a href="team.html">Team</a><img src="https://cdn.example/a.png">"#);
         let fix = report.fix_request(Path::new("/out/sites/shop")).unwrap();
-        assert!(
-            fix.contains("about.html points to \"team.html\". That is no file the site can use")
-        );
+        assert!(fix
+            .contains("about.html points to \"team.html\". That is no file the site can link to"));
         assert!(fix.contains(
             "about.html would load from outside the folder (<img src>: https://cdn.example/a.png)"
         ));
@@ -1687,44 +1710,63 @@ new WebSocket(\"wss://live.example/s\")\nconst cdn = '//cdn.example/x.js'\n",
     }
 
     #[test]
-    fn the_policy_line_is_the_first_element_of_the_head() {
+    fn the_line_stands_before_everything_a_page_holds() {
         let line = policy_line();
         let sealed = seal_page("<!DOCTYPE html>\n<html lang=\"de\">\n<head>\n<title>x</title></head><body></body></html>");
         assert_eq!(
             sealed,
-            format!("<!DOCTYPE html>\n<html lang=\"de\">\n<head>{line}\n<title>x</title></head><body></body></html>")
+            format!("<!DOCTYPE html>{line}\n<html lang=\"de\">\n<head>\n<title>x</title></head><body></body></html>")
         );
         assert!(is_sealed(&sealed));
         assert_eq!(seal_page(&sealed), sealed, "twice changes nothing");
 
-        // A head with attributes, upper case, a comment before it.
-        let sealed =
-            seal_page("<!-- made by hand -->\n<HTML><HEAD data-x=\"a>b\"><TITLE>x</TITLE>");
-        assert_eq!(
-            sealed,
-            format!("<!-- made by hand -->\n<HTML><HEAD data-x=\"a>b\">{line}<TITLE>x</TITLE>")
-        );
-        assert!(is_sealed(&sealed));
+        // Nothing of the page is trusted to say where its head is: a `<head>`
+        // inside a title or a comment is text to a browser, and a line
+        // written after it would be text too.
+        for html in [
+            "<title><head></title><script>early()</script>",
+            "<!-- <head> --><html><head><title>x</title>",
+            "<textarea><html><head></textarea>",
+            "<HTML><HEAD data-x=\"a>b\"><TITLE>x</TITLE>",
+        ] {
+            let sealed = seal_page(html);
+            assert_eq!(sealed, format!("{line}{html}"));
+            assert!(is_sealed(&sealed));
+        }
     }
 
     #[test]
-    fn a_page_without_a_head_is_sealed_before_anything_else() {
+    fn only_a_doctype_and_what_a_browser_skips_stand_before_the_line() {
         let line = policy_line();
         for (html, expected) in [
             ("<h1>Hi</h1>", format!("{line}<h1>Hi</h1>")),
             (
-                "<!doctype html><html><body><script>x()</script>",
-                format!("<!doctype html><html>{line}<body><script>x()</script>"),
+                "<!doctype html><html><body><p>x</p>",
+                format!("<!doctype html>{line}<html><body><p>x</p>"),
             ),
-            // Script before the head would run before a line written into it.
             (
-                "<html><script>early()</script><head><title>x</title></head>",
-                format!("<html>{line}<script>early()</script><head><title>x</title></head>"),
+                " \n\t<!DocType html SYSTEM \"about:legacy-compat\">\n<html>",
+                format!(" \n\t<!DocType html SYSTEM \"about:legacy-compat\">{line}\n<html>"),
             ),
             ("", line.clone()),
             (
-                "\u{feff}  <p>bom</p>",
-                format!("\u{feff}  {line}<p>bom</p>"),
+                "\u{feff}<!doctype html><p>bom</p>",
+                format!("\u{feff}<!doctype html>{line}<p>bom</p>"),
+            ),
+            // A doctype that does not stand first is none to a browser.
+            (
+                "<p>first</p><!doctype html>",
+                format!("{line}<p>first</p><!doctype html>"),
+            ),
+            (
+                "<!-- note --><!doctype html><p>x</p>",
+                format!("{line}<!-- note --><!doctype html><p>x</p>"),
+            ),
+            // A space that is none in a page: the browser takes it for text,
+            // and what follows text is in the body.
+            (
+                "\u{a0}<!doctype html><p>x</p>",
+                format!("{line}\u{a0}<!doctype html><p>x</p>"),
             ),
         ] {
             let sealed = seal_page(html);
@@ -1735,16 +1777,20 @@ new WebSocket(\"wss://live.example/s\")\nconst cdn = '//cdn.example/x.js'\n",
     }
 
     #[test]
-    fn a_policy_line_the_model_wrote_is_replaced() {
+    fn a_line_the_model_wrote_for_the_browser_is_taken_out() {
         let line = policy_line();
         let html = "<html><head><title>x</title>\n<meta http-equiv='content-security-policy' content=\"default-src *\">\n\
-<META HTTP-EQUIV=\"Content-Security-Policy\" CONTENT=\"script-src https:\"></head></html>";
+<META HTTP-EQUIV=\"Content-Security-Policy\" CONTENT=\"script-src https:\">\
+<meta http-equiv=\"X-UA-Compatible\" content=\"IE=edge\">\
+<meta http-equiv=\"Content-Type\" content=\"text/html; charset=iso-2022-jp\"></head></html>";
         let sealed = seal_page(html);
         assert_eq!(
             sealed,
-            format!("<html><head>{line}<title>x</title>\n\n</head></html>")
+            format!("{line}<html><head><title>x</title>\n\n</head></html>")
         );
         assert!(is_sealed(&sealed));
+        // The character set of the line is the one the file was read in.
+        assert!(line.starts_with("<meta charset=\"utf-8\">"));
 
         // Not sealed: no line, another line beside ours, ours further down,
         // ours with another policy.
@@ -1755,15 +1801,69 @@ new WebSocket(\"wss://live.example/s\")\nconst cdn = '//cdn.example/x.js'\n",
             "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src *\"></head>",
         );
         assert!(!is_sealed(&two));
-        let late = format!("<html><head><script>early()</script>{line}</head></html>");
+        let late = format!("<html><head><title>x</title>{line}</head></html>");
         assert!(!is_sealed(&late));
-        let loose = sealed.replace("connect-src 'none'", "connect-src *");
+        let loose = sealed.replace("script-src 'none'", "script-src *");
         assert!(!is_sealed(&loose));
-        // A line inside a comment or inside script is no policy line.
-        let hidden =
-            format!("<html><head><!-- {line} --><script>var s = '{line}'</script></head></html>");
-        assert!(!is_sealed(&hidden));
-        assert!(is_sealed(&seal_page(&hidden)));
+    }
+
+    #[test]
+    fn a_page_that_sends_the_browser_on_stays_unsealed_and_is_named() {
+        let dir = good_site();
+        fs::write(
+            dir.path().join("about.html"),
+            page(
+                "About",
+                "<meta http-equiv=\"refresh\" content=\"0; url=contact.html\">",
+            ),
+        )
+        .unwrap();
+        let report = checked(&dir);
+        assert_eq!(
+            found(&report),
+            ["<meta http-equiv=\"refresh\">: 0; url=contact.html"]
+        );
+        assert!(!report.sealed);
+        assert!(!report.may_open());
+
+        // Written where this reader sees no tag: inside what it takes for a
+        // comment, or in script. The words are in the text, and that is enough.
+        for hidden in [
+            "<!-- <meta http-equiv=\"refresh\" content=\"0;url=https://go.example/\"> -->",
+            "<script>var s = '<meta http-equiv=refresh content=0;url=//go.example>'</script>",
+            "<p>HTTP-EQUIV is how a page sends a browser on.</p>",
+        ] {
+            fs::write(dir.path().join("about.html"), page("About", hidden)).unwrap();
+            let report = checked(&dir);
+            assert!(!report.sealed, "{hidden}");
+            assert!(!report.may_open(), "{hidden}");
+            assert!(
+                found(&report)
+                    .iter()
+                    .any(|found| found
+                        .starts_with("http-equiv: written where the app cannot read it")),
+                "{hidden}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_comment_ends_where_a_browser_ends_it() {
+        // Each of these is a whole comment to a browser. A reader that waits
+        // for `-->` would take the picture for part of the comment.
+        for comment in ["<!-->", "<!--->", "<!-- a --!>"] {
+            let report = with_page(&format!(
+                "{comment}<img src=\"https://cdn.example/a.png\"><!-- -->"
+            ));
+            assert_eq!(
+                found(&report),
+                ["<img src>: https://cdn.example/a.png"],
+                "{comment}"
+            );
+        }
+        // A comment that is one: nothing in it counts.
+        let report = with_page("<!-- <img src=\"https://cdn.example/a.png\"> -->");
+        assert!(report.remote.is_empty());
     }
 
     #[test]
@@ -1981,6 +2081,51 @@ new WebSocket(\"wss://live.example/s\")\nconst cdn = '//cdn.example/x.js'\n",
     }
 
     #[test]
+    fn a_first_page_the_check_did_not_read_is_no_first_page() {
+        let dir = tempfile::tempdir().unwrap();
+        // By name, these and home.html fill what the check reads. The index
+        // comes after them.
+        for n in 0..MAX_FILES - 1 {
+            fs::write(dir.path().join(format!("a{n:03}.txt")), "x").unwrap();
+        }
+        fs::write(dir.path().join("home.html"), "<p>harmless</p>").unwrap();
+        fs::write(
+            dir.path().join(INDEX),
+            "<img src=\"https://cdn.example/a.png\">",
+        )
+        .unwrap();
+
+        let report = checked(&dir);
+        assert_eq!(report.pages.len(), 1, "only home.html was read");
+        assert!(report.sealed && report.remote.is_empty());
+        assert_eq!(report.index, None);
+        assert!(!report.may_open());
+        let index = fs::read_to_string(dir.path().join(INDEX)).unwrap();
+        assert!(!is_sealed(&index), "and it was not sealed either");
+    }
+
+    #[test]
+    fn a_preview_that_would_grow_too_large_is_none() {
+        let dir = good_site();
+        let sheet = "a{color:red}".repeat(25_000);
+        fs::write(dir.path().join("styles.css"), &sheet).unwrap();
+        let named = |times: usize| {
+            let links = "<link rel=\"stylesheet\" href=\"styles.css\">".repeat(times);
+            fs::write(
+                dir.path().join(INDEX),
+                format!("<html><head>{links}</head><body><p>x</p></body></html>"),
+            )
+            .unwrap();
+            preview_html(dir.path())
+        };
+        // Each file is small enough to read. Named often enough, one sheet
+        // would still fill the memory.
+        assert!(sheet.len() < MAX_PREVIEW_BYTES);
+        assert!(named(2).is_some_and(|html| html.len() > 2 * sheet.len()));
+        assert_eq!(named(1000), None);
+    }
+
+    #[test]
     fn a_report_goes_to_the_window_in_camel_case() {
         let report = SiteReport {
             index: Some("/x/index.html".into()),
@@ -1997,6 +2142,7 @@ new WebSocket(\"wss://live.example/s\")\nconst cdn = '//cdn.example/x.js'\n",
                 file: "a.css".into(),
                 found: "url(): https://x".into(),
             }],
+            script: vec!["a.html".into()],
             sealed: true,
         };
         assert_eq!(
@@ -2007,6 +2153,7 @@ new WebSocket(\"wss://live.example/s\")\nconst cdn = '//cdn.example/x.js'\n",
                 "pages": [{ "file": "index.html", "title": "Shop" }],
                 "broken": [{ "page": "a.html", "target": "b.html" }],
                 "remote": [{ "file": "a.css", "found": "url(): https://x" }],
+                "script": ["a.html"],
                 "sealed": true
             })
         );

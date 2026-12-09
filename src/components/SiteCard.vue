@@ -72,6 +72,8 @@ const moreFindings = computed(() => {
   if (!view) return 0
   return Math.max(0, view.broken.length - LISTED) + Math.max(0, view.remote.length - LISTED)
 })
+/** The files that hold script, which a site opens without. */
+const scripted = computed(() => (site.value?.script ?? []).slice(0, LISTED).join(', '))
 /** Nothing else is in the way, and still a page is not locked. */
 const onlyUnsealed = computed(() => {
   const view = site.value
@@ -173,6 +175,9 @@ onUnmounted(() => {
         </ul>
         <p class="muted site-hint">{{ t('chat.site.fixHint') }}</p>
       </div>
+      <p v-if="scripted" class="muted site-hint" role="status" data-testid="site-script">
+        {{ t('chat.site.scriptOff', { files: scripted }) }}
+      </p>
 
       <div class="site-actions">
         <button

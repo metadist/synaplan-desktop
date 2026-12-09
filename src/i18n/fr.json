@@ -295,6 +295,7 @@
       "broken": "{page} renvoie vers {target}, qui n’existe pas ou ne peut pas être vérifié.",
       "remote": "{file} chargerait un élément depuis l’extérieur du dossier : {found}",
       "unsealed": "Une page n’a pas pu être verrouillée contre le chargement depuis l’extérieur.",
+      "scriptOff": "Du script a été trouvé dans {files}. Un site s’ouvre avec le script désactivé : ce qui en dépend ne fait rien. Demandez dans cette discussion de le faire sans script.",
       "more": "et {count} de plus",
       "fixHint": "Demandez dans cette discussion de le corriger. Le site s’ouvrira ensuite d’ici."
     }

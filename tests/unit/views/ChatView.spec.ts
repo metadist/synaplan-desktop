@@ -957,6 +957,7 @@ describe('ChatView', () => {
       ],
       broken: [],
       remote: [],
+      script: [],
       sealed: true,
       ...over,
     }
@@ -1100,6 +1101,51 @@ describe('ChatView', () => {
     await say(wrapper, 'Summarise report.pdf')
     await vi.waitFor(() => expect(api.sendAgentChat).toHaveBeenCalled(), FOLLOW)
     expect(api.sendSiteChat).not.toHaveBeenCalled()
+  })
+
+  it('changes the site this chat built when the message speaks of "the website"', async () => {
+    const wrapper = await factory()
+    await flushPromises()
+    const view = builtSite()
+    await buildSite(wrapper, view)
+    vi.mocked(api.sendSiteChat).mockClear()
+
+    // The app reads "the website" as the one that is there, not as another one.
+    vi.mocked(api.classifyGeneration).mockResolvedValue('site_change')
+    await say(wrapper, 'Make the website blue')
+    await vi.waitFor(() => expect(api.sendSiteChat).toHaveBeenCalled(), FOLLOW)
+
+    expect(vi.mocked(api.sendSiteChat).mock.calls[0][3]).toBe(view.index)
+  })
+
+  it('asks nothing about programs before a website turn in a project with skills', async () => {
+    vi.mocked(api.listSkills).mockResolvedValue([skill('docx')])
+    vi.mocked(api.setExecutionConsent).mockClear()
+    const wrapper = await factory()
+    await flushPromises()
+
+    // No leave to run programs was given, and none is asked for: a site is
+    // written, not run.
+    await buildSite(wrapper, builtSite())
+    expect(wrapper.find('[data-testid="chat-consent"]').exists()).toBe(false)
+    expect(api.sendAgentChat).not.toHaveBeenCalled()
+
+    // Nor for a change of that site.
+    vi.mocked(api.sendSiteChat).mockClear()
+    await say(wrapper, 'Make the headline larger')
+    await vi.waitFor(() => expect(api.sendSiteChat).toHaveBeenCalled(), FOLLOW)
+    expect(wrapper.find('[data-testid="chat-consent"]').exists()).toBe(false)
+    expect(api.setExecutionConsent).not.toHaveBeenCalled()
+    h.agentDoneCb?.()
+    await flushPromises()
+
+    // Other work in that project still asks first, and sends nothing before the answer.
+    vi.mocked(api.sendSiteChat).mockClear()
+    await say(wrapper, 'Summarise report.pdf')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="chat-consent"]').exists()).toBe(true)
+    expect(api.sendSiteChat).not.toHaveBeenCalled()
+    expect(api.sendAgentChat).not.toHaveBeenCalled()
   })
 
   it('does not show or open the site of a turn the person has left', async () => {

@@ -20,6 +20,7 @@ import ResearchHost from '@/components/research/ResearchHost.vue'
 import ChatThread from '@/components/ChatThread.vue'
 import ChatThreadList from '@/components/ChatThreadList.vue'
 import ChatToolbar from '@/components/ChatToolbar.vue'
+import ExecutionConsentDialog from '@/components/ExecutionConsentDialog.vue'
 import ProjectPanel from '@/components/ProjectPanel.vue'
 import type { ActivityPhase } from '@/components/ChatActivity.vue'
 
@@ -45,8 +46,9 @@ const threadRef = ref<{ scrollToBottom: () => Promise<void> } | null>(null)
 const composerRef = ref<{ focus: () => void; cancelTake: () => Promise<void> } | null>(null)
 const composerDrafts = new Map<string, string>()
 const showConsent = ref(false)
-const consentDeclineRef = ref<HTMLButtonElement | null>(null)
 const pendingText = ref('')
+/** A message is being read for what it asks: a second send waits for the first. */
+const routing = ref(false)
 /** True when Agents handed us a starter — send as a skill turn even if tiles are still loading. */
 const pendingAgent = ref(false)
 const researchAvailable = ref(false)
@@ -306,21 +308,38 @@ function onResearchExport(text: string): void {
 
 function send(): void {
   const text = input.value.trim()
-  if (!text || sending.value || !hasChatModel.value || !projectId.value) {
+  if (!text || sending.value || routing.value || !hasChatModel.value || !projectId.value) {
     return
   }
   const useAgent = agentMode.value || pendingAgent.value || turnNeedsFileTools(text)
   // A skill turn asks for execution consent once. Naming a file does not:
   // list, read and write need no skill, and run_program stays behind consent.
   if ((agentMode.value || pendingAgent.value) && !executionConsent.value) {
-    pendingText.value = text
-    showConsent.value = true
-    // The safe choice holds focus so Enter can never grant consent by accident.
-    void nextTick(() => consentDeclineRef.value?.focus())
+    void askUnlessSite(text)
     return
   }
   pendingAgent.value = false
   void stream.dispatchSend(text, useAgent, executionConsent.value)
+}
+
+/** A website is written, not run: its turn goes out without the question about programs. */
+async function askUnlessSite(text: string): Promise<void> {
+  const sendProject = projectId.value
+  routing.value = true
+  const site = await stream.isSiteTurn(text)
+  routing.value = false
+  if (projectId.value !== sendProject || sending.value) {
+    return
+  }
+  if (site) {
+    // The send reads the message once more. Should it then be no site turn
+    // after all, it runs as a skill turn without programs.
+    pendingAgent.value = false
+    void stream.dispatchSend(text, true, false)
+    return
+  }
+  pendingText.value = text
+  showConsent.value = true
 }
 
 async function confirmConsent(allow: boolean): Promise<void> {
@@ -542,47 +561,7 @@ function onDictationError(failure: unknown): void {
       </div>
     </div>
 
-    <div
-      v-if="showConsent"
-      class="consent-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="chat-consent-title"
-      aria-describedby="chat-consent-body"
-      data-testid="chat-consent"
-      @click.self="dismissConsent"
-      @keydown.esc.stop="dismissConsent"
-    >
-      <div class="consent-card">
-        <div class="consent-icon" aria-hidden="true">🔒</div>
-        <h2 id="chat-consent-title" class="consent-title">{{ t('chat.consentTitle') }}</h2>
-        <p id="chat-consent-body" class="consent-body">{{ t('chat.consentBody') }}</p>
-        <ul class="consent-points">
-          <li>{{ t('chat.consentPoint1') }}</li>
-          <li>{{ t('chat.consentPoint2') }}</li>
-          <li>{{ t('chat.consentPoint3') }}</li>
-        </ul>
-        <div class="consent-actions">
-          <button
-            ref="consentDeclineRef"
-            class="btn btn-ghost"
-            type="button"
-            data-testid="chat-consent-not-now"
-            @click="confirmConsent(false)"
-          >
-            {{ t('chat.consentNotNow') }}
-          </button>
-          <button
-            class="btn btn-primary"
-            type="button"
-            data-testid="chat-consent-allow"
-            @click="confirmConsent(true)"
-          >
-            {{ t('chat.consentAllow') }}
-          </button>
-        </div>
-      </div>
-    </div>
+    <ExecutionConsentDialog v-if="showConsent" @answer="confirmConsent" @dismiss="dismissConsent" />
   </section>
 </template>
 

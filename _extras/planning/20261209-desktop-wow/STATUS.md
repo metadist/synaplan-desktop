@@ -535,3 +535,95 @@ Commands at the head of this step: `npx vitest run` 461 tests in 53 files;
 `npm run lint`; `npm run type-check`; `cargo test -p synaplan-core` 399
 tests; `cargo test -p synaplan-desktop` 7 tests; `cargo clippy --workspace
 --all-targets -- -D warnings`; `make guard-no-shell`.
+
+## 2026-12-09 — W4 after its review
+
+Six findings on #64, all taken. Three of them were ways around the gate,
+so the gate changed, not only its edges. `02` §6 says the rules as they
+are now.
+
+**A site runs no script.** The policy let a page's own script run and the
+scan looked into it for addresses. No reading of script can tell where it
+sends the browser: `location.replace('https:' + '/' + '/…')` passed. The
+policy now says `script-src 'none'`. The scan no longer reads what script
+says; it names the files that hold any (`SiteReport.script`). That keeps no
+site shut: the model is asked to take it out in the fix rounds, and the
+card says "Found script in … A site opens with script turned off, so
+whatever is built with it does nothing." The instruction asks for menus,
+tabs and effects in HTML and CSS.
+
+**The line stands where nothing can hide it.** It was written as the first
+element of `<head>`. A page can open something before its head that makes
+a browser read the line as text. The line now stands at the very top of
+the file, after a byte order mark, blank space and a leading doctype only,
+together with `<meta charset="utf-8">`. Every other `<meta http-equiv>` is
+taken out, except a refresh, which stays, is named, and keeps the site
+shut. A page counts as sealed when the line is there and the text
+`http-equiv` stands nowhere else in the file.
+
+The control was run again with the new line and place (Chromium, Firefox,
+WebKit; a page opened from `file://`). The open page reaches the counting
+server five ways: a style sheet, a picture, a script file, a `fetch`, and
+script that sends the browser to another address. The sealed page reaches
+it in none, in all three browsers. It is drawn in standards mode, keeps
+its `lang`, its own sheet and picture load, and a click on a button with a
+handler or on a `javascript:` link does nothing.
+
+**The rest of the gate.**
+
+- No link leads to a drawing: opened by a link an `.svg` is a document
+  with no policy line. A page shows it with `<img>`. An `.xml` file is no
+  file of a site any more.
+- The first page must be one the check read. `index.html` past the 400
+  files the scan walks is on disk and is no first page.
+- The preview is written up to 1.5 MB and no further. The count runs
+  before each style sheet is written in, so a page that links one large
+  sheet a thousand times costs nothing.
+
+**"The website" is the one at hand.** "Make the website blue" in a chat
+that built a site started a second folder. The rule of words now also
+says which site a request is about: `site` for one that is not there yet
+("create a website", "another website", `/site`), `site_change` for one
+the message speaks of as being there ("the website", "my website", "die
+Webseite", "web sitesini"). The second goes to the site this chat built,
+and builds one only where the chat built none.
+
+**No question about programs before a website.** In a project with skills
+and no consent yet, the consent dialog came up before the turn was known
+to be a site turn. The window now asks first whether the message is a
+site turn and sends it without the dialog. Other work in that project
+asks as before. The dialog moved into `ExecutionConsentDialog.vue`
+unchanged in looks and answers, which also brings `ChatView.vue` from 589
+to 568 lines.
+
+Walked again in Chromium against the stand-in, the steps of the entry
+above and three new ones:
+
+- "Make the website blue" in the chat that built the site: the turn went
+  to that site, named by its card, and no new folder was asked for. The
+  card of that turn says "Found script in contact.html …" and Open is on.
+- A project with a skill turned on and no consent given: "Create a
+  website, that looks like Tiffany.com but sells furniture" and then "Add
+  a page about the workshop" both ran as site turns, and no dialog came
+  up.
+- "Summarise report.pdf" in that same chat: the dialog came up with "Not
+  now" in focus, Escape closed it, nothing was sent and the text stayed
+  in the box.
+
+No error on the console.
+
+Limits, said plainly, where they changed:
+
+- A site has no script. A menu that needs it is built with `details`,
+  `:hover`, `:focus-within` or `:target`, or not at all.
+- Which site a request is about is a rule of words too. "Make the new
+  website blue" is read as another site, because "new" says so.
+- A drawing is shown, never linked. A site cannot offer an `.svg` or an
+  `.xml` file as a page of its own.
+- `<link rel="preconnect">` and `dns-prefetch` are held by the scan alone:
+  no policy word covers them.
+
+Commands at the head of this step: `npx vitest run` 469 tests in 54 files; `npm
+run lint`; `npm run type-check`; `cargo test -p synaplan-core` 404 tests;
+`cargo test -p synaplan-desktop` 7 tests; `cargo clippy --workspace
+--all-targets -- -D warnings`; `make guard-no-shell`.

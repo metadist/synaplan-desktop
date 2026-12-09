@@ -12,6 +12,11 @@
 //!   you build a website for my bakery?".
 //!
 //! `/site` always asks for one, whatever follows it.
+//!
+//! A request also says which site it is about ([`SiteAsk`]). "Create a
+//! website for my bakery" asks for one that is not there yet. "Make the
+//! website blue" speaks of one that is: in a chat that built a site, that is
+//! the one meant, and it is changed instead of a second one being started.
 
 /// Words between a verb and the website it makes: "create a calm, modern,
 /// three-page website".
@@ -249,6 +254,57 @@ const DETERMINERS: &[&str] = &[
 /// German words of the kind of "mein" take endings: "meine", "unserer".
 const DETERMINER_STEMS: &[&str] = &["mein", "dein", "sein", "unser", "eure", "dies"];
 
+/// Before a website these say it is another one than the one at hand.
+const ANOTHER: &[&str] = &[
+    "another",
+    "new",
+    "second",
+    "different",
+    "separate",
+    "neue",
+    "neuen",
+    "neues",
+    "neuer",
+    "weitere",
+    "weiteren",
+    "weiteres",
+    "andere",
+    "anderen",
+    "anderes",
+    "zweite",
+    "zweiten",
+    "zweites",
+    "otro",
+    "otra",
+    "nuevo",
+    "nueva",
+    "segundo",
+    "segunda",
+    "autre",
+    "nouveau",
+    "nouvelle",
+    "nouvel",
+    "second",
+    "seconde",
+    "deuxième",
+    "yeni",
+    "başka",
+    "ikinci",
+];
+
+/// Before a website these point at one that is there: "the", "my", "this".
+/// The German words of the kind of "mein" are in [`DETERMINER_STEMS`].
+const THE_ONE: &[&str] = &[
+    "the", "my", "our", "your", "this", "that", "his", "her", "their", "its", "der", "die", "das",
+    "den", "dem", "ihr", "ihre", "ihrer", "ihrem", "ihren", "el", "la", "los", "las", "mi", "mis",
+    "tu", "tus", "su", "sus", "nuestro", "nuestra", "este", "esta", "ese", "esa", "estos", "estas",
+    "le", "les", "mon", "ma", "mes", "ton", "ta", "tes", "son", "sa", "ses", "notre", "nos",
+    "votre", "vos", "ce", "cet", "cette", "l", "bu", "şu",
+];
+
+/// Turkish says it on the word itself: "web sitesini", "web sitemi".
+const THE_ONE_ENDINGS: &[&str] = &["sitesini", "sitem", "sitemi", "sayfasını"];
+
 /// After a Turkish website these make it something else's: "web sitem için".
 const POSTPOSITIONS: &[&str] = &["için", "hakkında", "hakkındaki", "üzerine", "ilgili"];
 
@@ -406,11 +462,41 @@ fn asks(sentence: &Sentence<'_>, first_verb: usize) -> bool {
     sentence.question && !polite
 }
 
-fn sentence_asks_for_a_site(sentence: &Sentence<'_>) -> bool {
+/// Which site the words before it speak of. They are read from the website
+/// backwards, and the first one that says it decides: "the new website" is
+/// another one, "for the bakery a website" is one that is not there yet.
+/// Where the words leave it open, it is a new one: a second folder loses
+/// nothing, and a site changed by mistake does. `floor` is the first word
+/// that can belong to the website: the one after the verb, where the verb
+/// comes first.
+fn which_site(words: &[&str], start: usize, end: usize, floor: usize) -> SiteAsk {
+    let from = start.saturating_sub(WORDS_GOVERNED).max(floor.min(start));
+    for word in words[from..start].iter().rev() {
+        if ANOTHER.contains(word) {
+            return SiteAsk::New;
+        }
+        if THE_ONE.contains(word) || DETERMINER_STEMS.iter().any(|stem| word.starts_with(stem)) {
+            return SiteAsk::AtHand;
+        }
+        if is_determiner(word) {
+            return SiteAsk::New;
+        }
+    }
+    if words[start..end]
+        .iter()
+        .any(|word| THE_ONE_ENDINGS.contains(word))
+    {
+        SiteAsk::AtHand
+    } else {
+        SiteAsk::New
+    }
+}
+
+fn sentence_asks_for_a_site(sentence: &Sentence<'_>) -> Option<SiteAsk> {
     let words = &sentence.words;
     let named = sites(words);
     if named.is_empty() {
-        return false;
+        return None;
     }
     let made = |verbs: &[&str]| -> Vec<usize> {
         words
@@ -422,30 +508,69 @@ fn sentence_asks_for_a_site(sentence: &Sentence<'_>) -> bool {
     };
     let before = made(MAKE_BEFORE);
     let after = made(MAKE_AFTER);
-    let Some(first_verb) = before.iter().chain(&after).min().copied() else {
-        return false;
-    };
+    let first_verb = before.iter().chain(&after).min().copied()?;
     if asks(sentence, first_verb) {
-        return false;
+        return None;
     }
-    named.iter().any(|&(start, end)| {
-        before
-            .iter()
-            .any(|&verb| verb < start && start - verb - 1 <= WORDS_TO_THE_OBJECT)
-            || after
+    let asked: Vec<SiteAsk> = named
+        .iter()
+        .filter_map(|&(start, end)| {
+            let made_before = before
                 .iter()
-                .any(|&verb| verb >= end && verb - end <= WORDS_TO_THE_VERB)
-    })
+                .rev()
+                .find(|&&verb| verb < start && start - verb - 1 <= WORDS_TO_THE_OBJECT);
+            let made_after = after
+                .iter()
+                .any(|&verb| verb >= end && verb - end <= WORDS_TO_THE_VERB);
+            match made_before {
+                Some(&verb) => Some(which_site(words, start, end, verb + 1)),
+                None if made_after => Some(which_site(words, start, end, 0)),
+                None => None,
+            }
+        })
+        .collect();
+    newest(asked)
 }
 
-/// Whether a message asks for a website to be built.
-pub fn is_site_request(text: &str) -> bool {
+/// One answer for several: a site that is not there yet wins over one that is.
+fn newest(asked: Vec<SiteAsk>) -> Option<SiteAsk> {
+    if asked.contains(&SiteAsk::New) {
+        Some(SiteAsk::New)
+    } else {
+        asked.first().copied()
+    }
+}
+
+/// Which site a message that asks for a website is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SiteAsk {
+    /// One that is not there yet: "create a website for my bakery".
+    New,
+    /// One the person takes to be there: "make the website blue". In a chat
+    /// that built a site this is that site; in any other chat there is none,
+    /// and one is built.
+    AtHand,
+}
+
+/// What a message asks for, when it asks for a website. `None` when it does
+/// not.
+pub fn site_request(text: &str) -> Option<SiteAsk> {
     // The Turkish capital İ lowers to an i and a dot of its own.
     let lower = text.trim().to_lowercase().replace('\u{307}', "");
     if lower == "/site" || lower.starts_with("/site ") || lower.starts_with("/site\n") {
-        return true;
+        return Some(SiteAsk::New);
     }
-    sentences(&lower).iter().any(sentence_asks_for_a_site)
+    newest(
+        sentences(&lower)
+            .iter()
+            .filter_map(sentence_asks_for_a_site)
+            .collect(),
+    )
+}
+
+/// Whether a message asks for a website to be built or changed.
+pub fn is_site_request(text: &str) -> bool {
+    site_request(text).is_some()
 }
 
 #[cfg(test)]
@@ -547,6 +672,54 @@ mod tests {
         ] {
             assert!(!is_site_request(text), "a question, not a request: {text}");
         }
+    }
+
+    #[test]
+    fn a_request_says_whether_the_site_is_a_new_one_or_the_one_at_hand() {
+        for text in [
+            "Create a website, that looks like Tiffany.com but sells furniture",
+            "Build me a calm, modern website for my bakery",
+            "Create website for a law firm",
+            "Now build another website, for the bakery",
+            "Leave the website as it is and create a new website for my bakery",
+            "Make my second website",
+            "Erstelle eine Webseite für meine Bäckerei",
+            "Erstelle eine weitere Webseite",
+            "Erstelle für die Bäckerei eine Webseite",
+            "Make the new website for the bakery",
+            "Bau mir bitte eine neue Internetseite",
+            "Crea un sitio web para mi panadería",
+            "Crea otro sitio web",
+            "Crée un site web pour ma boulangerie",
+            "Crée un autre site web",
+            "Fırınım için bir web sitesi oluştur",
+            "Yeni bir web sitesi oluştur",
+            "/site a shop for chairs",
+            "/site",
+        ] {
+            assert_eq!(site_request(text), Some(SiteAsk::New), "{text}");
+        }
+        for text in [
+            "Make the website blue",
+            "Build the website again with a darker look",
+            "Design my website again",
+            "Design this website again, with a new look",
+            "Write the texts of my bakery's website again and make my bakery's website warmer",
+            "Mach die Webseite blau",
+            "Bau unsere Webseite noch einmal, mit dunklerem Hintergrund",
+            "Gestalte diese Webseite neu",
+            "Haz el sitio web azul",
+            "Diseña mi sitio web otra vez",
+            "Fais le site web en bleu",
+            "Conçois mon site web à nouveau",
+            "Kannst du die Webseite bitte blau machen",
+            "Web sitemi mavi yap",
+            "Web sitesini mavi yap",
+            "Bu web sitesini yeniden oluştur",
+        ] {
+            assert_eq!(site_request(text), Some(SiteAsk::AtHand), "{text}");
+        }
+        assert_eq!(site_request("Make the logo blue"), None);
     }
 
     #[test]

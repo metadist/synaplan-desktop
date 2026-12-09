@@ -287,6 +287,20 @@ export function useStreamTurn(deps: StreamTurnDeps) {
     finishTurn()
   }
 
+  /**
+   * Whether a message is a website turn in this chat. A site is written, not
+   * run: the chat view asks this before it asks for leave to run programs.
+   */
+  async function isSiteTurn(text: string): Promise<boolean> {
+    let kind: api.RequestKind | null = null
+    try {
+      kind = await api.classifyGeneration(text)
+    } catch {
+      kind = null
+    }
+    return siteTurnFor({ kind, text, messages: deps.messages.value }) !== null
+  }
+
   async function dispatchSend(text: string, useAgent: boolean, allowExec: boolean): Promise<void> {
     const turn = bumpTurn()
     const sendProject = deps.projectId.value
@@ -455,6 +469,7 @@ export function useStreamTurn(deps: StreamTurnDeps) {
     pushArtifact,
     finishTurn,
     onStreamError,
+    isSiteTurn,
     dispatchSend,
     resend,
     stop,
