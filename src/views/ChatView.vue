@@ -14,6 +14,7 @@ import { useChatActivity, type RetryAttempt, type UiMessage } from '@/composable
 import { useChatSession } from '@/composables/useChatSession'
 import { createTurnClock, useStreamTurn } from '@/composables/useStreamTurn'
 import { useAgentTurn } from '@/composables/useAgentTurn'
+import { useChatModel } from '@/composables/useChatModel'
 import ChatComposer from '@/components/ChatComposer.vue'
 import ResearchHost from '@/components/research/ResearchHost.vue'
 import ChatThread from '@/components/ChatThread.vue'
@@ -64,6 +65,9 @@ const chatModelLabel = computed(() => {
   return parts.length >= 3 ? parts.slice(1, -1).join(':') : chatModel.value
 })
 const hasChatModel = computed(() => chatModel.value !== '')
+const chatFacts = useChatModel((failure) => {
+  error.value = errorText(failure)
+})
 const webSearchOn = computed(() => projects.active?.webSearch === true)
 
 /** The Assistant pinned on the open thread; `null` follows the project default. */
@@ -403,6 +407,7 @@ function onDictationError(failure: unknown): void {
         :enabled-skill-count="enabledSkillCount"
         :has-chat-model="hasChatModel"
         :chat-model-label="chatModelLabel"
+        :chat-model-place="chatFacts.place.value"
         :history-open="historyOpen"
         :chat-count="chatCount"
         :note-count="noteCount"
@@ -496,6 +501,10 @@ function onDictationError(failure: unknown): void {
         :studio-open="showStudio"
         :research-available="researchAvailable"
         :research-on="researchOn"
+        :thinking-levels="chatFacts.levels.value"
+        :thinking-level="chatFacts.level.value"
+        :thinking-standard="chatFacts.standardLevel.value"
+        @set-thinking="chatFacts.setLevel"
         @send="send"
         @toggle-research="researchOn = !researchOn"
         @stop="stream.stop()"

@@ -10,9 +10,11 @@ pub mod generation;
 pub mod projects;
 pub mod research;
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -37,6 +39,7 @@ use synaplan_core::platform::doctor;
 use synaplan_core::platform::secret_store::SecretStore;
 use synaplan_core::poll::PollStatus;
 use synaplan_core::skills::{self, Skill, SkillSource};
+use synaplan_core::speed::{SpeedBook, SpeedFigures, SpeedMeter, SpeedSample};
 use synaplan_core::sse::ChatEvent;
 use synaplan_core::steps::{StepTracker, StreamSignal, TurnStep};
 use synaplan_core::{hostname, url as core_url};
@@ -621,12 +624,9 @@ pub async fn send_chat(
     let cfg = DesktopConfig::load(&state.app_dirs.config_file())?;
     let base = cfg.api_base_url.ok_or_else(CommandError::not_paired)?;
     let key = state.secret.get()?.ok_or_else(CommandError::not_paired)?;
-    let ctx = state.turn_context(&project_id, assistant_id)?;
-    let web_search = state
-        .project_store()
-        .get_project(&project_id)
-        .map(|p| p.web_search)
-        .unwrap_or(false);
+    let project = state.project_store().get_project(&project_id)?;
+    let mut ctx = projects::turn_context_for(&project, assistant_id)?;
+    let web_search = project.web_search;
     let tools: Option<Vec<serde_json::Value>> = web_search.then(|| {
         agent::web_server_tools()
             .into_iter()
@@ -634,28 +634,26 @@ pub async fn send_chat(
             .collect()
     });
 
-    let chat_binding = state
-        .project_store()
-        .get_project(&project_id)
-        .ok()
-        .map(|project| project.models.chat);
-    // A catalog miss keeps the turn going at the unknown budget (8,192).
-    let advertised = match catalog::fetch_catalog(&base, &key).await {
-        Ok(catalog) => chat_binding
-            .as_deref()
-            .and_then(|id| catalog.max_output_for(id)),
-        Err(_) => None,
-    };
+    // A catalog miss keeps the turn going at the unknown budget (8,192) and
+    // without a thinking level: a level is sent only when the catalog lists it.
+    let catalog = catalog::fetch_catalog(&base, &key).await.ok();
+    let advertised = catalog
+        .as_ref()
+        .and_then(|catalog| catalog.max_output_for(&project.models.chat));
     let max_tokens = messages::plain_chat_max_tokens(advertised);
+    ctx.effort = catalog.as_ref().and_then(|catalog| {
+        catalog.effort_for(&project.models.chat, project.thinking_effort.as_deref())
+    });
 
     state.debug_log.log(
         "chat",
         &format!(
-            "turn start project={project_id} model={} assistant={} web={web_search} max={max_tokens} messages={}",
+            "turn start project={project_id} model={} assistant={} web={web_search} effort={} max={max_tokens} messages={}",
             ctx.model.as_deref().unwrap_or("-"),
             ctx.agent_id
                 .map(|id| id.to_string())
                 .unwrap_or_else(|| "-".into()),
+            ctx.effort.as_deref().unwrap_or("-"),
             messages.len()
         ),
     );
@@ -665,6 +663,13 @@ pub async fn send_chat(
     let turn_for_emit = turn.clone();
     let mut tracker = StepTracker::new();
     emit_steps(&app, tracker.begin());
+    // How fast this model answers here. A turn with web search is slower for
+    // another reason than the model, so it is not measured at all.
+    let mut meter = SpeedMeter::start(Instant::now());
+    if web_search {
+        meter.discount();
+    }
+    let meter_in_stream = &mut meter;
     let result = messages::stream_chat(
         &base,
         &key,
@@ -680,10 +685,16 @@ pub async fn send_chat(
             }
             match event {
                 ChatEvent::Token(text) => {
+                    meter_in_stream.on_text(&text, Instant::now());
                     emit_steps(&emitter, tracker.on_text(&text));
                     let _ = emitter.emit("chat://token", text);
                 }
-                ChatEvent::Signal(signal) => emit_signal(&emitter, &mut tracker, signal),
+                ChatEvent::Signal(signal) => {
+                    // Thinking, or a call by the workspace: not the model's
+                    // plain speed.
+                    meter_in_stream.discount();
+                    emit_signal(&emitter, &mut tracker, signal);
+                }
                 ChatEvent::Truncated => {
                     let _ = emitter.emit("chat://truncated", ());
                 }
@@ -718,10 +729,37 @@ pub async fn send_chat(
         return Err(CommandError::new(&code, message));
     }
 
+    // A stopped turn says nothing about speed: it ended when the person chose.
+    if turn.is_live() {
+        if let Some(sample) = meter.finish() {
+            state.record_speed(&project.models.chat, sample);
+        }
+    }
     state
         .debug_log
         .log("chat", &format!("turn done project={project_id}"));
     Ok(())
+}
+
+impl AppState {
+    /// Keep one measured turn. The file is rewritten whole; a write that
+    /// fails loses that one measurement and nothing else.
+    fn record_speed(&self, model: &str, sample: SpeedSample) {
+        let path = self.app_dirs.speed_file();
+        let mut book = SpeedBook::load(&path);
+        book.record(model, sample);
+        if let Err(err) = book.save(&path) {
+            self.debug_log
+                .log("speed", &format!("not saved: {}", err.kind()));
+        }
+    }
+}
+
+/// How fast each model answered on this computer, by catalog key. A model
+/// that has no counted turn yet is not in the list.
+#[tauri::command]
+pub fn get_model_speed(state: State<'_, AppState>) -> BTreeMap<String, SpeedFigures> {
+    SpeedBook::load(&state.app_dirs.speed_file()).figures()
 }
 
 /// Map a turn error to `(code, message)`, wiping credentials only on a genuine
@@ -831,7 +869,15 @@ pub async fn send_agent_chat(
     let key = state.secret.get()?.ok_or_else(CommandError::not_paired)?;
     let store = state.project_store();
     let project = store.get_project(&project_id)?;
-    let ctx = projects::turn_context_for(&project, assistant_id)?;
+    let mut ctx = projects::turn_context_for(&project, assistant_id)?;
+    // The catalog is asked only when the project has a level: it alone says
+    // whether the Chat model takes it. Without an answer no level is sent.
+    if let Some(wanted) = project.thinking_effort.as_deref() {
+        ctx.effort = catalog::fetch_catalog(&base, &key)
+            .await
+            .ok()
+            .and_then(|catalog| catalog.effort_for(&project.models.chat, Some(wanted)));
+    }
 
     let turn = state.begin_turn();
 
@@ -905,12 +951,13 @@ pub async fn send_agent_chat(
     log.log(
         "agent",
         &format!(
-            "turn start project={} model={} assistant={} skills=[{}] exec={} web={} messages={}",
+            "turn start project={} model={} assistant={} effort={} skills=[{}] exec={} web={} messages={}",
             project.id,
             ctx.model.as_deref().unwrap_or("-"),
             ctx.agent_id
                 .map(|id| id.to_string())
                 .unwrap_or_else(|| "-".into()),
+            ctx.effort.as_deref().unwrap_or("-"),
             enabled
                 .iter()
                 .map(|s| s.name.as_str())

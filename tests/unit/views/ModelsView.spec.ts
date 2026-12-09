@@ -11,6 +11,7 @@ vi.mock('@/services/tauri', () => ({
   applyDefaultModels: vi.fn().mockRejectedValue({ code: 'network', message: 'offline' }),
   updateProject: vi.fn(),
   getModelCatalog: vi.fn(),
+  getModelSpeed: vi.fn(),
   researchCapabilities: vi.fn().mockResolvedValue(null),
   asCommandError: (e: unknown) =>
     e && typeof e === 'object' && 'code' in e ? e : { code: 'unexpected', message: String(e) },
@@ -32,7 +33,11 @@ const EMPTY_MODELS: ProjectModels = {
   chatLegacyProviderId: null,
 }
 
-function project(id: string, models: Partial<ProjectModels> = {}): Project {
+function project(
+  id: string,
+  models: Partial<ProjectModels> = {},
+  thinkingEffort: string | null = null,
+): Project {
   return {
     id,
     slug: id,
@@ -47,6 +52,7 @@ function project(id: string, models: Partial<ProjectModels> = {}): Project {
     models: { ...EMPTY_MODELS, ...models },
     knowledgeFolder: `DESKTOP:${id}`,
     webSearch: false,
+    thinkingEffort,
     projectDir: `/home/u/Synaplan/projects/${id}`,
     notesDir: `/home/u/Synaplan/projects/${id}/notes`,
     outDir: `/home/u/Synaplan/projects/${id}/out`,
@@ -108,6 +114,37 @@ const fullCatalog = catalog({
   docs: [entry('openai:gpt-4o:docs')],
 })
 
+const perMillion = { priceKnown: true, priceInUnit: 'per1M', priceOutUnit: 'per1M' }
+const THINKER = 'acme:thinker:chat'
+const DEEP = 'acme:deep:chat'
+const PLAIN = 'own:plain:chat'
+
+/** A list from a workspace that publishes facts about its models. */
+const factsCatalog = catalog({
+  chat: [
+    entry(THINKER, {
+      name: 'Thinker',
+      description: 'Careful with long documents.',
+      quality: 9,
+      country: 'DE',
+      ...perMillion,
+      priceIn: 3,
+      priceOut: 15,
+      effortLevels: ['low', 'medium', 'high'],
+    }),
+    entry(DEEP, {
+      name: 'Deep',
+      country: 'US',
+      ...perMillion,
+      priceIn: 15,
+      priceOut: 75,
+      effortLevels: ['high', 'max'],
+    }),
+    entry(PLAIN, { name: 'Plain', local: true, priceKnown: false }),
+  ],
+  docs: [entry('openai:gpt-4o:docs', { country: 'US', priceKnown: false })],
+})
+
 async function factory(active: Project) {
   const pinia = createPinia()
   setActivePinia(pinia)
@@ -118,7 +155,9 @@ async function factory(active: Project) {
     personalId: active.id,
   })
   await useProjectsStore().load()
-  const wrapper = mount(ModelsView, { global: { plugins: [pinia, i18n] } })
+  const wrapper = mount(ModelsView, {
+    global: { plugins: [pinia, i18n], stubs: { teleport: true } },
+  })
   await flushPromises()
   return wrapper
 }
@@ -129,6 +168,8 @@ describe('ModelsView', () => {
     vi.mocked(api.updateProject).mockReset()
     vi.mocked(api.getModelCatalog).mockReset()
     vi.mocked(api.getModelCatalog).mockResolvedValue({ catalog: fullCatalog, rebound: false })
+    vi.mocked(api.getModelSpeed).mockReset()
+    vi.mocked(api.getModelSpeed).mockResolvedValue({})
   })
 
   it('renders all eight slots with the provider id, never the catalog key', async () => {
@@ -264,5 +305,179 @@ describe('ModelsView', () => {
     await wrapper.get('[data-testid="models-error"] button').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="models-error"]').exists()).toBe(false)
+  })
+
+  describe('with a workspace that publishes facts', () => {
+    beforeEach(() => {
+      vi.mocked(api.getModelCatalog).mockResolvedValue({ catalog: factsCatalog, rebound: false })
+    })
+
+    it('says under the pick where it runs, what it costs and how fast it was here', async () => {
+      vi.mocked(api.getModelSpeed).mockResolvedValue({
+        [THINKER]: { firstWordMs: 840, wordsPerSecond: 45, turns: 12 },
+      })
+      const wrapper = await factory(project('p1', { chat: THINKER, docs: 'openai:gpt-4o:docs' }))
+
+      const chat = wrapper.get('[data-testid="slot-chat"]')
+      expect(chat.text()).toContain('Careful with long documents.')
+      expect(chat.get('[data-testid="fact-place"]').text()).toContain('Germany')
+      expect(chat.get('[data-testid="fact-cost"]').text()).toContain('Medium')
+      expect(chat.get('[data-testid="fact-quality"]').text()).toContain('9 of 10')
+      expect(chat.get('[data-testid="fact-speed"]').text()).toContain('about 45 words a second')
+      // Speed is measured for Chat only.
+      const docs = wrapper.get('[data-testid="slot-docs"]')
+      expect(docs.get('[data-testid="fact-place"]').text()).toContain('United States')
+      expect(docs.find('[data-testid="fact-speed"]').exists()).toBe(false)
+      // A slot without a pick shows no card.
+      expect(
+        wrapper.get('[data-testid="slot-voice"]').find('[data-testid="model-card"]').exists(),
+      ).toBe(false)
+      expect(wrapper.find('[data-testid="models-no-facts"]').exists()).toBe(false)
+    })
+
+    it('says the speed is not measured yet before the first counted answer', async () => {
+      const wrapper = await factory(project('p1', { chat: THINKER }))
+      expect(wrapper.get('[data-testid="slot-chat"] [data-testid="fact-speed"]').text()).toContain(
+        'Not measured yet',
+      )
+    })
+
+    it('picking a model in the picker saves the slot and closes the picker', async () => {
+      const p = project('p1', { chat: THINKER })
+      vi.mocked(api.updateProject).mockResolvedValue({
+        ...p,
+        models: { ...p.models, chat: PLAIN },
+      })
+      const wrapper = await factory(p)
+      expect(wrapper.find('[data-testid="model-picker"]').exists()).toBe(false)
+
+      await wrapper.get('[data-testid="slot-chat-compare"]').trigger('click')
+      expect(wrapper.get('[data-testid="model-picker"]').text()).toContain('Models for Chat')
+      await wrapper.get('[data-testid="model-filter-ownMachines"]').trigger('click')
+      await wrapper.get(`[data-testid="model-use-${PLAIN}"]`).trigger('click')
+      await flushPromises()
+
+      expect(api.updateProject).toHaveBeenCalledTimes(1)
+      expect(api.updateProject).toHaveBeenCalledWith('p1', {
+        models: { ...EMPTY_MODELS, chat: PLAIN },
+      })
+      expect(wrapper.find('[data-testid="model-picker"]').exists()).toBe(false)
+      const select = wrapper.get('[data-testid="slot-chat-select"]').element as HTMLSelectElement
+      expect(select.value).toBe(PLAIN)
+    })
+
+    it('closing the picker saves nothing', async () => {
+      const wrapper = await factory(project('p1', { chat: THINKER }))
+
+      await wrapper.get('[data-testid="slot-chat-compare"]').trigger('click')
+      await wrapper.get('[data-testid="model-picker-close"]').trigger('click')
+
+      expect(wrapper.find('[data-testid="model-picker"]').exists()).toBe(false)
+      expect(api.updateProject).not.toHaveBeenCalled()
+    })
+
+    it('changing to a model without the stored thinking level clears it', async () => {
+      const p = project('p1', { chat: THINKER }, 'medium')
+      vi.mocked(api.updateProject).mockResolvedValue({
+        ...p,
+        models: { ...p.models, chat: DEEP },
+        thinkingEffort: null,
+      })
+      const wrapper = await factory(p)
+
+      // Deep takes "high" and "max", not "medium".
+      await wrapper.get('[data-testid="slot-chat-select"]').setValue(DEEP)
+      await flushPromises()
+
+      expect(api.updateProject).toHaveBeenCalledWith('p1', {
+        models: { ...EMPTY_MODELS, chat: DEEP },
+        thinkingEffort: '',
+      })
+    })
+
+    it('changing to a model that takes no level at all clears it, also from the picker', async () => {
+      const p = project('p1', { chat: THINKER }, 'high')
+      vi.mocked(api.updateProject).mockResolvedValue({
+        ...p,
+        models: { ...p.models, chat: PLAIN },
+        thinkingEffort: null,
+      })
+      const wrapper = await factory(p)
+
+      await wrapper.get('[data-testid="slot-chat-compare"]').trigger('click')
+      await wrapper.get(`[data-testid="model-use-${PLAIN}"]`).trigger('click')
+      await flushPromises()
+
+      expect(api.updateProject).toHaveBeenCalledWith('p1', {
+        models: { ...EMPTY_MODELS, chat: PLAIN },
+        thinkingEffort: '',
+      })
+    })
+
+    it('keeps the thinking level when the new model takes it too', async () => {
+      const p = project('p1', { chat: THINKER }, 'high')
+      vi.mocked(api.updateProject).mockResolvedValue({ ...p, models: { ...p.models, chat: DEEP } })
+      const wrapper = await factory(p)
+
+      await wrapper.get('[data-testid="slot-chat-select"]').setValue(DEEP)
+      await flushPromises()
+
+      expect(api.updateProject).toHaveBeenCalledWith('p1', {
+        models: { ...EMPTY_MODELS, chat: DEEP },
+      })
+    })
+
+    it('leaves the thinking level alone when another slot changes', async () => {
+      const p = project('p1', { chat: THINKER }, 'medium')
+      vi.mocked(api.updateProject).mockResolvedValue(p)
+      const wrapper = await factory(p)
+
+      await wrapper.get('[data-testid="slot-docs-select"]').setValue('openai:gpt-4o:docs')
+      await flushPromises()
+
+      expect(api.updateProject).toHaveBeenCalledWith('p1', {
+        models: { ...EMPTY_MODELS, chat: THINKER, docs: 'openai:gpt-4o:docs' },
+      })
+    })
+
+    it('offers the comparison only where there is a choice', async () => {
+      const wrapper = await factory(project('p1', { chat: THINKER }))
+
+      expect(wrapper.find('[data-testid="slot-chat-compare"]').exists()).toBe(true)
+      // One model for Documents: nothing to compare.
+      expect(wrapper.find('[data-testid="slot-docs-compare"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="slot-voice-compare"]').exists()).toBe(false)
+    })
+  })
+
+  it('says so when the list carries no facts, and offers no comparison by them', async () => {
+    const wrapper = await factory(project('p1', { chat: 'openai:gpt-4o-mini:chat' }))
+
+    expect(wrapper.get('[data-testid="models-no-facts"]').text()).toContain(
+      'does not publish where its models run',
+    )
+    expect(wrapper.find('[data-testid="slot-chat-compare"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="model-card"]').exists()).toBe(false)
+  })
+
+  it('does not blame missing facts when there is no list at all', async () => {
+    vi.mocked(api.getModelCatalog).mockResolvedValue({
+      catalog: catalog({}, true),
+      rebound: false,
+    })
+    const wrapper = await factory(project('p1', { chat: 'openai:gpt-4o-mini:chat' }))
+
+    expect(wrapper.find('[data-testid="models-missing"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="models-no-facts"]').exists()).toBe(false)
+  })
+
+  it('still shows the models when the speed file cannot be read', async () => {
+    vi.mocked(api.getModelCatalog).mockResolvedValue({ catalog: factsCatalog, rebound: false })
+    vi.mocked(api.getModelSpeed).mockRejectedValue({ code: 'unexpected', message: 'boom' })
+    const wrapper = await factory(project('p1', { chat: THINKER }))
+
+    expect(wrapper.get('[data-testid="slot-chat"] [data-testid="fact-speed"]').text()).toContain(
+      'Not measured yet',
+    )
   })
 })

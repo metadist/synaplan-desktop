@@ -266,7 +266,23 @@
     "keepDraft": "Keep this text as a note (nothing is sent)",
     "historyCollapse": "Fold the history",
     "historyExpand": "Unfold the history",
-    "peekOpen": "Click to open this chat"
+    "peekOpen": "Click to open this chat",
+    "thinking": {
+      "label": "Thinking",
+      "hint": "How long the model thinks before it answers. A higher level takes longer and costs more.",
+      "auto": "Model decides",
+      "standard": "Standard ({level})",
+      "levels": {
+        "none": "Off",
+        "minimal": "Minimal",
+        "low": "Low",
+        "medium": "Medium",
+        "high": "High",
+        "xhigh": "Very high",
+        "max": "Maximum"
+      }
+    },
+    "modelOwnMachines": "own machines"
   },
   "nav": {
     "chat": "Chat",
@@ -452,7 +468,68 @@
     "noneForSlot": "No model available for this use",
     "worldChipHint": "What does this mean?",
     "worldExplain": "Everything you do, say and research in this project stays between your computer and these AI models. Nothing goes anywhere else.",
-    "worldTaste": "Set them to your taste below — this chip stays green as long as every model in use is picked."
+    "worldTaste": "Set them to your taste below — this chip stays green as long as every model in use is picked.",
+    "facts": {
+      "place": "Where it runs",
+      "placeLocal": "On your workspace's own machines",
+      "placeLocalIn": "On your workspace's own machines, {country}",
+      "cost": "Cost",
+      "costFree": "Free",
+      "costBand": {
+        "low": "Low",
+        "medium": "Medium",
+        "high": "High"
+      },
+      "costExample": "about {amount} to read ten pages and write one",
+      "costExampleBelow": "less than {amount} to read ten pages and write one",
+      "costOther": "Not priced by the amount of text",
+      "costNone": "No price published",
+      "quality": "Quality",
+      "qualityOf": "{score} of 10",
+      "speed": "Speed here",
+      "speedBand": {
+        "fast": "Fast",
+        "medium": "Steady",
+        "slow": "Slow"
+      },
+      "speedFigures": "about {words} words a second, first word after {seconds} s",
+      "speedFrom": "from {count} answer on this computer | from {count} answers on this computer",
+      "speedNone": "Not measured yet. It shows after an answer in Chat on this computer.",
+      "unknown": "Not published",
+      "thinks": "Thinks before it answers",
+      "images": "Reads images",
+      "pages": "Holds about {count} pages at once",
+      "missing": "This workspace does not publish where its models run, what they cost or how good they are. Whoever runs it can update Synaplan to show that here."
+    },
+    "picker": {
+      "open": "Compare models",
+      "title": "Models for {use}",
+      "search": "Search by name",
+      "filters": "Show only",
+      "filter": {
+        "europe": "Runs in Europe",
+        "ownMachines": "Own machines",
+        "lowCost": "Low cost",
+        "fastHere": "Fast here",
+        "thinks": "Thinks first",
+        "images": "Reads images"
+      },
+      "filterHint": {
+        "europe": "The European Union, Iceland, Liechtenstein, Norway, Switzerland and the United Kingdom",
+        "ownMachines": "Runs on the machines of whoever runs your workspace",
+        "lowCost": "Free, or under one US cent to read ten pages and write one",
+        "fastHere": "Answered with thirty words a second or more on this computer",
+        "thinks": "Thinks the question through before it writes",
+        "images": "Understands photos, scans and screenshots"
+      },
+      "none": "No model matches.",
+      "showAll": "Show all",
+      "current": "In use",
+      "use": "Use this model",
+      "useNamed": "Use {model}",
+      "count": "{count} model | {count} models",
+      "order": "best first, in your workspace's order"
+    }
   },
   "skills": {
     "title": "Skills",

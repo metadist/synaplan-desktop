@@ -266,7 +266,23 @@
     "keepDraft": "Diesen Text als Notiz behalten (nichts wird gesendet)",
     "historyCollapse": "Verlauf einklappen",
     "historyExpand": "Verlauf ausklappen",
-    "peekOpen": "Klicken, um diesen Chat zu öffnen"
+    "peekOpen": "Klicken, um diesen Chat zu öffnen",
+    "thinking": {
+      "label": "Nachdenken",
+      "hint": "Wie lange das Modell nachdenkt, bevor es antwortet. Eine höhere Stufe dauert länger und kostet mehr.",
+      "auto": "Modell entscheidet",
+      "standard": "Standard ({level})",
+      "levels": {
+        "none": "Aus",
+        "minimal": "Minimal",
+        "low": "Niedrig",
+        "medium": "Mittel",
+        "high": "Hoch",
+        "xhigh": "Sehr hoch",
+        "max": "Maximal"
+      }
+    },
+    "modelOwnMachines": "eigene Rechner"
   },
   "nav": {
     "chat": "Chat",
@@ -452,7 +468,68 @@
     "noneForSlot": "Kein Modell für diesen Zweck verfügbar",
     "worldChipHint": "Was heißt das?",
     "worldExplain": "Alles, was du in diesem Projekt tust, sagst und recherchierst, bleibt zwischen deinem Computer und diesen KI-Modellen. Nichts geht woandershin.",
-    "worldTaste": "Stell sie unten nach deinem Geschmack ein – der Chip bleibt grün, solange jedes genutzte Modell gewählt ist."
+    "worldTaste": "Stell sie unten nach deinem Geschmack ein – der Chip bleibt grün, solange jedes genutzte Modell gewählt ist.",
+    "facts": {
+      "place": "Standort",
+      "placeLocal": "Auf eigenen Rechnern deines Arbeitsbereichs",
+      "placeLocalIn": "Auf eigenen Rechnern deines Arbeitsbereichs, {country}",
+      "cost": "Kosten",
+      "costFree": "Kostenlos",
+      "costBand": {
+        "low": "Niedrig",
+        "medium": "Mittel",
+        "high": "Hoch"
+      },
+      "costExample": "etwa {amount}, um zehn Seiten zu lesen und eine zu schreiben",
+      "costExampleBelow": "weniger als {amount}, um zehn Seiten zu lesen und eine zu schreiben",
+      "costOther": "Wird nicht nach Textmenge berechnet",
+      "costNone": "Kein Preis veröffentlicht",
+      "quality": "Qualität",
+      "qualityOf": "{score} von 10",
+      "speed": "Tempo hier",
+      "speedBand": {
+        "fast": "Schnell",
+        "medium": "Zügig",
+        "slow": "Langsam"
+      },
+      "speedFigures": "etwa {words} Wörter pro Sekunde, erstes Wort nach {seconds} s",
+      "speedFrom": "aus {count} Antwort auf diesem Computer | aus {count} Antworten auf diesem Computer",
+      "speedNone": "Noch nicht gemessen. Erscheint nach einer Antwort im Chat auf diesem Computer.",
+      "unknown": "Nicht veröffentlicht",
+      "thinks": "Denkt vor der Antwort nach",
+      "images": "Liest Bilder",
+      "pages": "Behält etwa {count} Seiten auf einmal im Blick",
+      "missing": "Dieser Arbeitsbereich veröffentlicht nicht, wo seine Modelle laufen, was sie kosten oder wie gut sie sind. Wer ihn betreibt, kann Synaplan aktualisieren, damit das hier steht."
+    },
+    "picker": {
+      "open": "Modelle vergleichen",
+      "title": "Modelle für {use}",
+      "search": "Nach Namen suchen",
+      "filters": "Nur anzeigen",
+      "filter": {
+        "europe": "Läuft in Europa",
+        "ownMachines": "Eigene Rechner",
+        "lowCost": "Günstig",
+        "fastHere": "Hier schnell",
+        "thinks": "Denkt erst nach",
+        "images": "Liest Bilder"
+      },
+      "filterHint": {
+        "europe": "Europäische Union, Island, Liechtenstein, Norwegen, Schweiz und Vereinigtes Königreich",
+        "ownMachines": "Läuft auf den Rechnern derer, die deinen Arbeitsbereich betreiben",
+        "lowCost": "Kostenlos oder unter einem US-Cent, um zehn Seiten zu lesen und eine zu schreiben",
+        "fastHere": "Hat auf diesem Computer mit mindestens dreißig Wörtern pro Sekunde geantwortet",
+        "thinks": "Denkt die Frage durch, bevor es schreibt",
+        "images": "Versteht Fotos, Scans und Bildschirmfotos"
+      },
+      "none": "Kein Modell passt.",
+      "showAll": "Alle anzeigen",
+      "current": "In Verwendung",
+      "use": "Dieses Modell verwenden",
+      "useNamed": "{model} verwenden",
+      "count": "{count} Modell | {count} Modelle",
+      "order": "die besten zuerst, in der Reihenfolge deines Arbeitsbereichs"
+    }
   },
   "skills": {
     "title": "Skills",

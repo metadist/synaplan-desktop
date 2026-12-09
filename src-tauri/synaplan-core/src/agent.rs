@@ -1829,8 +1829,16 @@ data: {\"type\":\"message_stop\"}
         assert_eq!(body["system"], "sys");
         assert_eq!(body["max_tokens"], MAX_TOKENS);
         assert_eq!(body["stream"], true);
+        assert!(body.get("output_config").is_none());
         // Server-owned jobs (poll loop) still send no model.
         let body = agent_body(&TurnContext::default(), "sys", &msgs, &tools);
         assert!(body.get("model").is_none());
+        // Every round of a skill turn carries the thinking level of the project.
+        let thinking = TurnContext {
+            effort: Some("low".into()),
+            ..TurnContext::model("claude-test")
+        };
+        let body = agent_body(&thinking, "sys", &msgs, &tools);
+        assert_eq!(body["output_config"], json!({ "effort": "low" }));
     }
 }

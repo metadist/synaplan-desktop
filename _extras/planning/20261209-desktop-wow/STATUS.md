@@ -9,7 +9,7 @@ dated entry, not a chat message.
 | SV1 | in review | [synaplan#3620](https://github.com/metadist/synaplan/pull/3620) | Model facts in the desktop catalog (synaplan) |
 | SV2 | in review | [synaplan#3629](https://github.com/metadist/synaplan/pull/3629) | Opt-in activity events (synaplan) |
 | W1 | in review | [#60](https://github.com/metadist/synaplan-desktop/pull/60) | Steps of a turn and the receipt |
-| W2 | planned | — | Model facts, picker, thinking level, measured speed |
+| W2 | in review | [#62](https://github.com/metadist/synaplan-desktop/pull/62) | Model facts, picker, thinking level, measured speed |
 | W3 | planned | — | The parrot |
 | W4 | planned | — | Website of several pages, opened in the browser |
 | W5 | planned | — | Guided start and a more comfortable chat |
@@ -134,3 +134,63 @@ SV2 is [synaplan#3629](https://github.com/metadist/synaplan/pull/3629). The
 event of `read_document` carries no detail: the call names a file by its
 number (`02` §2). Once the workspace runs it, a search or a page read by the
 workspace is listed while it runs; nothing in the app changes for that.
+
+## 2026-12-09 — W2 built and walked
+
+A model now says where it runs, what it costs, how good it is and how fast
+it answered on this computer, or says that the workspace does not publish
+it. `02` §4 has the rules: what counts as a measured turn, the "Europe"
+list, the cost of "ten pages read, one written" and its three bands.
+
+- Models: under each pick stands its card. "Compare models" opens every
+  model of that use with the same card, a search by name and the filters
+  the facts can feed. The list keeps the workspace's order.
+- Chat: the model chip names the place, and the composer has a "Thinking"
+  control for a model that takes a level. The level is kept on the project
+  and sent with every chat turn and every round of a skill turn, when the
+  catalog lists it for the Chat model, as `output_config.effort`.
+- Speed: the app measures plain chat turns and keeps the last twenty per
+  model in `model-speed.json`, numbers only.
+
+Walked in Chromium against the dev server with the demo stand-in, which now
+serves a model list with facts, a speed file and the thinking level:
+
+1. Chat with a model in Germany that takes three levels: the chip says
+   "· Germany", the control offers "Model decides, Low, Medium, High". A
+   question without a level goes out without one. "High" is set, the next
+   question carries it.
+2. Models: the card says "Germany", "Medium · about $0.03 to read ten pages
+   and write one", "9 of 10", "Fast · about 45 words a second, first word
+   after 0.8 s (from 12 answers on this computer)".
+3. "Compare models": six filters, four models. "Runs in Europe" leaves
+   three, with "Own machines" one. A search that finds nothing says so, and
+   "Show all" brings the four back. "Use this model" on the local model
+   closes the list, and the slot and its card show it.
+4. Back in Chat: no "Thinking" control for that model, the chip says
+   "· own machines", and the next question goes out without a level.
+5. The first model again: the control is back and not set. The level did
+   not return by itself.
+6. "High" set, then a model that takes "High" and "Maximum": the level
+   stays.
+7. The same in German: "Standort Deutschland", "Mittel · etwa 0,03 $, um
+   zehn Seiten zu lesen und eine zu schreiben", "Läuft in Europa".
+8. A list without facts: the notice, no card, no "Compare models", and the
+   pick still changes. No list at all: only the notice that was there
+   before.
+
+No error on the console in any of the four runs.
+
+The walk found one thing in the stand-in, repaired here: it handed the
+window the objects it keeps, so a change it made later was not drawn. The
+real bridge hands out copies, and now the stand-in does too. A test found
+one thing in the control: after a save that failed it still showed the
+level that was clicked. It now shows the level of the project.
+
+What the walk cannot show: the line of the debug log (`effort=high` in
+"turn start") is written by the app itself, which the stand-in replaces.
+`messages.rs` and `agent.rs` test that the body carries the level, and
+`catalog.rs` that it is sent only when listed.
+
+Commands at the head of this step: `npx vitest run` 387 tests in 49 files;
+`cargo test -p synaplan-core` 329 tests; `cargo clippy --workspace
+--all-targets -- -D warnings`; `make guard-no-shell`.

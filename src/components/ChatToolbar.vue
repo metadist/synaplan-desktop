@@ -17,6 +17,8 @@ defineProps<{
   enabledSkillCount: number
   hasChatModel: boolean
   chatModelLabel: string
+  /** Where the Chat model runs, in words; '' when the workspace does not say. */
+  chatModelPlace?: string
   historyOpen: boolean
   chatCount: number
   noteCount: number
@@ -114,6 +116,13 @@ function onPickAssistant(event: Event): void {
       >
         <span class="muted model-label">{{ t('chat.modelLabel') }}</span>
         <span class="model-name">{{ hasChatModel ? chatModelLabel : t('models.unset') }}</span>
+        <span
+          v-if="hasChatModel && chatModelPlace"
+          class="model-place"
+          data-testid="chat-model-place"
+        >
+          · {{ chatModelPlace }}
+        </span>
       </button>
     </div>
   </header>
@@ -381,6 +390,13 @@ function onPickAssistant(event: Event): void {
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-place {
+  flex-shrink: 0;
+  font-size: 0.78rem;
+  color: var(--txt-secondary);
   white-space: nowrap;
 }
 </style>

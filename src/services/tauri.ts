@@ -532,6 +532,8 @@ export interface Project {
   knowledgeFolder: string
   /** This project's turns may search the live web through the workspace. */
   webSearch: boolean
+  /** The thinking level the person set. `null`: the provider decides. */
+  thinkingEffort?: string | null
   /** Platform-native paths; display or reveal them, never build on them in JS. */
   projectDir: string
   notesDir: string
@@ -553,6 +555,8 @@ export interface ProjectPatch {
   enabledSkills?: string[]
   models?: ProjectModels
   webSearch?: boolean
+  /** A level name sets it; `''` hands the choice back to the provider. */
+  thinkingEffort?: string
 }
 
 export function listProjects(): Promise<ProjectsState> {
@@ -598,6 +602,33 @@ export interface CatalogEntry {
   name: string
   available: boolean
   unavailableReason: string | null
+  // What the workspace publishes about the model. Each one is absent when the
+  // workspace does not say it; the app then says "not published" and never
+  // fills in a figure of its own.
+  /** One line in English. */
+  description?: string
+  /** 0 to 10. */
+  quality?: number
+  /** `false`: the workspace knows of no published price. */
+  priceKnown?: boolean
+  /** USD per the unit beside it. */
+  priceIn?: number
+  priceOut?: number
+  /** `per1M` is one million tokens; the app shows a price for that unit only. */
+  priceInUnit?: string
+  priceOutUnit?: string
+  /** ISO 3166-1 alpha-2 in upper case, or `EU`: where the data is processed. */
+  country?: string
+  /** The model runs on the operator's own machines. */
+  local?: boolean
+  /** Feature names of the catalog, lower case (`reasoning`, `vision`, …). */
+  features?: string[]
+  /** Tokens in and out together. */
+  contextWindow?: number
+  /** Thinking levels this model takes, cheapest first. */
+  effortLevels?: string[]
+  /** The level a turn runs at when it names none, where the workspace picks one. */
+  effortDefault?: string
 }
 
 /** Where a slot's entries came from. */
@@ -618,6 +649,20 @@ export interface ModelCatalogResult {
 
 export function getModelCatalog(projectId: string): Promise<ModelCatalogResult> {
   return invoke<ModelCatalogResult>('get_model_catalog', { projectId })
+}
+
+/** How fast a model answered on this computer, from its last counted answers. */
+export interface SpeedFigures {
+  /** Mean time from the send to the first word, in milliseconds. */
+  firstWordMs: number
+  wordsPerSecond: number
+  /** How many answers the two figures rest on (at most 20). */
+  turns: number
+}
+
+/** Measured speed by catalog key. A model without a counted answer is absent. */
+export function getModelSpeed(): Promise<Record<string, SpeedFigures>> {
+  return invoke<Record<string, SpeedFigures>>('get_model_speed')
 }
 
 /**

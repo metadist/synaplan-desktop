@@ -37,6 +37,7 @@ fn rag_ctx(ctx: &Ctx, model: &str) -> TurnContext {
         model: Some(ctx.wire(model)),
         agent_id: None,
         rag_group_key: Some(group_key(ctx)),
+        effort: None,
     }
 }
 

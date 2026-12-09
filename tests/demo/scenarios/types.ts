@@ -18,6 +18,31 @@ export interface DemoModels {
   chatLegacyProviderId: null
 }
 
+/** One model of the workspace's list, with the facts it publishes (all optional). */
+export interface DemoCatalogEntry {
+  id: string
+  providerId: string
+  service: string
+  name: string
+  available: boolean
+  unavailableReason: string | null
+  description?: string
+  quality?: number
+  priceKnown?: boolean
+  priceIn?: number
+  priceOut?: number
+  priceInUnit?: string
+  priceOutUnit?: string
+  country?: string
+  local?: boolean
+  features?: string[]
+  contextWindow?: number
+  effortLevels?: string[]
+  effortDefault?: string
+}
+
+export type DemoSlot = Exclude<keyof DemoModels, 'chatLegacyProviderId'>
+
 export interface DemoProject {
   id: string
   slug: string
@@ -25,6 +50,8 @@ export interface DemoProject {
   kind: 'personal' | 'project'
   enabledSkills: string[]
   webSearch: boolean
+  /** The thinking level the person set; absent means the provider decides. */
+  thinkingEffort?: string
   models: DemoModels
   /** Platform-native paths, shown or revealed only. */
   projectDir: string
@@ -132,6 +159,10 @@ export interface DemoScenario {
   /** Skills enabled on this computer (the project narrows them with enabledSkills). */
   skills: string[]
   defaultModels?: Partial<Omit<DemoModels, 'chatLegacyProviderId'>>
+  /** The workspace's model list. Absent: the workspace has sent no list yet. */
+  catalog?: Partial<Record<DemoSlot, DemoCatalogEntry[]>>
+  /** Speed measured on "this computer", by catalog key. */
+  modelSpeed?: Record<string, { firstWordMs: number; wordsPerSecond: number; turns: number }>
   executionConsent: boolean
   studioTiles?: string[]
   assistants?: unknown[]

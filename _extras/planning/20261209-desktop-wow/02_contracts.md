@@ -165,6 +165,35 @@ file is read: the mean of `firstWordMs`, and the sum of `words` over the sum
 of `streamMs`. Only plain chat turns without web search and without a
 thinking step count, so one model's figure is comparable with another's.
 
+A turn counts when all of this holds: it is a chat turn (not a skill turn);
+web search is off for the project; the stream carried no thinking and no
+call by the workspace; it was not stopped and did not fail; the answer has
+at least ten words and arrived in more than one piece. `firstWordMs` runs
+from the send to the first piece with a word in it, `streamMs` from there
+to the last such piece. `get_model_speed` gives the window the two figures
+and the number of turns per catalog key; a model without a counted turn is
+not in the answer.
+
+What the window makes of the facts (`src/lib/modelFacts.ts`); no figure
+comes from a table in the app:
+
+| Shown | Rule |
+| ----- | ---- |
+| Place | `local` reads "own machines", with the country when the row names one. Otherwise the country's name in the language of the window. Neither: "not published" |
+| "Europe" filter | `country` is a member of the European Union, Iceland, Liechtenstein, Norway, Switzerland, the United Kingdom, or `EU`. A local model passes only when its row names such a country |
+| "Own machines" filter | `local` is true, with or without a country |
+| Cost | Only for `per1M` in and out: the cost of reading ten pages and writing one, a page being 670 units of the price list. 0 is "free", under 0.01 USD "low", under 0.05 USD "medium", from there "high". Another unit: "not priced by the amount of text". `priceKnown` false: "no price published" |
+| Speed | From 30 words a second "fast", under 10 "slow", between them "steady". Shown for Chat models only. No counted turn: "not measured yet" |
+| Filters offered | A filter is offered when at least one model of the list passes it. A list without facts gets none and a notice instead |
+| Order | The workspace's order. The app does not sort by `quality` |
+
+The level in the window: the composer shows a control only when the
+catalog lists levels for the project's Chat model. Its first choice hands
+the decision back ("Model decides", or "Standard (level)" where the
+catalog names `effortDefault`). `update_project` takes `thinkingEffort`; an
+empty text, or a name that is no level, clears it. The control shows the
+level the project holds, so a save that fails leaves it where it was.
+
 ## 5. W3 — the parrot
 
 Three answers, all optional:

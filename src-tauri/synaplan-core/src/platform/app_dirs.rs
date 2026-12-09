@@ -87,6 +87,11 @@ impl AppDirs {
         self.config_dir.join("config.toml")
     }
 
+    /// The measured speed of the models (`config_dir/model-speed.json`).
+    pub fn speed_file(&self) -> PathBuf {
+        self.config_dir.join(crate::speed::FILE_NAME)
+    }
+
     /// The path to the audit log file (`audit_dir/audit.log`).
     pub fn audit_log(&self) -> PathBuf {
         self.audit_dir.join("audit.log")

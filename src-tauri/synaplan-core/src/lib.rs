@@ -47,6 +47,7 @@ pub mod poll;
 pub mod projects;
 pub mod research;
 pub mod skills;
+pub mod speed;
 pub mod sse;
 pub mod steps;
 pub mod tools;
