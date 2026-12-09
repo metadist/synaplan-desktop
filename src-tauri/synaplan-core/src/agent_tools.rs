@@ -170,6 +170,23 @@ pub fn build_tool_policy(
     })
 }
 
+/// The policy of a turn that writes one folder and nothing else, such as a
+/// website: it reads what the project may read, the deny rules hold, and a
+/// write lands in `folder` or is refused. No program is on offer. A path
+/// without a folder is still read from the out-box, as in every turn.
+pub fn build_folder_tool_policy(
+    fs_policy: &FilesystemPolicy,
+    skills_dir: &Path,
+    outbox: &Path,
+    folder: &Path,
+) -> Result<ToolPolicy, String> {
+    let only_the_folder = FilesystemPolicy {
+        write: vec![folder.to_string_lossy().to_string()],
+        ..fs_policy.clone()
+    };
+    build_tool_policy(&only_the_folder, skills_dir, outbox, Vec::new())
+}
+
 pub fn list_files_tool() -> AgentTool {
     AgentTool::client(
         "list_files",
@@ -600,6 +617,63 @@ mod tests {
             tool_step_detail("web_search", &json!({ "query": "x" })),
             None
         );
+    }
+
+    #[test]
+    fn a_turn_for_one_folder_writes_there_and_nowhere_else() {
+        let home = tempfile::tempdir().unwrap();
+        let outbox = home.path().join("out");
+        let skills = home.path().join("skills");
+        std::fs::create_dir_all(outbox.join("sites").join("shop")).unwrap();
+        std::fs::create_dir_all(outbox.join("sites").join("other")).unwrap();
+        std::fs::create_dir_all(&skills).unwrap();
+        std::fs::write(outbox.join("notes.md"), "oak and beech").unwrap();
+        let outbox = std::fs::canonicalize(&outbox).unwrap();
+        let site = outbox.join("sites").join("shop");
+        // The fixtures live in a temp folder, which the usual deny rules cover on Windows.
+        let mut fs_policy = FilesystemPolicy {
+            deny: vec!["**/.ssh/**".to_string()],
+            ..FilesystemPolicy::default()
+        };
+        fs_policy.ensure_outbox(&outbox);
+        let write = |policy: &ToolPolicy, path: &Path| {
+            let input = json!({ "path": path.to_string_lossy(), "content": "<html></html>" });
+            dispatch_tool(policy, &outbox, "write_file", &input)
+        };
+
+        let policy = build_folder_tool_policy(&fs_policy, &skills, &outbox, &site).unwrap();
+        assert!(policy.allow_programs.is_empty());
+        // Into the folder, and into a folder of its own inside it.
+        assert!(!write(&policy, &site.join("index.html")).is_error);
+        assert!(!write(&policy, &site.join("team").join("about.html")).is_error);
+        // A path without its folder is taken from the out-box, as in every turn.
+        let named = json!({ "path": "sites/shop/contact.html", "content": "<html></html>" });
+        assert!(!dispatch_tool(&policy, &outbox, "write_file", &named).is_error);
+        assert!(site.join("contact.html").is_file());
+
+        // Beside the folder: the out-box itself, a site next door, a way out and back in.
+        for beside in [
+            outbox.join("standalone.html"),
+            outbox.join("sites").join("other").join("index.html"),
+            outbox.join("sites").join("page.html"),
+            site.join("..").join("other").join("index.html"),
+        ] {
+            assert!(write(&policy, &beside).is_error, "{}", beside.display());
+            assert!(!beside.exists(), "{}", beside.display());
+        }
+        let bare = json!({ "path": "standalone.html", "content": "<html></html>" });
+        assert!(dispatch_tool(&policy, &outbox, "write_file", &bare).is_error);
+        assert!(!outbox.join("standalone.html").exists());
+
+        // What the project may read stays readable.
+        let notes = json!({ "path": outbox.join("notes.md").to_string_lossy() });
+        let read = dispatch_tool(&policy, &outbox, "read_file", &notes);
+        assert!(!read.is_error, "{}", read.content);
+        assert!(read.content.contains("oak and beech"));
+
+        // The policy of any other turn does write into the out-box.
+        let usual = build_tool_policy(&fs_policy, &skills, &outbox, Vec::new()).unwrap();
+        assert!(!write(&usual, &outbox.join("standalone.html")).is_error);
     }
 
     #[test]

@@ -13,8 +13,8 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use synaplan_core::agent::{self, AgentEvent, TurnExtras};
 use synaplan_core::agent_tools::{
-    file_exists_in, files_written_since, prompt_today_local, snapshot_files, tool_log_line,
-    FileSnapshot,
+    build_folder_tool_policy, file_exists_in, files_written_since, prompt_today_local,
+    snapshot_files, tool_log_line, FileSnapshot,
 };
 use synaplan_core::catalog;
 use synaplan_core::config::DesktopConfig;
@@ -24,8 +24,8 @@ use synaplan_core::steps::StepTracker;
 use tauri::{AppHandle, Emitter, State};
 
 use super::{
-    build_system_prompt, build_tool_policy, classify_turn_error, dispatch_tool, emit_agent_event,
-    emit_steps, list_files_tool, read_file_tool, write_file_tool, AppState, CommandError, LocalDay,
+    build_system_prompt, classify_turn_error, dispatch_tool, emit_agent_event, emit_steps,
+    list_files_tool, read_file_tool, write_file_tool, AppState, CommandError, LocalDay,
     PromptContext, StreamError,
 };
 
@@ -230,10 +230,6 @@ pub async fn send_site_chat(
             fs_policy.read.push(dir);
         }
     }
-    // No program is on offer: a site is written, not run.
-    let policy = build_tool_policy(&fs_policy, &skills_dir, &outbox, Vec::new())
-        .map_err(|e| CommandError::new("filesystem", e))?;
-
     let request = messages
         .iter()
         .rev()
@@ -253,6 +249,19 @@ pub async fn send_site_chat(
         return Err(sites_folder_elsewhere());
     }
     let written_to = std::fs::canonicalize(&folder).unwrap_or_else(|_| folder.clone());
+    // The turn writes into its site and nowhere else: a page beside the
+    // folder would get a card of its own and open without the seal and the
+    // check. What the project may read, and what it denies, stays. No program
+    // is on offer: a site is written, not run.
+    let policy = match build_folder_tool_policy(&fs_policy, &skills_dir, &outbox, &written_to) {
+        Ok(policy) => policy,
+        Err(error) => {
+            if !continues {
+                let _ = std::fs::remove_dir(&folder);
+            }
+            return Err(CommandError::new("filesystem", error));
+        }
+    };
     let before = snapshot_files(&folder);
 
     let (today, timezone) = prompt_today_local(
@@ -366,6 +375,11 @@ pub async fn send_site_chat(
                     !result.is_error, result.summary
                 ),
             );
+            // A write beside the site was refused: the model is told where
+            // this turn writes.
+            if name == "write_file" && result.is_error {
+                result.content.push_str(&site::only_this_folder(&folder));
+            }
             // The pages are shown as one site, not as a card for each file.
             let part_of_the_site = result.artifact.as_deref().is_some_and(|path| {
                 Path::new(path).starts_with(&written_to) || Path::new(path).starts_with(&folder)
