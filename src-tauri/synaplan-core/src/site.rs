@@ -1392,6 +1392,64 @@ nobody checked. Write it as one of those; draw a picture in its page as inline <
     }
 }
 
+/// How many entries of a folder are looked at for a link. A site has a few
+/// dozen files; a folder past this is not looked through, and not written.
+const MAX_ENTRIES_FOR_LINKS: usize = 5_000;
+
+/// Whether a turn may write into the folder at all: it holds no link.
+///
+/// The rules of [`for_disk`] go by the kind of a file, and a kind is read
+/// from a name. A link gives a file a second name: with `alias.html` a link
+/// to `notes.txt`, plain text written to the second is a page under the
+/// first, and no rule for one name sees the other. The model cannot make a
+/// link; one that is there was put there. While it is, the turn writes
+/// nothing, and says which entry it is.
+///
+/// A link is found by where it leads, not by what the system calls it, so a
+/// junction counts like a symbolic link: an entry is one when resolving its
+/// path gives another path, or none.
+pub fn free_of_links(folder: &Path) -> Result<(), String> {
+    fn visit(root: &Path, prefix: &str, left: &mut usize) -> Result<(), String> {
+        let Ok(entries) = std::fs::read_dir(root.join(prefix)) else {
+            return Ok(());
+        };
+        let mut names: Vec<String> = entries
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        for name in names {
+            if *left == 0 {
+                return Err(
+                    "Nothing was written. The folder of the site holds more files than can \
+be looked through for links. Tell the person; do not try again."
+                        .to_string(),
+                );
+            }
+            *left -= 1;
+            let place = format!("{prefix}{name}");
+            let path = root.join(&place);
+            let straight = std::fs::canonicalize(&path).is_ok_and(|canon| canon == path);
+            if !straight {
+                return Err(format!(
+                    "Nothing was written. {place} in the folder of the site is a link. A link \
+shows one file under another name, so a page could be written past the check. This turn \
+writes nothing while the link is there. Tell the person to remove it; do not try again."
+                ));
+            }
+            if path.is_dir() {
+                visit(root, &format!("{place}/"), left)?;
+            }
+        }
+        Ok(())
+    }
+    // A folder that is not there holds no link; the write itself says the rest.
+    let Ok(root) = std::fs::canonicalize(folder) else {
+        return Ok(());
+    };
+    visit(&root, "", &mut MAX_ENTRIES_FOR_LINKS.clone())
+}
+
 /// Kinds of file a turn can write and a browser shows as text.
 const PLAIN_TEXT: &[&str] = &["txt", "md", "csv", "json"];
 
@@ -2197,6 +2255,45 @@ src=\"data:text/html,<script>alert(1)</script>\"></iframe></foreignObject></svg>
         ] {
             let why = for_disk(name, "<html></html>").unwrap_err();
             assert!(why.contains("was not written"), "{name}: {why}");
+        }
+    }
+
+    #[test]
+    fn a_folder_without_a_link_may_be_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("img").join("deep")).unwrap();
+        fs::write(root.join(INDEX), "x").unwrap();
+        fs::write(root.join("img").join("deep").join(".hidden"), "x").unwrap();
+        assert_eq!(free_of_links(root), Ok(()));
+        // A folder that is not there yet holds none either.
+        assert_eq!(free_of_links(&root.join("not-there")), Ok(()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_anywhere_in_the_folder_is_found() {
+        // Where the link stands, and what it leads to.
+        for (place, target) in [
+            // A second name for a page, and one for plain text.
+            ("draft.txt", INDEX),
+            ("alias.html", "notes.txt"),
+            // One that leads nowhere, a hidden one, and a folder that is one.
+            ("ghost.html", "nowhere"),
+            ("img/.alias.html", "notes.txt"),
+            ("linked", "img"),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            fs::create_dir_all(root.join("img")).unwrap();
+            fs::write(root.join(INDEX), "x").unwrap();
+            fs::write(root.join("notes.txt"), "x").unwrap();
+            std::os::unix::fs::symlink(root.join(target), root.join(place)).unwrap();
+            let why = free_of_links(root).unwrap_err();
+            assert!(
+                why.contains(&format!("{place} in the folder")),
+                "{place}: {why}"
+            );
         }
     }
 

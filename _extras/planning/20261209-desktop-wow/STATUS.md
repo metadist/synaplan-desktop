@@ -782,6 +782,45 @@ rule:
 - Not covered: a hard link. Two names for one file cannot be told apart
   by their paths. Core is at 426 tests.
 
+A tenth look, at the names of files in a message:
+
+- **A name in backticks.** "Run `analyze.py`" named no file: the backtick
+  of code was no quote to the rule, and neither was a closing typographic
+  quote. In a chat with a site the message went to the site turn. A file
+  name may now stand in plain or typographic quotes or in backticks, for
+  the site rule and for the file tools alike.
+- **Capitals after a word that asks for a program.** "Run X.R. Then show
+  me the plot" was the case the seventh look left open. After a word that
+  asks for a program or a file ("run", "source", "starte", "ejecuta",
+  "lance", "script", …) capitals with a full stop name a file. "A quote
+  by J.R. Smith" is still a person. What stays: a capital file name after
+  another word and before a new sentence ("Use X.R. Then …"). The window
+  is at 476 tests.
+
+An eleventh look, from the reviews of the ninth and tenth:
+
+- **A link in the folder, from either side.** Judging a write by where it
+  lands was half of it. With `alias.html` a link to `notes.txt`, plain
+  text written to `notes.txt` is a page under the other name, and the
+  rule for the one name does not see the other. So a site turn writes
+  nothing while its folder holds a link, anywhere in it, and names the
+  link (`site::free_of_links`). The model cannot make a link; one that is
+  there was put there, and the person is told to take it out. A link is
+  told by where it leads, so a junction counts like a symbolic link.
+- **A script that is to be run.** "Run analyze.js" in a chat with a site
+  went to the site turn. `.js`, `.mjs` and `.cjs` now count as other work
+  after a word that asks for a program, "node" among them. "In Node.js
+  style" and "without menu.js" stay with the site.
+- **The model picker and a change of screen.** The Models screen is kept
+  alive. When something else showed another screen while the picker was
+  open, the picker went on holding the page: nothing could be clicked.
+  A dialog now lets go of the page and closes when its screen is put
+  aside (`useModalFocus`).
+- One finding of that review is answered in the next step: what a person
+  types while a message is read is kept by the send gate of #65.
+
+Core is at 428 tests, the window at 478.
+
 Limits, said plainly, where they changed:
 
 - A site has no script. A menu that needs it is built with `details`,

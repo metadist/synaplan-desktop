@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { KeepAlive, defineComponent, h, ref } from 'vue'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { messages } from '@/i18n'
 import type { CatalogEntry, ModelSlot, SpeedFigures } from '@/services/tauri'
@@ -276,6 +277,52 @@ describe('ModelPicker', () => {
       wrapper.unmount()
       expect(app.hasAttribute('inert')).toBe(false)
       expect(document.activeElement).toBe(opener)
+    })
+
+    it('lets go of the page and closes when its screen is put aside', async () => {
+      document.body.innerHTML = '<div id="app"></div><div id="host"></div>'
+      const app = document.getElementById('app') as HTMLElement
+      const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages })
+      const picking = ref(true)
+      // A screen that is kept alive, with the picker open in it.
+      const Models = defineComponent({
+        setup: () => () =>
+          picking.value
+            ? h(ModelPicker, {
+                slotId: 'chat',
+                entries: withFacts,
+                value: '',
+                speed: {},
+                busy: false,
+                onClose: () => (picking.value = false),
+              })
+            : h('p', 'Models'),
+      })
+      const Chat = defineComponent({ setup: () => () => h('p', 'Chat') })
+      const screen = ref<'models' | 'chat'>('models')
+      const wrapper = mount(
+        defineComponent({
+          setup: () => () => h(KeepAlive, () => h(screen.value === 'models' ? Models : Chat)),
+        }),
+        { global: { plugins: [i18n], stubs: { teleport: true } }, attachTo: '#host' },
+      )
+      expect(app.hasAttribute('inert')).toBe(true)
+
+      // Something else shows another screen while the picker is open.
+      screen.value = 'chat'
+      await flushPromises()
+      expect(app.hasAttribute('inert')).toBe(false)
+      expect(picking.value).toBe(false)
+      // Its keys are its own no more.
+      expect(press('Escape').defaultPrevented).toBe(false)
+
+      // Back on its screen, the picker is closed and the page is free.
+      screen.value = 'models'
+      await flushPromises()
+      expect(wrapper.text()).toContain('Models')
+      expect(wrapper.find('[data-testid="model-picker-close"]').exists()).toBe(false)
+      expect(app.hasAttribute('inert')).toBe(false)
+      wrapper.unmount()
     })
   })
 

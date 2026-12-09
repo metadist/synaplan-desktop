@@ -1,4 +1,4 @@
-import { onMounted, onUnmounted, type Ref } from 'vue'
+import { onDeactivated, onMounted, onUnmounted, type Ref } from 'vue'
 
 const FOCUSABLE = [
   'a[href]',
@@ -71,17 +71,34 @@ export function useModalFocus(
     }
   }
 
+  /** Lets go of the page. Done once, however often it is asked. */
+  function release(): void {
+    if (!holders.delete(close)) {
+      return
+    }
+    if (holders.size === 0) {
+      page()?.removeAttribute('inert')
+    }
+  }
+
   onMounted(() => {
     opener = document.activeElement
     holders.add(close)
     page()?.setAttribute('inert', '')
   })
 
-  onUnmounted(() => {
-    holders.delete(close)
-    if (holders.size === 0) {
-      page()?.removeAttribute('inert')
+  // A screen that is kept alive is put aside when another one is shown, not
+  // taken down, and its dialog with it. The dialog would go on holding the
+  // page, which is another screen by then. It lets go at once and closes.
+  onDeactivated(() => {
+    if (holders.has(close)) {
+      release()
+      close()
     }
+  })
+
+  onUnmounted(() => {
+    release()
     if (opener instanceof HTMLElement && opener.isConnected) {
       opener.focus()
     }
