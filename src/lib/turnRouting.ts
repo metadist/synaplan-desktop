@@ -79,16 +79,30 @@ const WORK_EXTENSIONS = [
   'log',
 ] as const
 
+/** What a file name is quoted in: plain and typographic quotes, and the backtick of code. */
+const QUOTES = '"\'`“”„‘’«»'
+
 /** A file name with one of these endings, as a word of its own in a text. */
 function fileNamePattern(extensions: readonly string[]): RegExp {
   return new RegExp(
-    `(?:^|[\\s"'“”«»(\\[])([^\\s"'()[\\]<>]+)\\.(${extensions.join('|')})(?=$|[\\s"'.,;:!?)\\]])`,
+    `(?:^|[\\s${QUOTES}(\\[])([^\\s${QUOTES}()[\\]<>]+)\\.(${extensions.join('|')})(?=$|[\\s${QUOTES}.,;:!?)\\]])`,
     'gi',
   )
 }
 
+/**
+ * Script of a kind a site could hold too, and that prose names without
+ * meaning a file ("in Node.js style"). Such a name is other work than the
+ * site only after a word that asks for a program: "Run analyze.js".
+ */
+const SCRIPT_EXTENSIONS = ['js', 'mjs', 'cjs'] as const
+
 const EXTENSION_PATTERN = fileNamePattern(FILE_EXTENSIONS)
-const ANY_FILE_PATTERN = fileNamePattern([...FILE_EXTENSIONS, ...WORK_EXTENSIONS])
+const ANY_FILE_PATTERN = fileNamePattern([
+  ...FILE_EXTENSIONS,
+  ...WORK_EXTENSIONS,
+  ...SCRIPT_EXTENSIONS,
+])
 
 export function namedFiles(text: string): string[] {
   return filesNamed(text, EXTENSION_PATTERN)
@@ -100,12 +114,72 @@ const INITIALS = /^\p{Lu}(?:\.\p{Lu})*$/u
 const A_NAME_FOLLOWS = /^\.\s+\p{Lu}/u
 
 /**
- * The initials of a person, which end like a file of R: "J.R. Smith",
- * "J.R.R. Tolkien". Only capitals with a name after them are read so:
- * `x.R`, `X.R` at the end of a sentence and `"X.R"` are files.
+ * Words that say what comes next is a program or a file, in the five
+ * languages of the app: "Run X.R. Then plot it" names a file, whatever its
+ * letters look like.
  */
-function areInitials(stem: string, extension: string, after: string): boolean {
-  return extension === 'R' && INITIALS.test(stem) && A_NAME_FOLLOWS.test(after)
+const BEFORE_A_FILE = new Set([
+  'run',
+  'rerun',
+  'execute',
+  'source',
+  'launch',
+  'start',
+  'open',
+  'load',
+  'debug',
+  'script',
+  'file',
+  'rscript',
+  'starte',
+  'führe',
+  'öffne',
+  'lade',
+  'skript',
+  'datei',
+  'ejecuta',
+  'corre',
+  'abre',
+  'carga',
+  'archivo',
+  'lance',
+  'exécute',
+  'ouvre',
+  'charge',
+  'fichier',
+  'çalıştır',
+  'aç',
+  'dosya',
+  // The program that runs a script: "Run node analyze.mjs".
+  'node',
+  'nodejs',
+  'deno',
+  'bun',
+])
+
+/** The last word of a text, in lower case. A quote or a bracket after it is no word. */
+function lastWord(text: string): string {
+  const words = text.toLocaleLowerCase().match(/\p{L}+/gu)
+  return words ? words[words.length - 1] : ''
+}
+
+/**
+ * The initials of a person, which end like a file of R: "J.R. Smith",
+ * "J.R.R. Tolkien". Only capitals with a name after them are read so, and
+ * not after a word that asks for a program: `x.R`, `"X.R"`, `X.R` at the end
+ * of a sentence and the `X.R` of "Run X.R. Then plot it" are files.
+ */
+function areInitials(stem: string, extension: string, before: string, after: string): boolean {
+  return (
+    extension === 'R' &&
+    INITIALS.test(stem) &&
+    A_NAME_FOLLOWS.test(after) &&
+    !BEFORE_A_FILE.has(lastWord(before))
+  )
+}
+
+function isScript(extension: string): boolean {
+  return (SCRIPT_EXTENSIONS as readonly string[]).includes(extension.toLowerCase())
 }
 
 function filesNamed(text: string, pattern: RegExp): string[] {
@@ -116,7 +190,12 @@ function filesNamed(text: string, pattern: RegExp): string[] {
     if (stem.includes('://') || stem.toLowerCase().startsWith('www.')) {
       continue
     }
-    if (areInitials(stem, extension, text.slice(match.index + match[0].length))) {
+    const end = match.index + match[0].length
+    const before = text.slice(0, end - extension.length - 1 - stem.length)
+    if (areInitials(stem, extension, before, text.slice(end))) {
+      continue
+    }
+    if (isScript(extension) && !BEFORE_A_FILE.has(lastWord(before))) {
       continue
     }
     const name = `${stem}.${extension}`
