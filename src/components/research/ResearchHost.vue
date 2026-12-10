@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import ResearchComposer from '@/components/research/ResearchComposer.vue'
 import ResearchPlanCard from '@/components/research/ResearchPlanCard.vue'
 import ResearchProgressCard from '@/components/research/ResearchProgressCard.vue'
 import ResearchQuestionCard from '@/components/research/ResearchQuestionCard.vue'
@@ -18,6 +17,7 @@ import {
   emptyResearch,
   isResearchDone,
   researchMinutes,
+  type ResearchDraft,
   type ResearchOutcome,
   type ResearchStateBody,
   type ResearchUi,
@@ -40,6 +40,8 @@ const emit = defineEmits<{
   export: [text: string]
   remember: [ref: ResearchThreadRef | null]
   doctor: []
+  /** `null` while a run is underway or Research is off: the chat box stays a chat. */
+  compose: [draft: ResearchDraft | null]
 }>()
 
 type FollowUpKind = 'question' | 'revise' | 'deeper' | 'refresh'
@@ -48,7 +50,6 @@ const { t, te, locale } = useI18n()
 const errorText = useErrorText()
 const caps = ref<api.ResearchCapabilities | null>(null)
 const ui = ref<ResearchUi>(emptyResearch())
-const question = ref('')
 const depth = ref('standard')
 const useWeb = ref(true)
 const useFiles = ref(false)
@@ -64,6 +65,28 @@ let disposed = false
 
 const running = computed(() => RESEARCH_RUNNING.includes(ui.value.status))
 const waitingPlan = computed(() => ui.value.status === 'waiting_plan')
+const askInFlight = computed(
+  () => running.value || ui.value.status === 'waiting_plan' || ui.value.status === 'waiting_answer',
+)
+const composeDraft = computed((): ResearchDraft | null => {
+  const capabilities = caps.value
+  if (!props.open || !capabilities?.enabled || askInFlight.value) {
+    return null
+  }
+  return {
+    depths: capabilities.depths.filter(
+      (item) => item === 'standard' || item === 'thorough' || item === 'quick',
+    ),
+    webAvailable: capabilities.webSearchAvailable,
+    filesReady: props.fileCount,
+    thoroughBusy: false,
+    standardLeft: capabilities.limits.standardPerDay,
+    thoroughLeft: capabilities.limits.thoroughPerDay,
+    busy: busy.value,
+  }
+})
+
+watch(composeDraft, (draft) => emit('compose', draft))
 const done = computed(() => isResearchDone(ui.value.status))
 const source = computed(() => ui.value.sources.find((item) => item.id === cited.value) ?? null)
 const quotes = computed(() => ui.value.citations.filter((item) => item.source === cited.value))
@@ -227,31 +250,42 @@ watch(
   },
 )
 
-async function start(): Promise<void> {
-  if (!props.projectId || busy.value) {
-    return
+/** Starts a run from the chat box. The question is that box's text. */
+async function start(request: {
+  question: string
+  depth: string
+  web: boolean
+  files: boolean
+}): Promise<boolean> {
+  const asked = request.question.trim()
+  if (!props.projectId || busy.value || !asked) {
+    return false
   }
   busy.value = true
   error.value = ''
+  depth.value = request.depth
+  useWeb.value = request.web
+  useFiles.value = request.files
   try {
-    const next = emptyResearch(question.value.trim(), depth.value)
+    const next = emptyResearch(asked, request.depth)
     const ref = await api.researchStart({
       projectId: props.projectId,
       question: next.question,
-      depth: depth.value,
-      web: useWeb.value && !!caps.value?.webSearchAvailable,
-      useFiles: useFiles.value && props.fileCount > 0,
+      depth: request.depth,
+      web: request.web && !!caps.value?.webSearchAvailable,
+      useFiles: request.files && props.fileCount > 0,
       idempotencyKey: newKey(),
     })
     ui.value = { ...next, runId: ref.id, status: ref.status }
     savedPath.value = ''
     startedAt.value = new Date().toISOString()
-    question.value = ''
     remember()
-    void api.researchSetTray(t('research.progress', { depth: depthLabel(depth.value) }))
+    void api.researchSetTray(t('research.progress', { depth: depthLabel(request.depth) }))
     await follow(ref.id)
+    return true
   } catch (failure) {
     fail(failure)
+    return false
   } finally {
     busy.value = false
   }
@@ -430,33 +464,12 @@ async function removeReport(): Promise<void> {
   emit('remember', null)
 }
 
-defineExpose({ probe })
+defineExpose({ probe, start })
 </script>
 
 <template>
   <div v-if="caps" class="research-slot">
     <p v-if="error" class="banner banner-error research-error" role="alert">{{ error }}</p>
-    <ResearchComposer
-      v-if="open && !ui.runId"
-      :question="question"
-      :depth="depth"
-      :web="useWeb"
-      :files="useFiles"
-      :web-available="caps.webSearchAvailable"
-      :files-ready="fileCount"
-      :depths="
-        caps.depths.filter((item) => item === 'standard' || item === 'thorough' || item === 'quick')
-      "
-      :thorough-busy="false"
-      :standard-left="caps.limits.standardPerDay"
-      :thorough-left="caps.limits.thoroughPerDay"
-      :busy="busy"
-      @update:question="question = $event"
-      @update:depth="depth = $event"
-      @update:web="useWeb = $event"
-      @update:files="useFiles = $event"
-      @start="start"
-    />
     <ResearchQuestionCard
       v-if="ui.questionCard"
       :question="ui.questionCard"
@@ -541,7 +554,7 @@ defineExpose({ probe })
   overflow: auto;
 }
 
-.research-slot:not(:has(.research-composer, .card, .research-error)) {
+.research-slot:not(:has(.card, .research-error)) {
   display: none;
 }
 

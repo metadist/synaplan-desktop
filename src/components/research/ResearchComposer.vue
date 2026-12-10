@@ -3,6 +3,8 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { researchMinutes as minutes, researchStartBlock } from '@/lib/researchRun'
 
+// The question itself stays in the chat box. This is only the extra choices
+// that open under that box while Research is on.
 const props = defineProps<{
   question: string
   depth: string
@@ -14,15 +16,12 @@ const props = defineProps<{
   thoroughBusy: boolean
   standardLeft: number | null
   thoroughLeft: number | null
-  busy: boolean
 }>()
 
 const emit = defineEmits<{
-  'update:question': [value: string]
   'update:depth': [value: string]
   'update:web': [value: boolean]
   'update:files': [value: boolean]
-  start: []
 }>()
 
 const { t } = useI18n()
@@ -40,19 +39,14 @@ const block = computed(() =>
     thoroughLeft: props.thoroughLeft,
   }),
 )
+
+const hint = computed(() =>
+  block.value && block.value !== 'research.needQuestion' ? block.value : '',
+)
 </script>
 
 <template>
-  <div class="research-composer" data-testid="research-composer">
-    <textarea
-      class="input"
-      rows="2"
-      :value="question"
-      :placeholder="t('research.placeholder')"
-      data-testid="research-question"
-      @input="emit('update:question', ($event.target as HTMLTextAreaElement).value)"
-      @keydown.enter.exact.prevent="block || busy ? undefined : emit('start')"
-    ></textarea>
+  <div id="composer-research-options" class="research-extras" data-testid="research-composer">
     <p class="depth-label">{{ t('research.depthQuestion') }}</p>
     <div class="depths" role="radiogroup" :aria-label="t('research.depthQuestion')">
       <label v-for="item in depths" :key="item" class="depth">
@@ -67,63 +61,56 @@ const block = computed(() =>
       </label>
     </div>
     <p class="sources">{{ t('research.sources') }}</p>
-    <label class="source">
-      <input
-        type="checkbox"
-        :checked="web"
-        :disabled="!webAvailable"
-        @change="emit('update:web', ($event.target as HTMLInputElement).checked)"
-      />
-      {{ webAvailable ? t('research.web') : t('research.webUnavailable') }}
-    </label>
-    <label class="source">
-      <input
-        type="checkbox"
-        :checked="files"
-        :disabled="filesReady < 1"
-        @change="emit('update:files', ($event.target as HTMLInputElement).checked)"
-      />
-      {{
-        filesReady > 0 ? t('research.files', { count: filesReady }) : t('research.filesUnavailable')
-      }}
-    </label>
-    <p v-if="block" class="hint" data-testid="research-start-hint">{{ t(block) }}</p>
-    <button
-      class="btn btn-primary"
-      type="button"
-      :disabled="!!block || busy"
-      data-testid="research-start"
-      @click="emit('start')"
-    >
-      {{ t('research.start') }}
-    </button>
+    <div class="source-row">
+      <label class="source">
+        <input
+          type="checkbox"
+          :checked="web"
+          :disabled="!webAvailable"
+          @change="emit('update:web', ($event.target as HTMLInputElement).checked)"
+        />
+        {{ webAvailable ? t('research.web') : t('research.webUnavailable') }}
+      </label>
+      <label class="source">
+        <input
+          type="checkbox"
+          :checked="files"
+          :disabled="filesReady < 1"
+          @change="emit('update:files', ($event.target as HTMLInputElement).checked)"
+        />
+        {{
+          filesReady > 0
+            ? t('research.files', { count: filesReady })
+            : t('research.filesUnavailable')
+        }}
+      </label>
+    </div>
+    <p v-if="hint" class="hint" data-testid="research-start-hint">{{ t(hint) }}</p>
   </div>
 </template>
 
 <style scoped>
-.research-composer {
+.research-extras {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 0.55rem;
-  margin: 0.35rem 1rem 0.85rem;
-  padding: 0.9rem 1rem 1rem;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  background: var(--bg-card);
+  gap: 0.4rem;
+  margin-top: 0.15rem;
+  padding-top: 0.7rem;
+  border-top: 1px solid var(--border);
 }
 .depth-label,
 .sources {
-  margin: 0.15rem 0 0;
+  margin: 0;
   font-size: 0.78rem;
   font-weight: 650;
   color: var(--txt-secondary);
 }
-.depths {
+.depths,
+.source-row {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.35rem;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
 }
 .depth,
 .source {
@@ -131,11 +118,6 @@ const block = computed(() =>
   align-items: flex-start;
   gap: 0.45rem;
   line-height: 1.4;
-  max-width: 40rem;
-}
-.research-composer .btn {
-  align-self: flex-start;
-  margin-top: 0.2rem;
 }
 .hint {
   margin: 0;

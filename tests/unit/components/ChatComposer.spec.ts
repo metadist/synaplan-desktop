@@ -17,7 +17,22 @@ const DictationButton = defineComponent({
   },
 })
 
-function composer(props: { editing?: boolean; modelValue?: string; hasVoiceModel?: boolean } = {}) {
+function composer(
+  props: {
+    editing?: boolean
+    modelValue?: string
+    hasVoiceModel?: boolean
+    researchDraft?: {
+      depths: string[]
+      webAvailable: boolean
+      filesReady: number
+      thoroughBusy: boolean
+      standardLeft: number | null
+      thoroughLeft: number | null
+      busy: boolean
+    } | null
+  } = {},
+) {
   const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages })
   return mount(ChatComposer, {
     props: {
@@ -136,5 +151,45 @@ describe('ChatComposer while the last message is changed', () => {
     await wrapper.get('textarea').trigger('keydown', { key: 'Enter' })
     expect(wrapper.emitted('send')).toHaveLength(1)
     expect(wrapper.emitted('cancelEdit')).toBeUndefined()
+  })
+})
+
+describe('ChatComposer as a research chat', () => {
+  const draft = {
+    depths: ['quick', 'standard', 'thorough'],
+    webAvailable: true,
+    filesReady: 0,
+    thoroughBusy: false,
+    standardLeft: null,
+    thoroughLeft: null,
+    busy: false,
+  }
+
+  it('keeps one box and opens the extra choices under it', async () => {
+    const wrapper = composer({ modelValue: 'Which suppliers?', researchDraft: draft })
+    expect(wrapper.findAll('textarea')).toHaveLength(1)
+    expect(wrapper.get('[data-testid="research-question"]').element.tagName).toBe('TEXTAREA')
+    expect(wrapper.find('[data-testid="research-composer"]').exists()).toBe(true)
+    expect(wrapper.get('textarea').attributes('placeholder')).toContain('researched')
+    const start = wrapper.get('[data-testid="research-start"]')
+    expect(start.text()).toContain('Start research')
+    await start.trigger('click')
+    expect(wrapper.emitted('startResearch')?.[0]?.[0]).toMatchObject({
+      depth: 'standard',
+      web: true,
+      files: false,
+    })
+    expect(wrapper.emitted('send')).toBeUndefined()
+
+    await wrapper.setProps({ researchDraft: null })
+    expect(wrapper.find('[data-testid="research-composer"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="research-question"]').exists()).toBe(false)
+    expect(wrapper.get('.composer-row .btn-primary').text()).toContain('Send')
+  })
+
+  it('does not start from an empty box', async () => {
+    const wrapper = composer({ modelValue: '', researchDraft: draft })
+    await wrapper.get('[data-testid="research-start"]').trigger('click')
+    expect(wrapper.emitted('startResearch')).toBeUndefined()
   })
 })

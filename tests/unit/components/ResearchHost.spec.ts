@@ -81,6 +81,15 @@ describe('research host', () => {
     h.eventCb = null
   })
 
+  it('leaves the question to the chat box', async () => {
+    const wrapper = mountHost(null)
+    await flushPromises()
+    expect(wrapper.find('textarea').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="research-composer"]').exists()).toBe(false)
+    const draft = wrapper.emitted('compose')?.at(-1)?.[0] as { depths?: string[] } | null
+    expect(draft?.depths).toContain('standard')
+  })
+
   it('shows a finished run saved on the chat and saves its report', async () => {
     vi.mocked(api.researchState).mockResolvedValue(complete)
     const wrapper = mountHost(saved('rr_a', 'complete'))

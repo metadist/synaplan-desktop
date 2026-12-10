@@ -2,7 +2,9 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import DictationButton from '@/components/DictationButton.vue'
+import ResearchComposer from '@/components/research/ResearchComposer.vue'
 import ThinkingLevel from '@/components/ThinkingLevel.vue'
+import { researchStartBlock, type ResearchDraft } from '@/lib/researchRun'
 
 const props = defineProps<{
   modelValue: string
@@ -19,6 +21,8 @@ const props = defineProps<{
   studioOpen: boolean
   researchAvailable?: boolean
   researchOn?: boolean
+  /** Set while Research is on and the box can start a run. The same box is the question. */
+  researchDraft?: ResearchDraft | null
   /** The thinking levels the Chat model takes; empty shows no level. */
   thinkingLevels?: string[]
   thinkingLevel?: string
@@ -37,6 +41,7 @@ const emit = defineEmits<{
   note: []
   toggleWeb: []
   toggleResearch: []
+  startResearch: [choice: { depth: string; web: boolean; files: boolean }]
   setThinking: [level: string]
   'update:language': [code: string]
   dictationError: [error: unknown]
@@ -44,6 +49,9 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const composerInput = ref<HTMLTextAreaElement | null>(null)
+const researchDepth = ref('standard')
+const researchWeb = ref(true)
+const researchFiles = ref(false)
 const dictationButton = ref<{ cancel: () => Promise<void> } | null>(null)
 const dictating = ref(false)
 let takeBase = ''
@@ -56,6 +64,55 @@ const draft = computed({
 })
 
 const canKeepDraft = computed(() => props.modelValue.trim() !== '')
+
+/** Research uses this box. A message being changed still sends as a chat edit. */
+const researchMode = computed(() => !!props.researchDraft && !props.editing)
+
+const researchBlock = computed(() => {
+  const draft = props.researchDraft
+  if (!draft || props.editing) {
+    return null
+  }
+  return researchStartBlock({
+    question: props.modelValue,
+    web: researchWeb.value,
+    files: researchFiles.value,
+    webAvailable: draft.webAvailable,
+    filesReady: draft.filesReady,
+    depth: researchDepth.value,
+    thoroughBusy: draft.thoroughBusy,
+    standardLeft: draft.standardLeft,
+    thoroughLeft: draft.thoroughLeft,
+  })
+})
+
+watch(
+  () => props.researchDraft?.depths.join('\n') ?? '',
+  () => {
+    const depths = props.researchDraft?.depths ?? []
+    if (depths.length > 0 && !depths.includes(researchDepth.value)) {
+      researchDepth.value = depths.includes('standard') ? 'standard' : depths[0]
+    }
+  },
+)
+
+watch(
+  () => props.researchDraft?.webAvailable,
+  (available) => {
+    if (available === false) {
+      researchWeb.value = false
+    }
+  },
+)
+
+watch(
+  () => props.researchDraft?.filesReady,
+  (ready) => {
+    if ((ready ?? 0) < 1) {
+      researchFiles.value = false
+    }
+  },
+)
 
 // The button unmounts without an event when the voice model goes away mid-take.
 watch(
@@ -101,8 +158,23 @@ function onKeydown(event: KeyboardEvent): void {
   event.preventDefault()
   // A take still writes into the box when it ends; sending now would bring the text back.
   if (!dictating.value) {
-    emit('send')
+    submit()
   }
+}
+
+function submit(): void {
+  if (researchMode.value) {
+    if (researchBlock.value || props.researchDraft?.busy) {
+      return
+    }
+    emit('startResearch', {
+      depth: researchDepth.value,
+      web: researchWeb.value,
+      files: researchFiles.value,
+    })
+    return
+  }
+  emit('send')
 }
 
 function onDictationStart(): void {
@@ -137,7 +209,10 @@ defineExpose({ focus, select, cancelTake })
 </script>
 
 <template>
-  <div class="composer" :class="{ 'studio-open': studioOpen, armed }">
+  <div
+    class="composer"
+    :class="{ 'studio-open': studioOpen, armed, 'research-open': researchMode }"
+  >
     <div class="composer-tools">
       <button
         class="tool-btn"
@@ -180,6 +255,8 @@ defineExpose({ focus, select, cancelTake })
         :class="{ on: researchOn }"
         type="button"
         :aria-pressed="!!researchOn"
+        :aria-expanded="researchMode"
+        aria-controls="composer-research-options"
         data-testid="composer-research"
         @click="emit('toggleResearch')"
       >
@@ -210,8 +287,15 @@ defineExpose({ focus, select, cancelTake })
         v-model="draft"
         class="input composer-input"
         rows="1"
-        :placeholder="agentMode ? t('chat.placeholderSkills') : t('chat.placeholder')"
+        :placeholder="
+          researchMode
+            ? t('research.placeholder')
+            : agentMode
+              ? t('chat.placeholderSkills')
+              : t('chat.placeholder')
+        "
         :disabled="!hasChatModel"
+        :data-testid="researchMode ? 'research-question' : undefined"
         @keydown="onKeydown"
       ></textarea>
       <DictationButton
@@ -233,12 +317,33 @@ defineExpose({ focus, select, cancelTake })
         v-else
         class="btn btn-primary"
         type="button"
-        :disabled="!hasChatModel || dictating || modelValue.trim().length === 0"
-        @click="emit('send')"
+        :disabled="
+          researchMode
+            ? !hasChatModel || dictating || !!researchBlock || !!researchDraft?.busy
+            : !hasChatModel || dictating || modelValue.trim().length === 0
+        "
+        :data-testid="researchMode ? 'research-start' : undefined"
+        @click="submit"
       >
-        {{ t('chat.send') }}
+        {{ researchMode ? t('research.start') : t('chat.send') }}
       </button>
     </div>
+    <ResearchComposer
+      v-if="researchMode && researchDraft"
+      :question="modelValue"
+      :depth="researchDepth"
+      :web="researchWeb"
+      :files="researchFiles"
+      :web-available="researchDraft.webAvailable"
+      :files-ready="researchDraft.filesReady"
+      :depths="researchDraft.depths"
+      :thorough-busy="researchDraft.thoroughBusy"
+      :standard-left="researchDraft.standardLeft"
+      :thorough-left="researchDraft.thoroughLeft"
+      @update:depth="researchDepth = $event"
+      @update:web="researchWeb = $event"
+      @update:files="researchFiles = $event"
+    />
   </div>
 </template>
 
@@ -373,6 +478,14 @@ defineExpose({ focus, select, cancelTake })
   border-color: var(--accent);
   border-width: 2px;
   background: var(--bg-card);
+}
+
+.composer.research-open {
+  border-top: 2px solid var(--accent);
+}
+
+.composer.research-open .composer-input {
+  min-height: 64px;
 }
 
 .composer.armed .composer-input {

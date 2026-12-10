@@ -11,6 +11,7 @@ import { useErrorText } from '@/composables/useErrorText'
 import { useProjectName } from '@/composables/useProjectName'
 import { turnNeedsFileTools } from '@/lib/turnRouting'
 import { firstGap, withStarter } from '@/lib/purposes'
+import type { ResearchDraft } from '@/lib/researchRun'
 import { useChatActivity, type RetryAttempt, type UiMessage } from '@/composables/useChatActivity'
 import { useChatSession } from '@/composables/useChatSession'
 import { createTurnClock, useStreamTurn } from '@/composables/useStreamTurn'
@@ -56,6 +57,15 @@ const composerDrafts = new Map<string, string>()
 const pendingAgent = ref(false)
 const researchAvailable = ref(false)
 const researchOn = ref(false)
+const researchCompose = ref<ResearchDraft | null>(null)
+const researchRef = ref<{
+  start: (request: {
+    question: string
+    depth: string
+    web: boolean
+    files: boolean
+  }) => Promise<boolean>
+} | null>(null)
 
 /** The history column is a 60px rail when folded; the pill and the rail's own button flip it. */
 const historyOpen = computed(() => !ui.historyCollapsed)
@@ -93,6 +103,29 @@ const showAssistantChip = computed(() => (projects.active?.assistantIds.length ?
 
 function focusComposer(): void {
   composerRef.value?.focus()
+}
+
+function openResearch(): void {
+  researchOn.value = true
+  void nextTick(() => focusComposer())
+}
+
+function toggleResearch(): void {
+  researchOn.value = !researchOn.value
+  if (researchOn.value) {
+    void nextTick(() => focusComposer())
+  }
+}
+
+async function beginResearch(choice: {
+  depth: string
+  web: boolean
+  files: boolean
+}): Promise<void> {
+  const started = await researchRef.value?.start({ question: input.value, ...choice })
+  if (started) {
+    input.value = ''
+  }
 }
 
 async function scrollToBottom(force = false): Promise<void> {
@@ -466,12 +499,13 @@ function onDictationError(failure: unknown): void {
           @failed="onCommandFailed"
           @next="followUps.take"
           @edit="gate.edit"
-          @research="researchOn = true"
+          @research="openResearch"
           @starter="onStarter"
           @purpose="onSetPurpose"
         />
 
         <ResearchHost
+          ref="researchRef"
           :open="researchOn"
           :project-id="projectId"
           :chat-id="threads.current.value?.id ?? ''"
@@ -480,6 +514,7 @@ function onDictationError(failure: unknown): void {
           :skills="projectSkills"
           :saved="threads.current.value?.research ?? null"
           @available="researchAvailable = $event"
+          @compose="researchCompose = $event"
           @export="onResearchExport"
           @remember="threads.rememberResearch($event)"
           @doctor="ui.setView('doctor')"
@@ -515,6 +550,7 @@ function onDictationError(failure: unknown): void {
         :studio-open="showStudio"
         :research-available="researchAvailable"
         :research-on="researchOn"
+        :research-draft="researchCompose"
         :thinking-levels="chatFacts.levels.value"
         :thinking-level="chatFacts.level.value"
         :thinking-standard="chatFacts.standardLevel.value"
@@ -522,7 +558,8 @@ function onDictationError(failure: unknown): void {
         @set-thinking="chatFacts.setLevel"
         @send="send"
         @cancel-edit="gate.cancelEdit"
-        @toggle-research="researchOn = !researchOn"
+        @toggle-research="toggleResearch"
+        @start-research="beginResearch"
         @stop="stream.stop()"
         @add-files="addFiles"
         @note="onNoteButton"
