@@ -451,10 +451,30 @@ said under the seal ("The line of a page with script").
    for an end tag, which is read like a tag: `<!x <a title="> <script>…`
    and `</a x <!-- > <script>…` name their script. A tag name is all that
    stands before a space, a `/` or a `>`, so `<a"title="x><script>…` opens
-   no quote. All three browsers run each of these. The reader names more
-   than a browser follows and never less, and it reads a page once: the
-   end of each kind of text is looked for one time, however many tags open
-   it.
+   no quote. All three browsers run each of these. The reader reads a page
+   once: the end of each kind of text is looked for one time, however many
+   tags open it.
+
+   **A page that reads two ways is taken to hold script.** Where nothing is
+   cut at the end of a text, every reading of the page gives the same tags,
+   and the reader names more than a browser follows and never less. Where
+   something is cut, there are two readings from there on: the text was
+   text and the thing ended with it, or it was none and the thing went on
+   (`<textarea><style></textarea><button title="</style>" onclick="…">`:
+   the `<style>` is text of the text area, and the button is whole). The
+   reader follows the first. Of the second it keeps the name and the
+   attributes of a tag that was cut, read to the tag's own end, so its
+   handler and its addresses are named. The text of a script is not read,
+   and where it holds a `<` it reads two ways as well: in a drawing it is
+   markup (`<svg><script type="application/ld+json"><img onerror="…">` runs
+   its handler in all three browsers), and after `<!--<script>` a browser
+   ends it at a later `</script>`. No reading follows both to the end of a
+   page in one pass, so such a page goes on `script` and carries the line
+   that runs script: whichever way a browser reads it, script that is there
+   runs. The cost: a block of data with a `<` in it puts its page on
+   `script`. A style sheet written into other text is read no further than
+   that text, so what follows a text area is no part of a sheet written
+   into it.
 
    **A module goes back to the model.** `<script type="module">` puts the
    file on `modules`. A browser fetches a module the way a page fetches from

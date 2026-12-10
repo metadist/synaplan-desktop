@@ -368,6 +368,8 @@ struct Tag {
     end: usize,
     /// The text of a `style` element, on the tag that opens it.
     raw: Option<String>,
+    /// Whether the tag ends with its `>`. One that the text ran out on does not.
+    closed: bool,
 }
 
 impl Tag {
@@ -477,6 +479,7 @@ fn open_tag(doc: &str, start: usize) -> Option<Tag> {
     }
     let name = doc[name_start..at].to_ascii_lowercase();
     let mut attrs = Vec::new();
+    let mut closed = false;
     loop {
         while at < bytes.len() && (bytes[at].is_ascii_whitespace() || bytes[at] == b'/') {
             at += 1;
@@ -486,6 +489,7 @@ fn open_tag(doc: &str, start: usize) -> Option<Tag> {
         }
         if bytes[at] == b'>' {
             at += 1;
+            closed = true;
             break;
         }
         let key_start = at;
@@ -534,26 +538,27 @@ fn open_tag(doc: &str, start: usize) -> Option<Tag> {
         start,
         end: at,
         raw: None,
+        closed,
     })
 }
 
 /// Where the comment ends whose text starts at `body`, the way a browser ends
 /// it: `<!-->` and `<!--->` are whole comments, and `--!>` ends one as `-->`
 /// does. A reader that waited for `-->` would take what follows for comment
-/// while the browser draws it.
-fn comment_end(doc: &str, body: usize) -> usize {
+/// while the browser draws it. `None` where the comment does not end.
+fn comment_end(doc: &str, body: usize) -> Option<usize> {
     let rest = &doc[body..];
     if rest.starts_with('>') {
-        return body + 1;
+        return Some(body + 1);
     }
     if rest.starts_with("->") {
-        return body + 2;
+        return Some(body + 2);
     }
     let plain = rest.find("-->").map(|at| at + 3);
     // `--!>` counts where it stands before that end, and is looked for there.
     let before = &rest[..plain.unwrap_or(rest.len())];
     let end = before.find("--!>").map(|at| at + 4).or(plain);
-    end.map_or(doc.len(), |end| body + end)
+    end.map(|end| body + end)
 }
 
 /// Elements whose content a browser reads as text in a plain page: a `<!--`
@@ -645,9 +650,22 @@ impl Ends {
     }
 }
 
-/// Every opening tag of a document, in order. Comments are skipped, and so is
-/// the text of a `script` element. A `style` tag carries the text of its
-/// element as `raw`.
+/// What a document holds, as far as one reading of it goes.
+struct Markup {
+    /// Every opening tag, in order.
+    tags: Vec<Tag>,
+    /// The document reads two ways, and this reading followed one of them:
+    /// see [`read_markup`]. Its page is taken to hold script.
+    ambiguous: bool,
+}
+
+/// Every opening tag of a document, in order: see [`read_markup`].
+fn tags(doc: &str) -> Vec<Tag> {
+    read_markup(doc).tags
+}
+
+/// Read the tags of a document. Comments are skipped, and so is the text of a
+/// `script` element. A `style` tag carries the text of its element as `raw`.
 ///
 /// What an element holds is text to a browser in one place and markup in
 /// another: a `<!--` inside a `<textarea>` opens no comment, and a `<style>`
@@ -659,18 +677,41 @@ impl Ends {
 /// tag, is followed no further than the end of that stretch: a comment, a
 /// tag with its quotes, and the text of a script all stop there, and the
 /// reader goes on behind it. So nothing written into text hides what follows
-/// it. That is more than a browser follows, and never less.
-fn tags(doc: &str) -> Vec<Tag> {
-    let mut out = Vec::new();
+/// it.
+///
+/// Where nothing is cut this way, every reading of the document gives the
+/// same tags, and this one names more than a browser follows and never less.
+/// Where something is cut, there are two readings from there on: the text
+/// was text and the thing ended with it, or the text was none and the thing
+/// went on. This reader follows the first. Of the second it keeps what it
+/// can, the attributes of a tag that was cut, and it says that the document
+/// is `ambiguous`. The same holds for the text of a script that holds a
+/// `<`, which is not read: a browser may take it for markup. No reading can
+/// follow both to the end of a page in one pass, so the page is taken to
+/// hold script: whichever way a browser reads it, script that is there
+/// runs.
+fn read_markup(doc: &str) -> Markup {
+    let mut tags = Vec::new();
+    let mut ambiguous = false;
     let mut ends = Ends::default();
+    // How far, in all, tags are read on past an end that cut them: once the
+    // length of the document. That keeps the reading one pass.
+    let mut spare = doc.len();
     let mut at = 0;
     while let Some(off) = doc[at..].find('<') {
         let start = at + off;
         // Nothing that opens here is followed past the end of this part.
         let part = &doc[..ends.next(start, doc.len())];
+        let cut = part.len() < doc.len();
         let rest = &part[start..];
         if rest.starts_with("<!--") {
-            at = comment_end(part, start + 4);
+            at = match comment_end(part, start + 4) {
+                Some(end) => end,
+                None => {
+                    ambiguous |= cut;
+                    part.len()
+                }
+            };
             continue;
         }
         // What these open is read as markup too, to where each of them ends.
@@ -687,8 +728,12 @@ fn tags(doc: &str) -> Vec<Tag> {
             });
         } else if rest.starts_with("</") {
             // Read from its `/` as a tag is from its `<`: the same letters end it.
-            ends.of(END_TAG, start + 2, |from| {
-                open_tag(part, start + 1).map_or(from, |tag| tag.end)
+            ends.of(END_TAG, start + 2, |from| match open_tag(part, start + 1) {
+                Some(tag) => {
+                    ambiguous |= cut && !tag.closed;
+                    tag.end
+                }
+                None => from,
             });
         }
         let Some(mut tag) = open_tag(part, start) else {
@@ -696,6 +741,23 @@ fn tags(doc: &str) -> Vec<Tag> {
             continue;
         };
         at = tag.end;
+        if cut && !tag.closed {
+            // The text it may stand in ended before the tag did. Where that
+            // was no text, the tag goes on: `<button title="</style>"
+            // onclick="…">` behind a `<style>` that a text area holds. Its
+            // name and attributes are read to its own end. The reader goes on
+            // from the cut all the same.
+            ambiguous = true;
+            let mut reach = doc.len().min(part.len() + spare);
+            while !doc.is_char_boundary(reach) {
+                reach -= 1;
+            }
+            if let Some(whole) = open_tag(&doc[..reach], start) {
+                spare -= whole.end - part.len();
+                tag.name = whole.name;
+                tag.attrs = whole.attrs;
+            }
+        }
         let holder = TEXT_HOLDERS.iter().copied().find(|name| *name == tag.name);
         if let Some(name) = holder {
             let (stop, opens) = ends.of(name, at, |from| end_tag(doc, from, name));
@@ -703,16 +765,22 @@ fn tags(doc: &str) -> Vec<Tag> {
             // text is taken from behind them, and what follows them is read.
             let closes_itself = doc[tag.start..tag.end].ends_with("/>");
             if name == "style" && opens && !closes_itself {
-                tag.raw = Some(doc[at..stop].to_string());
+                // A sheet inside other text is no longer than that text: what
+                // follows a text area is no part of a sheet written into it.
+                tag.raw = Some(doc[at..stop.min(part.len())].to_string());
             }
-            // What script says is not read.
+            // What script says is not read. Where it holds a `<`, it reads
+            // two ways as well: in a drawing that text is markup, and after
+            // `<!--<script>` a browser ends it at a later `</script>`.
             if name == "script" && !closes_itself {
-                at = stop.min(part.len());
+                let text = &doc[at..stop.min(part.len())];
+                ambiguous |= stop > part.len() || text.contains('<');
+                at += text.len();
             }
         }
-        out.push(tag);
+        tags.push(tag);
     }
-    out
+    Markup { tags, ambiguous }
 }
 
 /// The addresses of the style sheets an XML file asks for before its first
@@ -1097,7 +1165,12 @@ impl Scan<'_> {
         for sheet in style_sheet_instructions(doc) {
             self.resource("<?xml-stylesheet href>", &sheet);
         }
-        for tag in tags(doc) {
+        let read = read_markup(doc);
+        // Whichever way a browser reads it, script that is there runs.
+        if read.ambiguous {
+            self.note_script();
+        }
+        for tag in read.tags {
             // Read without the prefix, see `local`.
             let name = local(&tag.name);
             for (attr, value) in &tag.attrs {
@@ -1306,8 +1379,9 @@ fn is_module_type(kind: Option<&str>) -> bool {
 }
 
 /// Whether a page holds script, by the reading of the check: a `<script>`
-/// element, an `on…` attribute or a `javascript:` address. It decides which
-/// of the two lines the page carries.
+/// element, an `on…` attribute or a `javascript:` address, or a page that
+/// reads two ways (see [`read_markup`]). It decides which of the two lines
+/// the page carries.
 fn holds_script(page: &str) -> bool {
     let no_files = BTreeSet::new();
     let mut scan = Scan {
@@ -2052,6 +2126,18 @@ tps://split.example/x.png">
         // A declaration ends at its first `>`, inside a quote too.
         let report = with_page("<!x <a title=\"> <img src=\"https://cdn.example/a.png\"> \">");
         assert_eq!(found(&report), ["<img src>: https://cdn.example/a.png"]);
+        // A sheet written into a text area is no longer than the text area:
+        // what follows is no part of it, and names nothing a sheet would load.
+        let report = with_page(
+            "<textarea><style></textarea><script>const label = 'url(https://example.org)';</script>",
+        );
+        assert!(report.remote.is_empty());
+        assert!(report.may_open());
+        // A tag that such a sheet seems to end in is read whole as well.
+        let report = with_page(
+            "<textarea><style></textarea><img title=\"</style>\" src=\"https://cdn.example/a.png\">",
+        );
+        assert_eq!(found(&report), ["<img src>: https://cdn.example/a.png"]);
         // Script text ends at `</script>`, not at a word that starts like it.
         let report = with_page(
             "<script>var a = \"</scripts>\"; var b = '<img src=\"https://cdn.example/a.png\">'</script>",
@@ -2061,11 +2147,48 @@ tps://split.example/x.png">
     }
 
     #[test]
+    fn a_page_that_reads_two_ways_is_taken_to_hold_script() {
+        // Something opens in text and does not end with it: a comment, a
+        // quote, the text of a script, an end tag. Where the text is text it
+        // ends there, and where it is none it goes on. A browser reads one
+        // way, this reader cannot know which, and script that is there runs.
+        for body in [
+            "<textarea><!--</textarea><p>x</p>",
+            "<title><a title=\"</title><p>x</p>",
+            "<textarea><script></textarea><p>x</p>",
+            "<textarea></p title=\"</textarea><p>x</p>",
+            // The text of a block of data that holds a `<`: markup in a drawing.
+            "<script type=\"application/ld+json\">{\"a\": \"1 < 2\"}</script>",
+        ] {
+            assert!(read_markup(body).ambiguous, "{body}");
+            assert!(holds_script(body), "{body}");
+            let sealed = seal_page(body);
+            assert!(sealed.starts_with(&policy_line_with_script()), "{body}");
+            assert!(is_sealed(&sealed), "{body}");
+        }
+        // Each of these ends inside the text it opened in, or stands in none.
+        // Every reading of such a page gives the same tags.
+        for body in [
+            "<textarea><!-- a --></textarea><p>x</p>",
+            "<title><a title=\"b\"></title><p>x</p>",
+            "<textarea><script>go()</script></textarea>",
+            "<!-- never ends",
+            "<p title=\"never ends",
+            "</p title=\"never ends",
+            "<style>a > b {}</style><svg><title>x</title></svg>",
+        ] {
+            assert!(!read_markup(body).ambiguous, "{body}");
+        }
+        assert!(!holds_script("<textarea><!-- a --></textarea><p>x</p>"));
+    }
+
+    #[test]
     fn text_that_never_ends_is_read_in_one_pass() {
         // Tags that open text and close none of it. The end of a kind of text
         // is looked for once, one sheet is taken and not one for each tag,
-        // and no tag carries more than the page holds behind it: a page of a
-        // megabyte must not cost a megabyte for each of its tags.
+        // and all tags together carry no more than twice the page (once as
+        // they are cut, once read on): a page of a megabyte must not cost a
+        // megabyte for each of its tags.
         let many = 50_000;
         let read = tags(&"<style>".repeat(many));
         assert_eq!(read.len(), many);
@@ -2088,7 +2211,7 @@ tps://split.example/x.png">
                 .flat_map(|tag| &tag.attrs)
                 .map(|(name, value)| name.len() + value.len())
                 .sum();
-            assert!(carried <= page.len(), "{unit}");
+            assert!(carried <= 2 * page.len(), "{unit}");
         }
     }
 
@@ -2484,6 +2607,16 @@ tps://split.example/x.png">
             "<a\"title=\"x><script>go()</script>\">",
             // Under a name no element has, what stands inside is markup.
             "<script\"x><img src=\"a.png\" onerror=\"go()\"></script>",
+            // A `<style>` that a text area holds is text, and the tag behind
+            // the text area is whole, with its handler: the `</style>` in its
+            // title ends nothing.
+            "<textarea><style></textarea><button title=\"</style>\" onclick=\"go()\">go</button>",
+            // A block of data is markup in a drawing: the handler in it runs.
+            "<svg><script type=\"application/ld+json\"><img src=\"a.png\" onerror=\"go()\"></script></svg>",
+            // After `<!--<script>` a block ends at a later `</script>`, and
+            // the handler behind that one runs.
+            "<script type=\"application/ld+json\"><!--<script></script>\
+<a title='</script><img src=\"a.png\" onerror=\"go()\">'></script>",
         ] {
             let html = format!("<!doctype html><html><body>{body}</body></html>");
             let sealed = seal_page(&html);
