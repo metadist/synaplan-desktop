@@ -474,7 +474,13 @@ said under the seal ("The line of a page with script").
    runs. The cost: a block of data with a `<` in it puts its page on
    `script`. A style sheet written into other text is read no further than
    that text, so what follows a text area is no part of a sheet written
-   into it.
+   into it, and a `<style>` behind the text area holds a sheet of its own.
+
+   **One text for the seal and for the check.** The line is chosen from
+   the page without the app's line and with what stands before it (a
+   doctype counts: `<!DOCTYPE html SYSTEM '<script>'>` names script). The
+   check of the seal and the check of the site read that same text, so a
+   page is on `script` exactly when its line is the one that runs script.
 
    **A module goes back to the model.** `<script type="module">` puts the
    file on `modules`. A browser fetches a module the way a page fetches from

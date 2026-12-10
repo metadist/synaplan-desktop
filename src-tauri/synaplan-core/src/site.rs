@@ -575,8 +575,8 @@ const CDATA: &str = "<![CDATA[";
 const CDATA_END: &str = "]]>";
 
 /// The kind of stretch that `<!…`, `<?…` and `</` before anything but a
-/// letter open: a doctype, or what a browser takes for a comment. It ends at
-/// the first `>`, inside a quote too.
+/// letter open: a doctype, or what a browser takes for a comment. It ends
+/// with the first `>`, inside a quote too.
 const DECLARATION: &str = ">";
 
 /// The kind of stretch an end tag is, from its name to its `>`. It is read
@@ -619,24 +619,18 @@ struct Ends(Vec<(&'static str, usize)>);
 
 impl Ends {
     /// The end of the stretch of this `kind` that starts at `from`, found by
-    /// `find` where it is not known yet, and whether the stretch starts
-    /// here. Where one of that kind is open already, this is part of it.
-    fn of(
-        &mut self,
-        kind: &'static str,
-        from: usize,
-        find: impl FnOnce(usize) -> usize,
-    ) -> (usize, bool) {
+    /// `find` where it is not known yet. Where one of that kind is open
+    /// already, this is part of it and ends with it.
+    fn of(&mut self, kind: &'static str, from: usize, find: impl FnOnce(usize) -> usize) -> usize {
         if let Some(entry) = self.0.iter_mut().find(|(known, _)| *known == kind) {
-            if entry.1 >= from {
-                return (entry.1, false);
+            if entry.1 < from {
+                entry.1 = find(from);
             }
-            entry.1 = find(from);
-            return (entry.1, true);
+            return entry.1;
         }
         let end = find(from);
         self.0.push((kind, end));
-        (end, true)
+        end
     }
 
     /// The first end behind `start`, or `len`, the end of the document.
@@ -697,6 +691,10 @@ fn read_markup(doc: &str) -> Markup {
     // How far, in all, tags are read on past an end that cut them: once the
     // length of the document. That keeps the reading one pass.
     let mut spare = doc.len();
+    // Where the style sheet ends that was taken last. A `<style>` inside it is
+    // part of it, and one behind it holds a sheet of its own, so every stretch
+    // of the document is taken once at most.
+    let mut sheet_end = 0;
     let mut at = 0;
     while let Some(off) = doc[at..].find('<') {
         let start = at + off;
@@ -719,12 +717,14 @@ fn read_markup(doc: &str) -> Markup {
             ends.of(CDATA_END, start + CDATA.len(), |from| {
                 doc[from..]
                     .find(CDATA_END)
-                    .map_or(doc.len(), |off| from + off)
+                    .map_or(doc.len(), |off| from + off + CDATA_END.len())
             });
         }
         if opens_declaration(rest) {
             ends.of(DECLARATION, start + 2, |from| {
-                doc[from..].find('>').map_or(doc.len(), |off| from + off)
+                doc[from..]
+                    .find('>')
+                    .map_or(doc.len(), |off| from + off + 1)
             });
         } else if rest.starts_with("</") {
             // Read from its `/` as a tag is from its `<`: the same letters end it.
@@ -760,14 +760,16 @@ fn read_markup(doc: &str) -> Markup {
         }
         let holder = TEXT_HOLDERS.iter().copied().find(|name| *name == tag.name);
         if let Some(name) = holder {
-            let (stop, opens) = ends.of(name, at, |from| end_tag(doc, from, name));
+            let stop = ends.of(name, at, |from| end_tag(doc, from, name));
             // `<style/>` and `<script/>` are empty elements in a drawing: no
             // text is taken from behind them, and what follows them is read.
             let closes_itself = doc[tag.start..tag.end].ends_with("/>");
-            if name == "style" && opens && !closes_itself {
+            if name == "style" && !closes_itself && at > sheet_end {
                 // A sheet inside other text is no longer than that text: what
-                // follows a text area is no part of a sheet written into it.
-                tag.raw = Some(doc[at..stop.min(part.len())].to_string());
+                // follows a text area is no part of a sheet written into it,
+                // and the `<style>` behind the text area holds its own.
+                sheet_end = stop.min(part.len());
+                tag.raw = Some(doc[at..sheet_end].to_string());
             }
             // What script says is not read. Where it holds a `<`, it reads
             // two ways as well: in a drawing that text is markup, and after
@@ -1457,7 +1459,12 @@ pub fn check_site(folder: &Path) -> SiteReport {
         };
         match kind {
             Kind::Page => {
-                scan.markup(&text);
+                // Read as the seal read it, without the app's line: a page is
+                // on `script` exactly when its line is the one with script.
+                match without_the_line(&text) {
+                    Some((page, _)) => scan.markup(&page),
+                    None => scan.markup(&text),
+                }
                 sealed &= is_sealed(&text);
                 // Written somewhere this reader sees no tag, and a browser may.
                 let read = tags(&text)
@@ -1536,7 +1543,9 @@ pub fn policy_line_with_script() -> String {
 }
 
 /// The line that fits a page: the one that runs its script when it holds
-/// script, and the one that runs none when it holds none.
+/// script, and the one that runs none when it holds none. The page is read
+/// without the app's line and with all that stands before it, see
+/// [`without_the_line`]: the seal and every check of it read the same text.
 fn line_for(page: &str) -> String {
     if holds_script(page) {
         policy_line_with_script()
@@ -1590,7 +1599,21 @@ fn seal_at(html: &str) -> usize {
 /// The page carries the app's line where it belongs, and it is the line that
 /// fits the page as it is now.
 fn carries_the_line(html: &str) -> bool {
-    html[seal_at(html)..].starts_with(&line_for(html))
+    without_the_line(html).is_some_and(|(page, line)| line_for(&page) == line)
+}
+
+/// A page that carries one of the app's two lines where the seal writes it:
+/// the page without that line, and the line. What stands before the line (a
+/// doctype) stays, and counts when the line is chosen: `<!DOCTYPE html SYSTEM
+/// '<script>'>` names script to the reader of the check.
+fn without_the_line(html: &str) -> Option<(String, String)> {
+    let at = seal_at(html);
+    [policy_line(), policy_line_with_script()]
+        .into_iter()
+        .find_map(|line| {
+            let rest = html[at..].strip_prefix(line.as_str())?;
+            Some((format!("{}{rest}", &html[..at]), line))
+        })
 }
 
 /// Where the lines stand with which a page speaks to the browser as a server
@@ -1631,8 +1654,9 @@ pub fn seal_page(html: &str) -> String {
     page.push_str(&rest[last..]);
 
     // The line follows the page as it stands once those lines are out: a
-    // handler on one of them is gone with it.
-    let line = line_for(&page);
+    // handler on one of them is gone with it. What stands before the line
+    // counts too, so that the check of the seal reads what was read here.
+    let line = line_for(&format!("{}{page}", &html[..at]));
     let mut sealed = String::with_capacity(at + line.len() + page.len());
     sealed.push_str(&html[..at]);
     sealed.push_str(&line);
@@ -2133,6 +2157,12 @@ tps://split.example/x.png">
         );
         assert!(report.remote.is_empty());
         assert!(report.may_open());
+        // The `<style>` behind the text area holds a sheet of its own, and
+        // that one is read.
+        let report = with_page(
+            "<textarea><style></textarea><style>body{background:url(https://cdn.example/a.png)}</style>",
+        );
+        assert_eq!(found(&report), ["url(): https://cdn.example/a.png"]);
         // A tag that such a sheet seems to end in is read whole as well.
         let report = with_page(
             "<textarea><style></textarea><img title=\"</style>\" src=\"https://cdn.example/a.png\">",
@@ -2659,6 +2689,40 @@ onload=\"go()\"><p>x</p>",
         );
         assert_eq!(sealed, format!("<!doctype html>{plain}<p>x</p>"));
         assert!(is_sealed(&sealed));
+
+        // What stands before the line counts when the line is chosen: the
+        // seal and the check of the seal read the same text.
+        let raw = "<!DOCTYPE html SYSTEM '<script>'><p>x</p>";
+        let sealed = seal_page(raw);
+        assert_eq!(
+            sealed,
+            format!("<!DOCTYPE html SYSTEM '<script>{scripted}'><p>x</p>")
+        );
+        assert!(is_sealed(&sealed));
+        assert_eq!(seal_page(&sealed), sealed);
+        assert_eq!(for_disk("index.html", raw).unwrap(), sealed);
+    }
+
+    #[test]
+    fn a_page_is_on_the_list_exactly_when_its_line_is_the_one_with_script() {
+        let dir = good_site();
+        // A block of data that opens in the doctype and ends right behind it.
+        // With the app's line between the two, the same text reads two ways.
+        // The check reads the page without the line, as the seal did, so the
+        // list and the line cannot differ.
+        fs::write(
+            dir.path().join("about.html"),
+            "<!DOCTYPE <script type=application/ld+json></script><p>About</p>",
+        )
+        .unwrap();
+        let report = checked(&dir);
+        assert!(report.script.is_empty());
+        assert!(report.sealed);
+        let on_disk = fs::read_to_string(dir.path().join("about.html")).unwrap();
+        assert!(on_disk.contains(POLICY));
+        assert!(!on_disk.contains(POLICY_WITH_SCRIPT));
+        // Read with the line in it, the same page would count as one with script.
+        assert!(holds_script(&on_disk));
     }
 
     #[test]
