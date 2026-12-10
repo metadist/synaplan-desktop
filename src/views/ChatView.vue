@@ -358,6 +358,14 @@ watch(
   },
 )
 
+async function onRememberResearch(research: api.ResearchThreadRef | null): Promise<void> {
+  try {
+    await threads.rememberResearch(research)
+  } catch (failure) {
+    error.value = errorText(failure)
+  }
+}
+
 function onResearchExport(text: string): void {
   gate.leaveEdit()
   input.value = text
@@ -489,6 +497,7 @@ function onDictationError(failure: unknown): void {
           :show-activity="showActivity"
           :activity-phase="activityPhase"
           :streaming-reply="streamingReply"
+          :research-at="threads.current.value?.research?.startedAt ?? ''"
           @pick="applyTaskPrompt"
           @save="saveStudioTiles"
           @focus-composer="focusComposer"
@@ -502,23 +511,25 @@ function onDictationError(failure: unknown): void {
           @research="openResearch"
           @starter="onStarter"
           @purpose="onSetPurpose"
-        />
-
-        <ResearchHost
-          ref="researchRef"
-          :open="researchOn"
-          :project-id="projectId"
-          :chat-id="threads.current.value?.id ?? ''"
-          :web-on="webSearchOn"
-          :file-count="fileCount"
-          :skills="projectSkills"
-          :saved="threads.current.value?.research ?? null"
-          @available="researchAvailable = $event"
-          @compose="researchCompose = $event"
-          @export="onResearchExport"
-          @remember="threads.rememberResearch($event)"
-          @doctor="ui.setView('doctor')"
-        />
+        >
+          <template #research>
+            <ResearchHost
+              ref="researchRef"
+              :open="researchOn"
+              :project-id="projectId"
+              :chat-id="threads.current.value?.id ?? ''"
+              :web-on="webSearchOn"
+              :file-count="fileCount"
+              :skills="projectSkills"
+              :saved="threads.current.value?.research ?? null"
+              @available="researchAvailable = $event"
+              @compose="researchCompose = $event"
+              @export="onResearchExport"
+              @remember="onRememberResearch"
+              @doctor="ui.setView('doctor')"
+            />
+          </template>
+        </ChatThread>
       </div>
 
       <div v-if="error || retryAttempt" class="chat-error-row">

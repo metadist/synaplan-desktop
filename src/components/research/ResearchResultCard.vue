@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import MessageText from '@/components/MessageText.vue'
 import type { ResearchExport } from '@/lib/researchExports'
 import { exportBlock, exportSkill } from '@/lib/researchExports'
 import type { Skill } from '@/services/tauri'
@@ -46,7 +47,7 @@ const blocks = computed(() =>
     <h2>{{ failed ? t('research.stoppedTitle') : t('research.reportReady') }}</h2>
     <p v-if="outcome">{{ outcome }}</p>
     <p v-if="title" class="title">{{ title }}</p>
-    <p v-if="preview">{{ preview }}</p>
+    <MessageText v-if="preview" :content="preview" />
     <p v-if="check">
       {{ t('research.backed', { supported: check.supported, statements: check.statements }) }}
       <template v-if="check.removed > 0">

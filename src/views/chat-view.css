@@ -15,9 +15,9 @@
   container-type: inline-size;
 }
 
-/* The thread scrolls on its own. Research progress stays in this region.
-   The question is the composer below: Research opens its options under that
-   box instead of a second one. */
+/* One list scrolls: the messages and the research run together. The
+   composer stays under that list. Research opens its options under the
+   message box. */
 .chat-scroll {
   flex: 1 1 auto;
   min-height: 0;

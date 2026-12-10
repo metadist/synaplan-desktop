@@ -504,7 +504,7 @@ defineExpose({ probe, start })
     <ResearchResultCard
       v-if="done"
       :title="ui.question"
-      :preview="ui.markdown.slice(0, 280)"
+      :preview="ui.markdown"
       :has-report="ui.markdown !== ''"
       :check="ui.check"
       :saved-path="savedPath"
@@ -548,10 +548,8 @@ defineExpose({ probe, start })
 
 <style scoped>
 .research-slot {
-  flex: 0 1 auto;
+  flex: none;
   min-height: 0;
-  max-height: min(22rem, 48%);
-  overflow: auto;
 }
 
 .research-slot:not(:has(.card, .research-error)) {

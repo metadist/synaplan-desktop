@@ -79,12 +79,17 @@ pub struct ChatThread {
 }
 
 /// A research run remembered on a chat thread. The report itself is a file.
+///
+/// The window sends camelCase. A file written before that still uses snake_case.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ResearchRef {
+    #[serde(alias = "run_id")]
     pub run_id: String,
+    #[serde(alias = "started_at")]
     pub started_at: String,
     pub status: String,
-    #[serde(default)]
+    #[serde(default, alias = "report_path")]
     pub report_path: String,
     #[serde(default)]
     pub version: u32,
@@ -263,6 +268,24 @@ mod tests {
         );
         let index = s.ensure_personal(&PersonalSeed::default()).unwrap();
         (dir, s, index.personal_id)
+    }
+
+    #[test]
+    fn a_research_ref_from_the_window_uses_camel_case() {
+        let from_window = r#"{"runId":"rr_a","startedAt":"2026-12-10T09:00:00Z","status":"complete","reportPath":"C:/out/r.md","version":1}"#;
+        let parsed: ResearchRef = serde_json::from_str(from_window).unwrap();
+        assert_eq!(parsed.run_id, "rr_a");
+        assert_eq!(parsed.report_path, "C:/out/r.md");
+        assert_eq!(parsed.version, 1);
+        let written = serde_json::to_value(&parsed).unwrap();
+        assert_eq!(written["runId"], "rr_a");
+        assert_eq!(written["startedAt"], "2026-12-10T09:00:00Z");
+        assert!(written.get("run_id").is_none());
+
+        let old = r#"{"run_id":"rr_b","started_at":"2026-12-01T00:00:00Z","status":"complete","report_path":"r.md","version":2}"#;
+        let legacy: ResearchRef = serde_json::from_str(old).unwrap();
+        assert_eq!(legacy.run_id, "rr_b");
+        assert_eq!(legacy.version, 2);
     }
 
     #[test]
