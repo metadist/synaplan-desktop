@@ -1,0 +1,297 @@
+# Contracts — the shapes to code against
+
+Every new field is optional. An older workspace sends none of them, an older
+app ignores all of them.
+
+## 1. SV1 — model facts in `GET /v1/models/catalog`
+
+An entry keeps today's seven fields. It may also carry:
+
+| Field | Type | Meaning | Absent means |
+| ----- | ---- | ------- | ------------ |
+| `description` | string | The catalog's one-line description, in English | No description |
+| `quality` | number 0–10 | The catalog's quality figure | Unknown |
+| `priceKnown` | boolean | Always sent. `false`: the row has no published price. Then the four price fields are absent | — |
+| `priceIn`, `priceOut` | number | USD in and out, per the unit beside it | Unknown |
+| `priceInUnit`, `priceOutUnit` | string | The catalog's unit. `per1M` is one million tokens. A model that is not text has another unit (`perImage`, `persec`, …). The app shows a price only for `per1M` | Unknown |
+| `country` | string | ISO 3166-1 alpha-2 in upper case, or `EU`. Where the model processes the data | Not published |
+| `local` | boolean | `true`: the model runs on the operator's own machines. `country` may stand beside it when the row names one | `false` |
+| `features` | string[] | The catalog's feature names (`reasoning`, `vision`, `tool_use`, …) | None listed |
+| `contextWindow` | integer | Tokens in and out together | Unknown |
+| `effortLevels` | string[] | Thinking levels the gateway maps for this model on `POST /v1/messages`, cheapest first. Names from `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` | No level can be set |
+| `effortDefault` | string | The level used when none is sent. Only with `effortLevels` | The provider decides |
+
+Rules on the server:
+
+- A provider that runs on the operator's machines gives `local: true`. The
+  row's `meta.jurisdiction` comes next and wins over the provider's flag:
+  `local` → `local: true`, a country code → `country`. Without it the
+  provider's flag decides (`circle-flags:<cc>` → `CC`, `circle-flags:un` →
+  no country).
+- The entries come in the server's order, best first (quality, then the
+  catalog's rating). `quality` is 10 for many models, so the app ranks by
+  that order and not by the figure.
+- `effortLevels` is listed only where a level sent in the body reaches the
+  provider: Anthropic models with a ladder, OpenAI models on the Responses
+  route, Gemini models that take a thinking level. Every other route strips
+  the field today, so its models list none.
+- Zero prices with `priceKnown` true are sent as zero. A row that is free is
+  a fact.
+
+## 2. SV2 — activity events on `POST /v1/messages` (stream)
+
+Asked for with the request header `x-synaplan-activity: on`. Any other value,
+or no header, leaves the stream as it is today.
+
+```text
+event: synaplan_activity
+data: {"type":"synaplan_activity","tool":"web_search","phase":"start","detail":"eu ai act deadlines"}
+
+event: synaplan_activity
+data: {"type":"synaplan_activity","tool":"web_search","phase":"end","ok":true}
+```
+
+| Field | Values |
+| ----- | ------ |
+| `tool` | `web_search`, `web_fetch`, `knowledge_search`, `read_document`, or `tool` for anything else Synaplan runs |
+| `phase` | `start` before the call, `end` after it |
+| `detail` | On `start` only. The search words for the two searches, the host name for `web_fetch`. At most 160 characters. Never present for `read_document` (the call names a file by its number, not by its name) or for `tool` |
+| `ok` | On `end` only. `false` when the call returned an error, was refused or was not run |
+
+The events sit between content blocks and carry no `index`. They do not
+replace the ping. `message_delta.delta.synaplan_server_tools` stays.
+
+## 3. W1 — what the app tells the window
+
+One event name for both kinds of turn: `turn://step`.
+
+```ts
+interface TurnStepEvent {
+  /** What happens. The window translates it. */
+  kind:
+    | 'ask' // the question went to the model
+    | 'think' // the model thinks before it answers
+    | 'web_search' | 'web_fetch' | 'knowledge_search' | 'read_document'
+    | 'list_files' | 'read_file' | 'write_file' | 'run_program'
+    | 'tool' // anything else
+    | 'answer' // the first words of the answer arrived
+  phase: 'start' | 'end'
+  /** Search words, host, file name, program name. Shown as written. */
+  detail?: string
+  ok?: boolean
+  /** A file the step wrote. */
+  artifact?: string
+}
+```
+
+- `chat://token`, `chat://done`, `chat://error`, `agent://text`,
+  `agent://done`, `agent://error` stay. `agent://tool` stays for one release
+  and is no longer listened to.
+- A step in the window: `{ kind, detail, status: 'running' | 'ok' | 'error',
+  startedAt, endedAt }`. The reducer is pure (`src/lib/turnSteps.ts`).
+- Stored with the message: `steps` (kind, detail, status, milliseconds) and
+  `elapsedMs`. `StoredChatMessage` gains both as optional fields. Thinking
+  text is shown while it arrives and is not stored.
+- The receipt under an answer: model name, total time, and the steps in
+  short ("searched the web · read 2 pages"). A click opens the list.
+
+## 4. W2 — the project and the turn
+
+`Project` gains one optional field:
+
+```jsonc
+"thinkingEffort": "high" // absent or "": the provider decides
+```
+
+- The level is sent as `output_config: { "effort": "<level>" }` in the body
+  of a chat turn and of every round of a skill turn, and only when the
+  catalog lists that level for the project's Chat model. Otherwise nothing is
+  sent and the composer shows no level.
+- Changing the Chat model keeps the level when the new model lists it and
+  clears it when not.
+
+Speed, measured by the app, kept in `model-speed.json` in the config folder:
+
+```jsonc
+{
+  "version": 1,
+  "models": {
+    "<catalog key>": {
+      // The last 20 counted turns, oldest first. Nothing else is stored.
+      "samples": [{ "firstWordMs": 840, "words": 212, "streamMs": 6730 }]
+    }
+  }
+}
+```
+
+The file holds the measurements and no mean. A new turn is added at the end
+and the oldest is dropped past 20, so the figures are the same before and
+after a restart. The two figures the window shows are worked out when the
+file is read: the mean of `firstWordMs`, and the sum of `words` over the sum
+of `streamMs`. Only plain chat turns without web search and without a
+thinking step count, so one model's figure is comparable with another's.
+
+## 5. W3 — the parrot
+
+Three answers, all optional:
+
+| Question | Values |
+| -------- | ------ |
+| `work` | `study`, `legal`, `data`, `everyday` |
+| `place` | `anywhere`, `europe`, `own` |
+| `priority` | `best`, `fast`, `cheap` |
+
+`europe` keeps a model only when its `country` is an EU or EEA member, or
+`EU`. `local: true` does not stand in for a country: a workspace's own
+machines can stand anywhere, so a local model counts as Europe only when its
+row names such a country too. `own` keeps only `local: true`, wherever those
+machines stand; the card shows the country beside it when the row names one,
+and "location not published" when it names none. A model without the fact a
+choice asks for is left out as soon as `place` is not `anywhere`, and the
+card says how many were left out for that reason.
+
+```ts
+interface ParrotAdvice {
+  picks: Array<{ slot: ModelSlot; id: string; reasons: ReasonCode[] }>
+  effort: string | null
+  /** Slots where nothing fits the answers. */
+  unfilled: ModelSlot[]
+  /** Models left out because the workspace publishes no location for them. */
+  withoutPlace: number
+  /** Free text, only after a typed question. */
+  reply: string | null
+  /** The model that wrote `reply`. */
+  answeredBy: string | null
+}
+```
+
+Reason codes (translated in the window): `best_quality`, `fast_here`,
+`low_cost`, `in_europe`, `own_machines`, `thinks`, `reads_images`,
+`workspace_default`, `only_choice`.
+
+A typed question goes to one model call. The model that answers is the chat
+pick of the team, so it is inside `place` like every other pick. With
+`europe` or `own` and no chat model that fits, no question is sent and the
+panel says why. The call carries the facts as a table in the
+system text and the instruction to answer in the person's language and to end
+with a fenced `json` block of `{ "picks": { "<slot>": "<id>" }, "effort":
+"<level>" }`. Rust parses the block, keeps a pick only when the id is in the
+catalog, available, in that slot and inside `place`, and fills every other
+slot from the rules.
+
+## 6. W4 — the website
+
+A turn is a site turn when the person's message asks for a website
+(`isSiteRequest`, five languages, no verb list for the rest of the sentence).
+It runs as a skill turn without `run_program`, so it needs no consent.
+
+- Folder: `<project>/out/sites/<slug>/`, slug from the first words of the
+  request, made unique with `-2`, `-3`.
+- The instruction names the folder and asks for `index.html`, at least three
+  further pages, one `styles.css`, the same navigation on every page,
+  relative links only between the pages, a "References" or "Sources" part
+  with full `https://` links where the content relies on a source, inline
+  SVG for every picture, and no remote resource of any kind.
+
+```rust
+pub struct SiteReport {
+    pub index: Option<String>,      // absolute path of index.html
+    pub title: String,              // <title> of index.html
+    pub pages: Vec<SitePage>,       // every .html file, index first
+    pub broken: Vec<BrokenLink>,    // page, target
+    pub remote: Vec<RemoteUse>,     // file, what was found: anything that would load from outside the folder
+    pub sealed: bool,               // every page carries the app's policy line
+}
+
+impl SiteReport {
+    /// The one rule for opening a site. Nothing else decides it.
+    pub fn may_open(&self) -> bool {
+        self.index.is_some() && self.broken.is_empty() && self.remote.is_empty() && self.sealed
+    }
+}
+```
+
+**A site is offline.** A page loads nothing from outside its folder. Two
+things hold that, and the second does not rely on the first being complete.
+
+1. **The scan.** `check_site` reads every `.html`, `.css`, `.js` and `.svg`
+   file in the folder, not only two attributes. `remote` lists:
+   - `src`, `srcset`, `poster`, `data` and `action` on any element, and
+     `href` on `link` and `base`, when the target leaves the folder;
+   - `@import` and `url(…)` in a style sheet, a `<style>` block or a `style`
+     attribute, unless the target is in the folder or a `data:` URL;
+   - `<meta http-equiv="refresh">` with an address;
+   - in script (a `.js` file, a `<script>` block, an `on…` attribute): any
+     text that starts with `http://`, `https://`, `//`, `ws://` or `wss://`.
+
+   An `<a href="https://…">` is not on the list. It loads nothing. The person
+   follows it, and the references are made of such links.
+2. **The seal.** Before a site may open, the app writes its own policy line
+   as the first element of `<head>` in every page and removes any other
+   policy line the page had:
+
+   ```html
+   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; media-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'">
+   ```
+
+   The browser then refuses a `fetch()`, a remote `@import`, a remote font
+   and a form post, also where the scan missed one. `sealed` is true when
+   every page carries exactly this line. W4 opens a sealed test site from
+   `file://` in Chromium, Firefox and WebKit and asserts two things: the
+   site's own style sheet and pictures load, and a `fetch` to a remote
+   address is refused. The directive list above is the proposal; the list
+   that passes that test in all three is the one that ships, and this
+   section is updated with it.
+
+**One gate.** `may_open` is the only rule, and three places ask it:
+
+- After the model stops, `check_site` runs and seals. With a missing index,
+  a broken link or a remote use the model gets the list and one more round,
+  at most twice.
+- `turn://site` carries the report. The window opens `index` in the browser
+  by itself only when `may_open` holds and the setting is on.
+- The card's Open button calls `open_site`. That command runs `check_site`
+  again on the files as they are on disk now and opens only when `may_open`
+  holds, so a page changed after the turn does not slip through. When it
+  does not hold, Open is off, the card lists what is wrong (missing pages,
+  remote uses by file), and Show in folder stays. The folder is the
+  person's own: they can open a file from there by hand.
+
+The card shows the preview, the pages, Open and Show in folder.
+- `ChatArtifact` gains `kind: 'site'` with `path` = the index. The card
+  reads the pages again from disk through `read_site`.
+- Output budget for a site turn: the catalog's `maxOutput`, at most 16,384,
+  instead of 8,192.
+
+## 7. W5 — the project's purpose
+
+`Project` gains one optional field:
+
+```jsonc
+"purpose": "study" // study | legal | data | absent
+```
+
+It selects four starter prompts on the empty chat, the first-steps card, and
+the parrot's first answer. It is not sent to the workspace.
+
+## 8. W6 — the local gateway
+
+- Listener: `127.0.0.1:<port>`, port kept in the config, default chosen by
+  the system on first start and then fixed. Loopback peers only, `Host` must
+  be the loopback address.
+- Auth: `x-api-key: <local token>` or `Authorization: Bearer <local token>`.
+  The token is random, 32 bytes, kept in the OS secret store under its own
+  name, shown once on the page with a copy button.
+- Routes: `POST /v1/messages`, `POST /v1/messages/count_tokens`,
+  `GET /v1/models`. Anything else answers 404.
+- The body is forwarded as sent, with `model` replaced by the mapped catalog
+  key when a rule matches. Rules are an ordered list of
+  `{ from: "<id or prefix*>", to: "<catalog key>" }`. No match forwards the
+  id unchanged, and the workspace's own alias map decides.
+- The outgoing request carries the desktop key and none of the caller's auth
+  headers. `anthropic-version` and `anthropic-beta` pass through.
+- Log: one JSON line per request in `gateway-log.jsonl` in the config folder:
+  time, route, model asked, model sent, status, milliseconds, bytes in and
+  out, token counts when the stream reports them. With "keep bodies" on, the
+  request and response bodies go to a file per request beside it. The log
+  keeps the last 500 requests and 200 MB of bodies. No key, no token.
