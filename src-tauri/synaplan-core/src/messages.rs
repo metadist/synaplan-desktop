@@ -88,6 +88,9 @@ pub struct TurnContext {
     pub model: Option<String>,
     pub agent_id: Option<i64>,
     pub rag_group_key: Option<String>,
+    /// The thinking level of the turn (`low`, `high`, …). Set only when the
+    /// workspace lists that level for the model; `None` lets the provider decide.
+    pub effort: Option<String>,
 }
 
 impl TurnContext {
@@ -99,10 +102,14 @@ impl TurnContext {
         }
     }
 
-    /// Put the model into a request body (no-op when `model` is `None`).
+    /// Put the model, and the thinking level when one is set, into a request
+    /// body. Neither key is written when its value is `None`.
     pub fn apply_body(&self, body: &mut serde_json::Value) {
         if let Some(m) = &self.model {
             body["model"] = serde_json::Value::String(m.clone());
+        }
+        if let Some(level) = self.effort.as_deref().filter(|level| !level.is_empty()) {
+            body["output_config"] = serde_json::json!({ "effort": level });
         }
     }
 
@@ -501,6 +508,25 @@ mod tests {
         // No model → the key is absent, not an empty string.
         let body = chat_body(&TurnContext::default(), &msgs, 512, None);
         assert!(body.get("model").is_none());
+        // No thinking level → the provider decides, and the key is absent.
+        assert!(body.get("output_config").is_none());
+
+        let thinking = TurnContext {
+            effort: Some("high".into()),
+            ..TurnContext::model("claude-test")
+        };
+        let body = chat_body(&thinking, &msgs, 512, None);
+        assert_eq!(
+            body["output_config"],
+            serde_json::json!({ "effort": "high" })
+        );
+        let empty = TurnContext {
+            effort: Some(String::new()),
+            ..TurnContext::model("claude-test")
+        };
+        assert!(chat_body(&empty, &msgs, 512, None)
+            .get("output_config")
+            .is_none());
 
         // A project with web search on declares the server tool; an empty
         // list adds nothing.
@@ -517,6 +543,7 @@ mod tests {
             model: Some("m".into()),
             agent_id: Some(42),
             rag_group_key: Some("DESKTOP:01ARZ3NDEKTSV4RRFFQ69G5FAV".into()),
+            effort: None,
         };
         assert_eq!(
             ctx.headers(),

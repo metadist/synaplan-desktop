@@ -42,19 +42,6 @@ impl AppState {
         };
         Ok(self.project_store().ensure_personal(&seed)?)
     }
-
-    /// The `/v1/messages` context for a project: its Chat model in the body,
-    /// its Assistant and knowledge folder in headers. The Assistant is the one
-    /// pinned on the thread when given, else the project default. Refuses when
-    /// the Chat slot is unset — nothing else may pick a model (C15).
-    pub(crate) fn turn_context(
-        &self,
-        project_id: &str,
-        assistant_id: Option<i64>,
-    ) -> Result<TurnContext, CommandError> {
-        let project = self.project_store().get_project(project_id)?;
-        turn_context_for(&project, assistant_id)
-    }
 }
 
 /// Error the UI maps to "pick a Chat model for this project".
@@ -62,6 +49,10 @@ pub const CHAT_MODEL_UNSET: &str = "chat_model_unset";
 /// Error for a thread that pins an Assistant the project no longer binds.
 pub const ASSISTANT_NOT_BOUND: &str = "assistant_not_bound";
 
+/// The `/v1/messages` context for a project: its Chat model in the body,
+/// its Assistant and knowledge folder in headers. The Assistant is the one
+/// pinned on the thread when given, else the project default. Refuses when
+/// the Chat slot is unset — nothing else may pick a model (C15).
 pub(crate) fn turn_context_for(
     project: &Project,
     assistant_id: Option<i64>,
@@ -90,6 +81,9 @@ pub(crate) fn turn_context_for(
         model: Some(model),
         agent_id,
         rag_group_key: Some(project.knowledge_folder.clone()),
+        // The send commands set the level, once the catalog says the Chat
+        // model takes it (`ModelCatalog::effort_for`).
+        effort: None,
     })
 }
 
@@ -178,6 +172,8 @@ pub struct ProjectDto {
     pub models: ProjectModelsDto,
     pub knowledge_folder: String,
     pub web_search: bool,
+    /// The thinking level the person set. `None`: the provider decides.
+    pub thinking_effort: Option<String>,
     pub project_dir: String,
     pub notes_dir: String,
     pub out_dir: String,
@@ -201,6 +197,7 @@ fn project_dto(store: &ProjectStore, p: Project) -> ProjectDto {
         models: p.models.into(),
         knowledge_folder: p.knowledge_folder,
         web_search: p.web_search,
+        thinking_effort: p.thinking_effort,
         project_dir,
         notes_dir,
         out_dir,
@@ -255,6 +252,10 @@ pub struct ProjectPatchDto {
     pub models: Option<ProjectModelsDto>,
     #[serde(default)]
     pub web_search: Option<bool>,
+    /// A level name sets it; an empty string hands the choice back to the
+    /// provider.
+    #[serde(default)]
+    pub thinking_effort: Option<String>,
 }
 
 fn deserialize_double_option<'de, D>(de: D) -> Result<Option<Option<i64>>, D::Error>
@@ -274,6 +275,7 @@ impl From<ProjectPatchDto> for ProjectPatch {
             enabled_skills: p.enabled_skills,
             models: p.models.map(Into::into),
             web_search: p.web_search,
+            thinking_effort: p.thinking_effort,
         }
     }
 }
@@ -478,7 +480,7 @@ impl From<CatalogError> for CommandError {
 
 /// The catalog plus whether loading it upgraded the project's legacy Chat pick
 /// (so the UI knows to reload the project).
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelCatalogDto {
     pub catalog: ModelCatalog,
@@ -792,6 +794,22 @@ mod tests {
     }
 
     #[test]
+    fn the_thinking_level_crosses_the_bridge_in_camel_case() {
+        let set: ProjectPatchDto = serde_json::from_str(r#"{"thinkingEffort":"high"}"#).unwrap();
+        let patch: ProjectPatch = set.into();
+        assert_eq!(patch.thinking_effort.as_deref(), Some("high"));
+
+        // An empty text reaches the store, which clears the level.
+        let cleared: ProjectPatchDto = serde_json::from_str(r#"{"thinkingEffort":""}"#).unwrap();
+        let patch: ProjectPatch = cleared.into();
+        assert_eq!(patch.thinking_effort.as_deref(), Some(""));
+
+        let absent: ProjectPatchDto = serde_json::from_str(r#"{"name":"x"}"#).unwrap();
+        let patch: ProjectPatch = absent.into();
+        assert_eq!(patch.thinking_effort, None);
+    }
+
+    #[test]
     fn models_dto_is_camel_case_on_the_wire() {
         let dto = ProjectModelsDto {
             chat: "ollama:llama3.2:chat".into(),
@@ -825,6 +843,7 @@ mod tests {
             models,
             knowledge_folder: "DESKTOP:01ARZ3NDEKTSV4RRFFQ69G5FAV".into(),
             web_search: false,
+            thinking_effort: None,
         }
     }
 

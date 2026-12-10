@@ -296,6 +296,11 @@ pub struct Project {
     /// Off by default: a search query leaves the picked models' world.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub web_search: bool,
+    /// How hard the Chat model thinks before it answers (`low`, `high`, …).
+    /// Unset: the provider decides. A turn sends it only when the workspace
+    /// lists that level for the project's Chat model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking_effort: Option<String>,
 }
 
 fn default_language() -> String {
@@ -332,6 +337,17 @@ pub struct ProjectPatch {
     pub models: Option<ProjectModels>,
     #[serde(default)]
     pub web_search: Option<bool>,
+    /// A level name sets it; an empty text, or a name that is no level, clears it.
+    #[serde(default)]
+    pub thinking_effort: Option<String>,
+}
+
+/// The level as it is kept: a known name in lower case, or nothing.
+pub fn normalize_effort(raw: &str) -> Option<String> {
+    let level = raw.trim().to_ascii_lowercase();
+    crate::catalog::EFFORT_LEVELS
+        .contains(&level.as_str())
+        .then_some(level)
 }
 
 /// Serde helper so `defaultAssistantId: null` means "clear" and an absent key
@@ -551,6 +567,7 @@ impl ProjectStore {
             models,
             knowledge_folder: Project::knowledge_folder_for(&id),
             web_search: false,
+            thinking_effort: None,
         };
         self.write_project(&project)?;
         self.create_dirs(&project)?;
@@ -631,6 +648,7 @@ impl ProjectStore {
             models,
             knowledge_folder: Project::knowledge_folder_for(&id),
             web_search: false,
+            thinking_effort: None,
         };
         self.write_project(&project)?;
         if let Err(e) = self.create_dirs(&project) {
@@ -679,6 +697,9 @@ impl ProjectStore {
         }
         if let Some(web_search) = patch.web_search {
             project.web_search = web_search;
+        }
+        if let Some(effort) = patch.thinking_effort {
+            project.thinking_effort = normalize_effort(&effort);
         }
         if let Some(default_id) = project.default_assistant_id {
             if !project.assistant_ids.contains(&default_id) {
@@ -1021,6 +1042,64 @@ mod tests {
             last_chat_model: Some("gpt-4o-mini".into()),
             enabled_skills: vec!["vcard".into(), "slides".into()],
         }
+    }
+
+    #[test]
+    fn the_thinking_level_is_kept_with_the_project_and_cleared_by_an_empty_one() {
+        let (_tmp, s) = store();
+        let id = s.ensure_personal(&seed()).unwrap().personal_id;
+        assert_eq!(s.get_project(&id).unwrap().thinking_effort, None);
+
+        let set = |level: &str| {
+            s.update_project(
+                &id,
+                ProjectPatch {
+                    thinking_effort: Some(level.to_string()),
+                    ..ProjectPatch::default()
+                },
+            )
+            .unwrap()
+            .thinking_effort
+        };
+        assert_eq!(set(" High ").as_deref(), Some("high"));
+        // It is on disk, not only in the answer of the call.
+        assert_eq!(
+            s.get_project(&id).unwrap().thinking_effort.as_deref(),
+            Some("high")
+        );
+
+        // A patch that does not name the level leaves it alone.
+        let renamed = s
+            .update_project(
+                &id,
+                ProjectPatch {
+                    web_search: Some(true),
+                    ..ProjectPatch::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(renamed.thinking_effort.as_deref(), Some("high"));
+
+        // A word that is no level is not kept, and an empty text clears.
+        assert_eq!(set("turbo"), None);
+        assert_eq!(set("max").as_deref(), Some("max"));
+        assert_eq!(set(""), None);
+        assert_eq!(s.get_project(&id).unwrap().thinking_effort, None);
+    }
+
+    #[test]
+    fn a_project_written_before_the_level_existed_still_opens() {
+        let (_tmp, s) = store();
+        let id = s.ensure_personal(&seed()).unwrap().personal_id;
+        let project = s.get_project(&id).unwrap();
+        let text = toml::to_string(&project).unwrap();
+        assert!(
+            !text.contains("thinking_effort"),
+            "an unset level is not written"
+        );
+
+        let back: Project = toml::from_str(&text).unwrap();
+        assert_eq!(back.thinking_effort, None);
     }
 
     #[test]

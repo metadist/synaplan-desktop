@@ -51,6 +51,7 @@
     models: p.models,
     knowledgeFolder: `DESKTOP:${p.id}`,
     webSearch: p.webSearch === true,
+    thinkingEffort: p.thinkingEffort || null,
   }))
   let activeId = scenario.project.id
   const personalId = scenario.personal.id
@@ -293,6 +294,33 @@
     emit(doneEvent, null)
   }
 
+  // ---- models: the catalog of the scenario, or "no list yet" ----------------
+  const SLOTS = ['chat', 'voice', 'speak', 'vision', 'image', 'video', 'embed', 'docs']
+  function modelCatalog() {
+    if (!scenario.catalog) {
+      return { slots: {}, sources: {}, catalogMissing: true }
+    }
+    const slots = {}
+    const sources = {}
+    for (const slot of SLOTS) {
+      slots[slot] = scenario.catalog[slot] || []
+      sources[slot] = slots[slot].length > 0 ? 'catalog' : 'none'
+    }
+    return { slots, sources, catalogMissing: false }
+  }
+
+  /**
+   * What a send carries, kept for assertions: the thinking level goes out only
+   * when the catalog lists it for the project's Chat model, as in the app.
+   */
+  function noteTurn(projectId) {
+    const project = projectById(projectId)
+    const entry = ((scenario.catalog || {}).chat || []).find((e) => e.id === project.models.chat)
+    const levels = (entry && entry.effortLevels) || []
+    const effort = levels.includes(project.thinkingEffort) ? project.thinkingEffort : null
+    actions.push({ kind: 'turn', model: project.models.chat, effort })
+  }
+
   // ---- files: a "sent" file becomes ready a few seconds after upload --------
   function fileView(entry) {
     const age = Date.now() - entry.uploadedAtMs
@@ -367,6 +395,10 @@
     update_project: ({ id, patch }) => {
       const project = projectById(id)
       Object.assign(project, patch, { updatedAt: nowIso() })
+      if ('thinkingEffort' in patch) {
+        // An empty text hands the choice back to the provider.
+        project.thinkingEffort = patch.thinkingEffort || null
+      }
       return project
     },
     create_project: ({ name }) => {
@@ -568,10 +600,12 @@
 
     classify_generation: () => null,
     send_agent_chat: async ({ projectId }) => {
+      noteTurn(projectId)
       await runTurn(projectId, true)
       return null
     },
     send_chat: async ({ projectId }) => {
+      noteTurn(projectId)
       await runTurn(projectId, false)
       return null
     },
@@ -593,14 +627,14 @@
       actions.push({ kind: 'reveal', path })
       return null
     },
+    // The tray lives outside the window; its wording has nowhere to go here.
+    set_tray_copy: () => null,
     open_url: ({ url }) => {
       actions.push({ kind: 'url', url })
       return null
     },
-    get_model_catalog: () => ({
-      catalog: { slots: {}, sources: {}, catalogMissing: true },
-      rebound: false,
-    }),
+    get_model_catalog: () => ({ catalog: modelCatalog(), rebound: false }),
+    get_model_speed: () => scenario.modelSpeed || {},
 
     'plugin:dialog|open': ({ options }) => {
       const picks = (scenario.pickFiles || []).map((f) => f.path)
@@ -648,7 +682,14 @@
       if (!handler) {
         throw { code: 'unexpected', message: `demo: unhandled command ${cmd}` }
       }
-      return handler(args || {})
+      // Everything crosses the real bridge as a copy, in both directions.
+      // Keeping what the window handed in would keep its live objects (a
+      // saved chat would hold the list the window goes on changing, and that
+      // list cannot be copied back out). Handing out the object this file
+      // keeps would let a later change here reach the window unannounced,
+      // and the window would not draw it.
+      const sent = JSON.parse(JSON.stringify(args || {}))
+      return structuredClone(await handler(sent))
     },
   }
 

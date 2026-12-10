@@ -1,11 +1,18 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onActivated, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { MODEL_SLOTS, type ModelSlot, type ProjectModels } from '@/services/tauri'
+import {
+  MODEL_SLOTS,
+  type ModelSlot,
+  type ProjectModels,
+  type ProjectPatch,
+} from '@/services/tauri'
 import { useProjectsStore } from '@/stores/projects'
 import { useProjectName } from '@/composables/useProjectName'
 import { useModelCatalog, isCatalogKey } from '@/composables/useModelCatalog'
 import { useErrorText } from '@/composables/useErrorText'
+import { hasFacts, keptEffort, type SpeedByModel } from '@/lib/modelFacts'
+import ModelPicker from '@/components/ModelPicker.vue'
 import ModelSlotRow from '@/components/ModelSlotRow.vue'
 import ResearchTeam from '@/components/research/ResearchTeam.vue'
 import * as api from '@/services/tauri'
@@ -17,7 +24,8 @@ import * as api from '@/services/tauri'
  * person changes those picks. Embed is not a project pick: index and chat
  * search both use workspace VECTORIZE, so that slot is shown locked. When the
  * workspace has no catalog yet the panel says so and keeps the picks — nothing
- * is invented client-side.
+ * is invented client-side. Each pick shows what the workspace publishes about
+ * it (place, cost, quality) and, for Chat, the speed measured on this computer.
  */
 const { t } = useI18n()
 const projects = useProjectsStore()
@@ -33,6 +41,14 @@ const saveError = ref('')
 /** The "Stay in this world" chip explains itself when clicked. */
 const worldOpen = ref(false)
 const researchOn = ref(false)
+/** How fast each Chat model answered here; empty until one has. */
+const speed = ref<SpeedByModel>({})
+/** A Chat model on the list was measured here: that alone is worth comparing. */
+const chatMeasured = computed(() =>
+  catalog.entries('chat').some((entry) => speed.value[entry.id] !== undefined),
+)
+/** The slot whose models are being compared. */
+const comparing = ref<ModelSlot | null>(null)
 
 onMounted(() => {
   void api
@@ -43,6 +59,27 @@ onMounted(() => {
     .catch(() => {
       researchOn.value = false
     })
+  loadSpeed()
+})
+
+/** A failed read keeps the figures on screen: they are older, not wrong. */
+function loadSpeed(): void {
+  void api
+    .getModelSpeed()
+    .then((figures) => {
+      speed.value = figures ?? {}
+    })
+    .catch(() => {})
+}
+
+// The app keeps this screen alive: every chat turn since the last visit may
+// have added a measurement, so the figures are read again on each return.
+let shownBefore = false
+onActivated(() => {
+  if (shownBefore) {
+    loadSpeed()
+  }
+  shownBefore = true
 })
 
 const teamOptions = computed(() =>
@@ -86,8 +123,26 @@ const allUsedSet = computed(() => {
   return !!m && m.chat !== '' && m.voice !== '' && m.embed !== '' && m.docs !== ''
 })
 
+/** The list arrived, but says nothing about any model beyond its name. */
+const factsMissing = computed(() => {
+  const slots = catalog.catalog.value?.slots
+  if (!slots || catalogMissing.value) {
+    return false
+  }
+  const entries = Object.values(slots).flat()
+  return entries.length > 0 && !entries.some(hasFacts)
+})
+
 function sourceFor(slot: ModelSlot) {
   return catalog.catalog.value?.sources[slot] ?? 'none'
+}
+
+async function pickFromCompare(value: string): Promise<void> {
+  const slot = comparing.value
+  if (slot) {
+    await pick(slot, value)
+    comparing.value = null
+  }
 }
 
 async function pick(slot: ModelSlot, value: string): Promise<void> {
@@ -96,15 +151,21 @@ async function pick(slot: ModelSlot, value: string): Promise<void> {
     return
   }
   const models: ProjectModels = { ...p.models, [slot]: value }
+  const patch: ProjectPatch = { models }
   if (slot === 'chat') {
     // A pick from the flat list is a bare provider id; remember it as such so
     // it can be upgraded to the catalog key once the workspace offers one.
     models.chatLegacyProviderId = value !== '' && !isCatalogKey(value) ? value : null
+    // The thinking level stays when the new model takes it, and goes when not.
+    const next = catalog.entries('chat').find((entry) => entry.id === value)
+    if (p.thinkingEffort && keptEffort(next, p.thinkingEffort) === '') {
+      patch.thinkingEffort = ''
+    }
   }
   saving.value = slot
   saveError.value = ''
   try {
-    await projects.update(p.id, { models })
+    await projects.update(p.id, patch)
   } catch (e) {
     saveError.value = errorText(e)
   } finally {
@@ -173,6 +234,14 @@ async function pick(slot: ModelSlot, value: string): Promise<void> {
         <span v-if="hasFallback"> {{ t('models.fallbackNote') }}</span>
       </div>
 
+      <div
+        v-if="factsMissing && !catalog.error.value"
+        class="banner banner-warn notice"
+        data-testid="models-no-facts"
+      >
+        {{ t('models.facts.missing') }}
+      </div>
+
       <div v-if="saveError" class="banner banner-error notice">{{ saveError }}</div>
 
       <div v-if="project" class="slots">
@@ -185,10 +254,24 @@ async function pick(slot: ModelSlot, value: string): Promise<void> {
           :source="sourceFor(slot)"
           :disabled="saving !== null || catalog.loading.value || slot === 'embed'"
           :legacy="slot === 'chat' && project.models.chatLegacyProviderId !== null"
+          :speed="slot === 'chat' ? (speed[project.models.chat] ?? null) : null"
+          :measured="slot === 'chat' && chatMeasured"
           @change="pick(slot, $event)"
+          @compare="comparing = slot"
         />
       </div>
     </div>
+
+    <ModelPicker
+      v-if="comparing && project"
+      :slot-id="comparing"
+      :entries="catalog.entries(comparing)"
+      :value="project.models[comparing]"
+      :speed="speed"
+      :busy="saving !== null"
+      @pick="pickFromCompare"
+      @close="comparing = null"
+    />
   </section>
 </template>
 

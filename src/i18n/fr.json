@@ -266,7 +266,23 @@
     "keepDraft": "Garder ce texte comme note (rien n’est envoyé)",
     "historyCollapse": "Replier l’historique",
     "historyExpand": "Déplier l’historique",
-    "peekOpen": "Cliquez pour ouvrir cette discussion"
+    "peekOpen": "Cliquez pour ouvrir cette discussion",
+    "thinking": {
+      "label": "Réflexion",
+      "hint": "Combien de temps le modèle réfléchit avant de répondre. Un niveau plus élevé prend plus de temps et coûte plus cher.",
+      "auto": "Le modèle décide",
+      "standard": "Standard ({level})",
+      "levels": {
+        "none": "Désactivée",
+        "minimal": "Minimale",
+        "low": "Faible",
+        "medium": "Moyenne",
+        "high": "Élevée",
+        "xhigh": "Très élevée",
+        "max": "Maximale"
+      }
+    },
+    "modelOwnMachines": "machines propres"
   },
   "nav": {
     "chat": "Discussion",
@@ -452,7 +468,68 @@
     "noneForSlot": "Aucun modèle disponible pour cet usage",
     "worldChipHint": "Qu’est-ce que cela veut dire ?",
     "worldExplain": "Tout ce que vous faites, dites et recherchez dans ce projet reste entre votre ordinateur et ces modèles d’IA. Rien ne va ailleurs.",
-    "worldTaste": "Réglez-les à votre goût ci-dessous : la pastille reste verte tant que chaque modèle utilisé est choisi."
+    "worldTaste": "Réglez-les à votre goût ci-dessous : la pastille reste verte tant que chaque modèle utilisé est choisi.",
+    "facts": {
+      "place": "Lieu d'exécution",
+      "placeLocal": "Sur les machines propres à votre espace de travail",
+      "placeLocalIn": "Sur les machines propres à votre espace de travail, {country}",
+      "cost": "Coût",
+      "costFree": "Gratuit",
+      "costBand": {
+        "low": "Faible",
+        "medium": "Moyen",
+        "high": "Élevé"
+      },
+      "costExample": "environ {amount} pour lire dix pages et en écrire une",
+      "costExampleBelow": "moins de {amount} pour lire dix pages et en écrire une",
+      "costOther": "Non facturé à la quantité de texte",
+      "costNone": "Aucun prix publié",
+      "quality": "Qualité",
+      "qualityOf": "{score} sur 10",
+      "speed": "Vitesse ici",
+      "speedBand": {
+        "fast": "Rapide",
+        "medium": "Correcte",
+        "slow": "Lente"
+      },
+      "speedFigures": "environ {words} mots par seconde, premier mot après {seconds} s",
+      "speedFrom": "d'après {count} réponse sur cet ordinateur | d'après {count} réponses sur cet ordinateur",
+      "speedNone": "Pas encore mesurée. Elle s'affiche après une réponse dans la discussion sur cet ordinateur.",
+      "unknown": "Non publié",
+      "thinks": "Réfléchit avant de répondre",
+      "images": "Lit les images",
+      "pages": "Traite environ {count} pages à la fois",
+      "missing": "Cet espace de travail ne publie pas où ses modèles s'exécutent, ce qu'ils coûtent ni leur qualité. La personne qui l'administre peut mettre Synaplan à jour pour l'afficher ici."
+    },
+    "picker": {
+      "open": "Comparer les modèles",
+      "title": "Modèles pour {use}",
+      "search": "Rechercher par nom",
+      "filters": "Afficher seulement",
+      "filter": {
+        "europe": "S'exécute en Europe",
+        "ownMachines": "Machines propres",
+        "lowCost": "Faible coût",
+        "fastHere": "Rapide ici",
+        "thinks": "Réfléchit d'abord",
+        "images": "Lit les images"
+      },
+      "filterHint": {
+        "europe": "Un membre de l'Union européenne, l'Islande, le Liechtenstein ou la Norvège",
+        "ownMachines": "S'exécute sur les machines de l'exploitant de votre espace de travail",
+        "lowCost": "Gratuit, ou moins d'un cent américain pour lire dix pages et en écrire une",
+        "fastHere": "A répondu à trente mots par seconde ou plus sur cet ordinateur",
+        "thinks": "Réfléchit à la question avant d'écrire",
+        "images": "Comprend les photos, les scans et les captures d'écran"
+      },
+      "none": "Aucun modèle ne correspond.",
+      "showAll": "Tout afficher",
+      "current": "Utilisé",
+      "use": "Utiliser ce modèle",
+      "useNamed": "Utiliser {model}",
+      "count": "{count} modèle | {count} modèles",
+      "order": "les meilleurs d'abord, dans l'ordre de votre espace de travail"
+    }
   },
   "skills": {
     "title": "Skills",

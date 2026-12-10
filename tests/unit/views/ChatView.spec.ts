@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { KeepAlive, defineComponent, h as h2, ref } from 'vue'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import { messages } from '@/i18n'
@@ -96,6 +97,7 @@ vi.mock('@/services/tauri', () => ({
   localFileUrl: vi.fn((path: string) => path),
   readOutHtml: vi.fn(async () => ''),
   listAssistants: vi.fn().mockResolvedValue([]),
+  getModelCatalog: vi.fn(),
   cancelChat: vi.fn().mockResolvedValue(undefined),
   listSkills: vi.fn().mockResolvedValue([]),
   researchCapabilities: vi.fn().mockResolvedValue(null),
@@ -129,7 +131,14 @@ vi.mock('@/components/NoteEditor.vue', () => ({
 
 import ChatView from '@/views/ChatView.vue'
 import * as api from '@/services/tauri'
-import type { FileDropEvent, Project, Skill, TurnStepEvent } from '@/services/tauri'
+import type {
+  CatalogEntry,
+  FileDropEvent,
+  ModelCatalog,
+  Project,
+  Skill,
+  TurnStepEvent,
+} from '@/services/tauri'
 import { useProjectsStore } from '@/stores/projects'
 import { useUiStore } from '@/stores/ui'
 
@@ -274,6 +283,9 @@ describe('ChatView', () => {
   beforeEach(() => {
     vi.mocked(api.sendChat).mockClear()
     vi.mocked(api.sendAgentChat).mockClear()
+    // Most tests run against a workspace that has sent no model list.
+    vi.mocked(api.getModelCatalog).mockReset()
+    vi.mocked(api.getModelCatalog).mockRejectedValue({ code: 'network', message: 'offline' })
     vi.mocked(api.classifyGeneration).mockReset()
     vi.mocked(api.classifyGeneration).mockResolvedValue(null)
     vi.mocked(api.generateAndAttach).mockReset()
@@ -1470,6 +1482,179 @@ describe('ChatView', () => {
     expect(wrapper.get('[data-testid="composer-web-search"]').attributes('title')).toContain(
       'sources',
     )
+  })
+
+  /** A workspace list that holds the project's Chat model with the given facts. */
+  function chatCatalog(facts: Partial<CatalogEntry>): ModelCatalog {
+    const chat: CatalogEntry = {
+      id: 'openai:gpt-4o-mini:chat',
+      providerId: 'gpt-4o-mini',
+      service: 'openai',
+      name: 'GPT-4o mini',
+      available: true,
+      unavailableReason: null,
+      ...facts,
+    }
+    return {
+      slots: {
+        chat: [chat],
+        voice: [],
+        speak: [],
+        vision: [],
+        image: [],
+        video: [],
+        embed: [],
+        docs: [],
+      },
+      sources: {
+        chat: 'catalog',
+        voice: 'none',
+        speak: 'none',
+        vision: 'none',
+        image: 'none',
+        video: 'none',
+        embed: 'none',
+        docs: 'none',
+      },
+      catalogMissing: false,
+    }
+  }
+
+  it('offers the thinking levels of the Chat model in the composer and saves a change', async () => {
+    vi.mocked(api.getModelCatalog).mockResolvedValue({
+      catalog: chatCatalog({ country: 'DE', effortLevels: ['low', 'medium', 'high'] }),
+      rebound: false,
+    })
+    vi.mocked(api.updateProject).mockImplementation(async (id, patch) => ({
+      ...withModel,
+      id,
+      thinkingEffort: patch.thinkingEffort || null,
+    }))
+    const wrapper = await factory()
+    await flushPromises()
+
+    const select = wrapper.get('[data-testid="thinking-level-select"]')
+    expect(select.findAll('option').map((option) => option.text())).toEqual([
+      'Model decides',
+      'Low',
+      'Medium',
+      'High',
+    ])
+    expect((select.element as HTMLSelectElement).value).toBe('')
+
+    await select.setValue('high')
+    await flushPromises()
+    expect(api.updateProject).toHaveBeenCalledWith('p1', { thinkingEffort: 'high' })
+    expect(useProjectsStore(pinia).active?.thinkingEffort).toBe('high')
+    expect(
+      (wrapper.get('[data-testid="thinking-level-select"]').element as HTMLSelectElement).value,
+    ).toBe('high')
+
+    // Handing the choice back sends an empty level.
+    await wrapper.get('[data-testid="thinking-level-select"]').setValue('')
+    await flushPromises()
+    expect(api.updateProject).toHaveBeenLastCalledWith('p1', { thinkingEffort: '' })
+    expect(useProjectsStore(pinia).active?.thinkingEffort).toBeNull()
+  })
+
+  it('says next to the model where it runs', async () => {
+    vi.mocked(api.getModelCatalog).mockResolvedValue({
+      catalog: chatCatalog({ country: 'DE' }),
+      rebound: false,
+    })
+    const wrapper = await factory()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="chat-model-place"]').text()).toBe('· Germany')
+    // This model takes no level, so the composer offers none.
+    expect(wrapper.find('[data-testid="thinking-level"]').exists()).toBe(false)
+  })
+
+  it('asks for the model list again on the way back when it could not be read', async () => {
+    // The workspace is out of reach when the chat opens.
+    vi.mocked(api.getModelCatalog).mockRejectedValue({ code: 'network', message: 'offline' })
+    pinia = createPinia()
+    setActivePinia(pinia)
+    const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages })
+    vi.mocked(api.listProjects).mockResolvedValue({
+      projects: [withModel],
+      activeId: withModel.id,
+      personalId: withModel.id,
+    })
+    await useProjectsStore(pinia).load()
+    // The app keeps its screens alive and shows one at a time.
+    const onChat = ref(true)
+    const Screens = defineComponent({
+      setup: () => () =>
+        h2(KeepAlive, null, { default: () => (onChat.value ? h2(ChatView) : h2('p')) }),
+    })
+    const wrapper = mount(Screens, {
+      global: { plugins: [pinia, i18n], stubs: { DictationButton: DictationStub } },
+    })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="chat-model-place"]').exists()).toBe(false)
+    const asked = vi.mocked(api.getModelCatalog).mock.calls.length
+
+    // The person looks at another screen, the workspace is back, they return.
+    onChat.value = false
+    await flushPromises()
+    vi.mocked(api.getModelCatalog).mockResolvedValue({
+      catalog: chatCatalog({ country: 'DE', effortLevels: ['low', 'high'] }),
+      rebound: false,
+    })
+    onChat.value = true
+    await flushPromises()
+
+    expect(vi.mocked(api.getModelCatalog).mock.calls.length).toBe(asked + 1)
+    expect(wrapper.get('[data-testid="chat-model-place"]').text()).toBe('· Germany')
+    expect(wrapper.find('[data-testid="thinking-level-select"]').exists()).toBe(true)
+
+    // A list that was read is not asked for again on every return.
+    onChat.value = false
+    await flushPromises()
+    onChat.value = true
+    await flushPromises()
+    expect(vi.mocked(api.getModelCatalog).mock.calls.length).toBe(asked + 1)
+  })
+
+  it('names own machines as the place of a model the workspace runs itself', async () => {
+    vi.mocked(api.getModelCatalog).mockResolvedValue({
+      catalog: chatCatalog({ local: true, country: 'DE' }),
+      rebound: false,
+    })
+    const wrapper = await factory()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="chat-model-place"]').text()).toBe('· own machines')
+  })
+
+  it('shows neither a place nor a level while the workspace says nothing about the model', async () => {
+    const wrapper = await factory()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="chat-model-place"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="thinking-level"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="chat-model-chip"]').text()).toContain('gpt-4o-mini')
+  })
+
+  it('says so when the thinking level cannot be saved', async () => {
+    vi.mocked(api.getModelCatalog).mockResolvedValue({
+      catalog: chatCatalog({ effortLevels: ['low', 'high'] }),
+      rebound: false,
+    })
+    vi.mocked(api.updateProject).mockRejectedValue({ code: 'unexpected', message: 'disk full' })
+    const wrapper = await factory()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="thinking-level-select"]').setValue('high')
+    await flushPromises()
+
+    // The error line of the chat says it; the level stays as it was.
+    expect(wrapper.text()).toContain('Unexpected error.')
+    expect(useProjectsStore(pinia).active?.thinkingEffort ?? null).toBeNull()
+    expect(
+      (wrapper.get('[data-testid="thinking-level-select"]').element as HTMLSelectElement).value,
+    ).toBe('')
   })
 
   it('sends a queued Agents starter as a skill turn', async () => {

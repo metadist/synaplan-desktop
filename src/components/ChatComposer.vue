@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import DictationButton from '@/components/DictationButton.vue'
+import ThinkingLevel from '@/components/ThinkingLevel.vue'
 
 const props = defineProps<{
   modelValue: string
@@ -18,6 +19,10 @@ const props = defineProps<{
   studioOpen: boolean
   researchAvailable?: boolean
   researchOn?: boolean
+  /** The thinking levels the Chat model takes; empty shows no level. */
+  thinkingLevels?: string[]
+  thinkingLevel?: string
+  thinkingStandard?: string
 }>()
 
 const emit = defineEmits<{
@@ -28,6 +33,7 @@ const emit = defineEmits<{
   note: []
   toggleWeb: []
   toggleResearch: []
+  setThinking: [level: string]
   'update:language': [code: string]
   dictationError: [error: unknown]
 }>()
@@ -151,6 +157,13 @@ defineExpose({ focus, cancelTake })
       >
         <span class="tool-label">{{ t('research.chip') }}</span>
       </button>
+      <ThinkingLevel
+        :levels="thinkingLevels ?? []"
+        :value="thinkingLevel ?? ''"
+        :standard="thinkingStandard ?? ''"
+        :disabled="sending || !projectId"
+        @change="emit('setThinking', $event)"
+      />
     </div>
     <div class="composer-row">
       <textarea

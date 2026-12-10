@@ -19,8 +19,182 @@ use thiserror::Error;
 use crate::http;
 use crate::projects::{is_catalog_key, ModelSlot, ProjectModels};
 
+/// The thinking levels a workspace may list for a model, cheapest first.
+pub const EFFORT_LEVELS: [&str; 7] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+
+/// The highest quality figure a workspace sends.
+const QUALITY_MAX: f64 = 10.0;
+
+/// What the workspace publishes about a model beyond its name: where it runs,
+/// what it costs, how it thinks. Every field is optional. An older workspace
+/// sends none of them, and a value this app cannot read counts as not sent:
+/// one odd fact must never cost the person the whole model list.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelFacts {
+    /// The catalog's one-line description, in English.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub description: Option<String>,
+    /// The catalog's quality figure, 0 to 10.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub quality: Option<f64>,
+    /// `Some(false)`: the workspace says it has no published price.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub price_known: Option<bool>,
+    /// USD per [`Self::price_in_unit`].
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub price_in: Option<f64>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub price_out: Option<f64>,
+    /// `per1M` is one million tokens; a model that is not text has another unit.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub price_in_unit: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub price_out_unit: Option<String>,
+    /// ISO 3166-1 alpha-2 in upper case, or `EU`: where the data is processed.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub country: Option<String>,
+    /// `Some(true)`: the model runs on the workspace operator's own machines.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub local: Option<bool>,
+    /// The catalog's feature names (`reasoning`, `vision`, `tool_use`, …).
+    #[serde(
+        default,
+        deserialize_with = "lenient_list",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub features: Vec<String>,
+    /// Tokens in and out together.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub context_window: Option<u64>,
+    /// Thinking levels a turn may ask for, cheapest first. Empty: none can be set.
+    #[serde(
+        default,
+        deserialize_with = "lenient_list",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub effort_levels: Vec<String>,
+    /// The level a turn runs at when it names none, where the gateway chooses it.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub effort_default: Option<String>,
+}
+
+/// A fact of the wrong type is a fact that was not sent.
+fn lenient<'de, D, T>(de: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let value = serde_json::Value::deserialize(de)?;
+    Ok(serde_json::from_value(value).ok())
+}
+
+/// The names of a list, without anything in it that is not a name.
+fn lenient_list<'de, D>(de: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(de)?;
+    Ok(match value {
+        serde_json::Value::Array(items) => items
+            .into_iter()
+            .filter_map(|item| item.as_str().map(str::to_string))
+            .collect(),
+        _ => Vec::new(),
+    })
+}
+
+impl ModelFacts {
+    /// Keep only what the contract allows: a country is two letters or `EU`,
+    /// a level is one of [`EFFORT_LEVELS`], a quality lies between 0 and 10,
+    /// a price is not negative. Everything else becomes "not sent".
+    fn cleaned(mut self) -> Self {
+        self.description = self
+            .description
+            .map(|text| text.trim().to_string())
+            .filter(|text| !text.is_empty());
+        self.quality = self
+            .quality
+            .filter(|q| q.is_finite() && (0.0..=QUALITY_MAX).contains(q));
+        self.price_in = self.price_in.filter(|p| p.is_finite() && *p >= 0.0);
+        self.price_out = self.price_out.filter(|p| p.is_finite() && *p >= 0.0);
+        self.country = self
+            .country
+            .map(|c| c.trim().to_ascii_uppercase())
+            .filter(|c| c.len() == 2 && c.chars().all(|ch| ch.is_ascii_uppercase()));
+        self.features = self
+            .features
+            .into_iter()
+            .map(|f| f.trim().to_ascii_lowercase())
+            .filter(|f| !f.is_empty())
+            .collect();
+        let mut levels: Vec<String> = Vec::new();
+        for level in self.effort_levels {
+            let level = level.trim().to_ascii_lowercase();
+            if EFFORT_LEVELS.contains(&level.as_str()) && !levels.contains(&level) {
+                levels.push(level);
+            }
+        }
+        self.effort_default = self
+            .effort_default
+            .map(|level| level.trim().to_ascii_lowercase())
+            .filter(|level| levels.contains(level));
+        self.effort_levels = levels;
+        self
+    }
+
+    /// `true` when the workspace said anything at all about this model.
+    pub fn any(&self) -> bool {
+        *self != Self::default()
+    }
+}
+
 /// One selectable model as the workspace advertises it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CatalogEntry {
     /// Catalog key `service:providerId:tag`, or a bare provider id when the
@@ -37,6 +211,9 @@ pub struct CatalogEntry {
     /// `meta.max_output` when the catalog sends it. Absent means unknown.
     #[serde(default)]
     pub max_output: Option<u32>,
+    /// Place, price, quality, thinking levels — when the workspace sends them.
+    #[serde(flatten)]
+    pub facts: ModelFacts,
 }
 
 fn default_true() -> bool {
@@ -58,7 +235,7 @@ pub enum SlotSource {
 }
 
 /// The eight slots with their entries and provenance.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelCatalog {
     /// Keyed by UI slot id (`chat`, `voice`, …). Every slot is present.
@@ -96,6 +273,25 @@ impl ModelCatalog {
             .flatten()
             .find(|entry| entry.id == id)
             .and_then(|entry| entry.max_output)
+    }
+
+    /// The entry with this catalog id, in whichever slot it is listed.
+    pub fn entry(&self, id: &str) -> Option<&CatalogEntry> {
+        self.slots.values().flatten().find(|entry| entry.id == id)
+    }
+
+    /// The thinking level a turn with this model may send: `wanted` when the
+    /// workspace lists it for the model, and nothing otherwise. A level the
+    /// catalog does not list is never sent.
+    pub fn effort_for(&self, model_id: &str, wanted: Option<&str>) -> Option<String> {
+        let wanted = wanted.map(str::trim).filter(|level| !level.is_empty())?;
+        let entry = self.entry(model_id)?;
+        entry
+            .facts
+            .effort_levels
+            .iter()
+            .find(|level| level.as_str() == wanted)
+            .cloned()
     }
 
     pub fn entries(&self, slot: ModelSlot) -> &[CatalogEntry] {
@@ -158,6 +354,10 @@ pub fn parse_catalog(body: &str) -> Result<ModelCatalog, CatalogError> {
             let entries = entries
                 .into_iter()
                 .filter(|e| !e.id.is_empty())
+                .map(|mut e| {
+                    e.facts = e.facts.cleaned();
+                    e
+                })
                 .collect::<Vec<_>>();
             catalog.set(slot, entries, SlotSource::Catalog);
         }
@@ -207,6 +407,7 @@ pub fn parse_audio_models(body: &str) -> Result<Vec<CatalogEntry>, CatalogError>
                 available: true,
                 unavailable_reason: None,
                 max_output: None,
+                facts: ModelFacts::default(),
             }
         })
         .collect())
@@ -235,6 +436,7 @@ pub fn parse_flat_models(body: &str) -> Result<Vec<CatalogEntry>, CatalogError> 
             available: true,
             unavailable_reason: None,
             max_output: None,
+            facts: ModelFacts::default(),
         })
         .collect())
 }
@@ -513,6 +715,7 @@ mod tests {
             available: true,
             unavailable_reason: None,
             max_output: None,
+            facts: ModelFacts::default(),
         }
     }
 
@@ -678,5 +881,137 @@ mod tests {
         for slot in ModelSlot::ALL {
             assert!(catalog.slots.contains_key(slot.id()));
         }
+    }
+
+    const FACTS: &str = r#"{
+        "capabilities": {
+            "CHAT": [
+                {
+                    "id": "anthropic:claude-test:chat", "providerId": "claude-test", "service": "anthropic",
+                    "name": "Test", "available": true,
+                    "description": "  Careful and thorough.  ", "quality": 9.5,
+                    "priceKnown": true, "priceIn": 3, "priceOut": 15,
+                    "priceInUnit": "per1M", "priceOutUnit": "per1M",
+                    "country": "us", "features": ["Reasoning", "vision", 7],
+                    "contextWindow": 200000,
+                    "effortLevels": ["low", "medium", "HIGH", "low", "turbo"],
+                    "effortDefault": "medium"
+                },
+                {
+                    "id": "ollama:llama3.2:chat", "providerId": "llama3.2", "service": "ollama",
+                    "local": true, "country": "DE", "priceKnown": false
+                },
+                { "id": "groq:plain:chat", "providerId": "plain", "service": "groq" }
+            ]
+        }
+    }"#;
+
+    #[test]
+    fn the_facts_of_a_model_are_read_and_tidied() {
+        let catalog = parse_catalog(FACTS).unwrap();
+        let facts = &catalog.entry("anthropic:claude-test:chat").unwrap().facts;
+
+        assert_eq!(facts.description.as_deref(), Some("Careful and thorough."));
+        assert_eq!(facts.quality, Some(9.5));
+        assert_eq!(facts.price_known, Some(true));
+        assert_eq!((facts.price_in, facts.price_out), (Some(3.0), Some(15.0)));
+        assert_eq!(facts.price_in_unit.as_deref(), Some("per1M"));
+        assert_eq!(facts.country.as_deref(), Some("US"));
+        assert_eq!(facts.local, None);
+        assert_eq!(facts.features, ["reasoning", "vision"]);
+        assert_eq!(facts.context_window, Some(200_000));
+        // Known names only, each once, in the workspace's order.
+        assert_eq!(facts.effort_levels, ["low", "medium", "high"]);
+        assert_eq!(facts.effort_default.as_deref(), Some("medium"));
+        assert!(facts.any());
+
+        let local = &catalog.entry("ollama:llama3.2:chat").unwrap().facts;
+        assert_eq!(local.local, Some(true));
+        assert_eq!(local.country.as_deref(), Some("DE"));
+        assert_eq!(local.price_known, Some(false));
+        assert_eq!(local.price_in, None);
+    }
+
+    #[test]
+    fn an_entry_without_facts_parses_and_knows_nothing() {
+        let catalog = parse_catalog(FACTS).unwrap();
+        let entry = catalog.entry("groq:plain:chat").unwrap();
+
+        assert_eq!(entry.facts, ModelFacts::default());
+        assert!(!entry.facts.any());
+        assert!(entry.available);
+        // And nothing is invented on the way to the window.
+        let json = serde_json::to_value(entry).unwrap();
+        for key in [
+            "country",
+            "local",
+            "quality",
+            "priceKnown",
+            "effortLevels",
+            "features",
+        ] {
+            assert!(json.get(key).is_none(), "{key} was sent though unknown");
+        }
+    }
+
+    #[test]
+    fn a_fact_of_the_wrong_kind_counts_as_not_sent_and_the_list_still_loads() {
+        let body = r#"{"capabilities":{"CHAT":[{
+            "id": "openai:odd:chat", "providerId": "odd", "service": "openai",
+            "quality": "high", "priceIn": "cheap", "priceOut": -1, "country": "Germany",
+            "local": "yes", "features": "vision", "contextWindow": -5,
+            "effortLevels": {"a": 1}, "effortDefault": "high", "description": 12
+        }]}}"#;
+
+        let catalog = parse_catalog(body).unwrap();
+        let entry = catalog.entry("openai:odd:chat").unwrap();
+
+        assert_eq!(entry.provider_id, "odd");
+        assert_eq!(entry.facts, ModelFacts::default());
+    }
+
+    #[test]
+    fn a_quality_outside_the_scale_and_a_default_that_is_not_listed_are_dropped() {
+        let body = r#"{"capabilities":{"CHAT":[{
+            "id": "openai:m:chat", "providerId": "m", "service": "openai",
+            "quality": 11, "country": "EU", "effortLevels": ["low"], "effortDefault": "high"
+        }]}}"#;
+
+        let facts = parse_catalog(body)
+            .unwrap()
+            .entry("openai:m:chat")
+            .unwrap()
+            .facts
+            .clone();
+
+        assert_eq!(facts.quality, None);
+        assert_eq!(facts.country.as_deref(), Some("EU"));
+        assert_eq!(facts.effort_levels, ["low"]);
+        assert_eq!(facts.effort_default, None);
+    }
+
+    #[test]
+    fn a_level_is_sent_only_when_the_catalog_lists_it_for_that_model() {
+        let catalog = parse_catalog(FACTS).unwrap();
+        let claude = "anthropic:claude-test:chat";
+
+        assert_eq!(
+            catalog.effort_for(claude, Some("high")).as_deref(),
+            Some("high")
+        );
+        assert_eq!(
+            catalog.effort_for(claude, Some(" low ")).as_deref(),
+            Some("low")
+        );
+        // Not listed for this model, though it is a level elsewhere.
+        assert_eq!(catalog.effort_for(claude, Some("max")), None);
+        assert_eq!(catalog.effort_for(claude, Some("")), None);
+        assert_eq!(catalog.effort_for(claude, None), None);
+        // A model that lists none, and a model the catalog does not know.
+        assert_eq!(
+            catalog.effort_for("ollama:llama3.2:chat", Some("high")),
+            None
+        );
+        assert_eq!(catalog.effort_for("openai:gone:chat", Some("high")), None);
     }
 }

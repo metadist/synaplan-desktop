@@ -266,7 +266,23 @@
     "keepDraft": "Bu metni not olarak sakla (hiçbir şey gönderilmez)",
     "historyCollapse": "Geçmişi daralt",
     "historyExpand": "Geçmişi genişlet",
-    "peekOpen": "Bu sohbeti açmak için tıklayın"
+    "peekOpen": "Bu sohbeti açmak için tıklayın",
+    "thinking": {
+      "label": "Düşünme",
+      "hint": "Modelin yanıtlamadan önce ne kadar düşündüğü. Daha yüksek bir düzey daha uzun sürer ve daha pahalıdır.",
+      "auto": "Model karar verir",
+      "standard": "Standart ({level})",
+      "levels": {
+        "none": "Kapalı",
+        "minimal": "En az",
+        "low": "Düşük",
+        "medium": "Orta",
+        "high": "Yüksek",
+        "xhigh": "Çok yüksek",
+        "max": "En yüksek"
+      }
+    },
+    "modelOwnMachines": "kendi makineleri"
   },
   "nav": {
     "chat": "Sohbet",
@@ -452,7 +468,68 @@
     "noneForSlot": "Bu kullanım için model yok",
     "worldChipHint": "Bu ne anlama geliyor?",
     "worldExplain": "Bu projede yaptığınız, söylediğiniz ve araştırdığınız her şey bilgisayarınız ile bu yapay zekâ modelleri arasında kalır. Başka hiçbir yere gitmez.",
-    "worldTaste": "Aşağıda zevkinize göre ayarlayın; kullanılan her model seçili olduğu sürece bu etiket yeşil kalır."
+    "worldTaste": "Aşağıda zevkinize göre ayarlayın; kullanılan her model seçili olduğu sürece bu etiket yeşil kalır.",
+    "facts": {
+      "place": "Çalıştığı yer",
+      "placeLocal": "Çalışma alanının kendi makinelerinde",
+      "placeLocalIn": "Çalışma alanının kendi makinelerinde, {country}",
+      "cost": "Maliyet",
+      "costFree": "Ücretsiz",
+      "costBand": {
+        "low": "Düşük",
+        "medium": "Orta",
+        "high": "Yüksek"
+      },
+      "costExample": "on sayfa okuyup bir sayfa yazmak yaklaşık {amount}",
+      "costExampleBelow": "on sayfa okuyup bir sayfa yazmak {amount} tutarından az",
+      "costOther": "Metin miktarına göre ücretlendirilmez",
+      "costNone": "Yayımlanmış fiyat yok",
+      "quality": "Kalite",
+      "qualityOf": "10 üzerinden {score}",
+      "speed": "Buradaki hız",
+      "speedBand": {
+        "fast": "Hızlı",
+        "medium": "Orta",
+        "slow": "Yavaş"
+      },
+      "speedFigures": "saniyede yaklaşık {words} kelime, ilk kelime {seconds} sn sonra",
+      "speedFrom": "bu bilgisayardaki {count} yanıta göre",
+      "speedNone": "Henüz ölçülmedi. Bu bilgisayarda sohbette bir yanıttan sonra görünür.",
+      "unknown": "Yayımlanmadı",
+      "thinks": "Yanıtlamadan önce düşünür",
+      "images": "Görselleri okur",
+      "pages": "Aynı anda yaklaşık {count} sayfayı işler",
+      "missing": "Bu çalışma alanı, modellerinin nerede çalıştığını, ne kadar tuttuğunu ve ne kadar iyi olduğunu yayımlamıyor. Onu yöneten kişi, bunların burada görünmesi için Synaplan'ı güncelleyebilir."
+    },
+    "picker": {
+      "open": "Modelleri karşılaştır",
+      "title": "{use} için modeller",
+      "search": "Ada göre ara",
+      "filters": "Yalnızca göster",
+      "filter": {
+        "europe": "Avrupa'da çalışır",
+        "ownMachines": "Kendi makineleri",
+        "lowCost": "Düşük maliyet",
+        "fastHere": "Burada hızlı",
+        "thinks": "Önce düşünür",
+        "images": "Görselleri okur"
+      },
+      "filterHint": {
+        "europe": "Avrupa Birliği üyesi bir ülke, İzlanda, Lihtenştayn veya Norveç",
+        "ownMachines": "Çalışma alanını işletenin makinelerinde çalışır",
+        "lowCost": "Ücretsiz veya on sayfa okuyup bir sayfa yazmak için bir ABD sentinden az",
+        "fastHere": "Bu bilgisayarda saniyede otuz veya daha fazla kelimeyle yanıt verdi",
+        "thinks": "Yazmadan önce soruyu düşünür",
+        "images": "Fotoğrafları, taramaları ve ekran görüntülerini anlar"
+      },
+      "none": "Eşleşen model yok.",
+      "showAll": "Tümünü göster",
+      "current": "Kullanımda",
+      "use": "Bu modeli kullan",
+      "useNamed": "{model} modelini kullan",
+      "count": "{count} model",
+      "order": "en iyiler önce, çalışma alanının sırasıyla"
+    }
   },
   "skills": {
     "title": "Skills",

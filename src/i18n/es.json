@@ -266,7 +266,23 @@
     "keepDraft": "Guardar este texto como nota (no se envía nada)",
     "historyCollapse": "Plegar el historial",
     "historyExpand": "Desplegar el historial",
-    "peekOpen": "Haz clic para abrir este chat"
+    "peekOpen": "Haz clic para abrir este chat",
+    "thinking": {
+      "label": "Reflexión",
+      "hint": "Cuánto piensa el modelo antes de responder. Un nivel más alto tarda más y cuesta más.",
+      "auto": "Decide el modelo",
+      "standard": "Estándar ({level})",
+      "levels": {
+        "none": "Desactivado",
+        "minimal": "Mínimo",
+        "low": "Bajo",
+        "medium": "Medio",
+        "high": "Alto",
+        "xhigh": "Muy alto",
+        "max": "Máximo"
+      }
+    },
+    "modelOwnMachines": "equipos propios"
   },
   "nav": {
     "chat": "Chat",
@@ -452,7 +468,68 @@
     "noneForSlot": "No hay ningún modelo disponible para este uso",
     "worldChipHint": "¿Qué significa esto?",
     "worldExplain": "Todo lo que haces, dices e investigas en este proyecto queda entre tu ordenador y estos modelos de IA. Nada va a ningún otro sitio.",
-    "worldTaste": "Ajústalos a tu gusto abajo: la etiqueta sigue en verde mientras cada modelo en uso esté elegido."
+    "worldTaste": "Ajústalos a tu gusto abajo: la etiqueta sigue en verde mientras cada modelo en uso esté elegido.",
+    "facts": {
+      "place": "Dónde se ejecuta",
+      "placeLocal": "En equipos propios de tu espacio de trabajo",
+      "placeLocalIn": "En equipos propios de tu espacio de trabajo, {country}",
+      "cost": "Coste",
+      "costFree": "Gratis",
+      "costBand": {
+        "low": "Bajo",
+        "medium": "Medio",
+        "high": "Alto"
+      },
+      "costExample": "unos {amount} por leer diez páginas y escribir una",
+      "costExampleBelow": "menos de {amount} por leer diez páginas y escribir una",
+      "costOther": "No se cobra por cantidad de texto",
+      "costNone": "Sin precio publicado",
+      "quality": "Calidad",
+      "qualityOf": "{score} de 10",
+      "speed": "Velocidad aquí",
+      "speedBand": {
+        "fast": "Rápido",
+        "medium": "Normal",
+        "slow": "Lento"
+      },
+      "speedFigures": "unas {words} palabras por segundo, primera palabra a los {seconds} s",
+      "speedFrom": "de {count} respuesta en este equipo | de {count} respuestas en este equipo",
+      "speedNone": "Aún sin medir. Aparece tras una respuesta en el chat en este equipo.",
+      "unknown": "No publicado",
+      "thinks": "Piensa antes de responder",
+      "images": "Lee imágenes",
+      "pages": "Maneja unas {count} páginas a la vez",
+      "missing": "Este espacio de trabajo no publica dónde se ejecutan sus modelos, cuánto cuestan ni qué calidad tienen. Quien lo administra puede actualizar Synaplan para que aparezca aquí."
+    },
+    "picker": {
+      "open": "Comparar modelos",
+      "title": "Modelos para {use}",
+      "search": "Buscar por nombre",
+      "filters": "Mostrar solo",
+      "filter": {
+        "europe": "Se ejecuta en Europa",
+        "ownMachines": "Equipos propios",
+        "lowCost": "Bajo coste",
+        "fastHere": "Rápido aquí",
+        "thinks": "Piensa primero",
+        "images": "Lee imágenes"
+      },
+      "filterHint": {
+        "europe": "Un miembro de la Unión Europea, Islandia, Liechtenstein o Noruega",
+        "ownMachines": "Se ejecuta en los equipos de quien administra tu espacio de trabajo",
+        "lowCost": "Gratis o menos de un centavo de dólar por leer diez páginas y escribir una",
+        "fastHere": "Respondió con treinta palabras por segundo o más en este equipo",
+        "thinks": "Analiza la pregunta antes de escribir",
+        "images": "Entiende fotos, escaneos y capturas de pantalla"
+      },
+      "none": "Ningún modelo coincide.",
+      "showAll": "Mostrar todos",
+      "current": "En uso",
+      "use": "Usar este modelo",
+      "useNamed": "Usar {model}",
+      "count": "{count} modelo | {count} modelos",
+      "order": "primero los mejores, en el orden de tu espacio de trabajo"
+    }
   },
   "skills": {
     "title": "Skills",

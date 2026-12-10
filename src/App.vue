@@ -6,6 +6,7 @@ import { useProjectsStore } from '@/stores/projects'
 import { useAssistantsStore } from '@/stores/assistants'
 import { useUiStore } from '@/stores/ui'
 import * as api from '@/services/tauri'
+import { dismissModals } from '@/composables/useModalFocus'
 import AppSidebar from '@/components/AppSidebar.vue'
 import PairView from '@/views/PairView.vue'
 import ChatView from '@/views/ChatView.vue'
@@ -65,6 +66,9 @@ onMounted(() => {
     })
   void api
     .onCloseRequested(() => {
+      // The question is drawn inside the page. A dialog that holds the page
+      // would keep it out of reach, so such a dialog closes first.
+      dismissModals()
       closeAsk.value = true
     })
     .then((unlisten) => {
