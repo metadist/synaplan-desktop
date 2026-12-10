@@ -1,15 +1,19 @@
 <script setup lang="ts">
-import { nextTick, onUnmounted, ref } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import * as api from '@/services/tauri'
 import ChatActivity, { type ActivityPhase } from '@/components/ChatActivity.vue'
+import ChatWelcome from '@/components/ChatWelcome.vue'
 import MessageText from '@/components/MessageText.vue'
+import NextSteps from '@/components/NextSteps.vue'
 import PagePreview from '@/components/PagePreview.vue'
 import SiteCard from '@/components/SiteCard.vue'
+import SourceChips from '@/components/SourceChips.vue'
 import TaskStudio from '@/components/TaskStudio.vue'
 import TurnSteps from '@/components/TurnSteps.vue'
 import type { TaskCard } from '@/composables/useTaskStudio'
 import type { UiMessage } from '@/composables/useChatActivity'
+import { useStickToBottom } from '@/composables/useStickToBottom'
 
 const props = defineProps<{
   messages: UiMessage[]
@@ -22,6 +26,8 @@ const props = defineProps<{
   agentMode: boolean
   /** A turn is in flight: the steps of the last answer are live. */
   sending?: boolean
+  /** The project searches the web. */
+  webOn?: boolean
   showActivity: boolean
   activityPhase: ActivityPhase
   streamingReply: boolean
@@ -37,6 +43,8 @@ const emit = defineEmits<{
   keep: [index: number]
   openNote: [name: string]
   failed: [error: unknown]
+  /** From the row under the last answer: `null` asks again, a text is sent. */
+  next: [text: string | null]
 }>()
 
 const { t } = useI18n()
@@ -46,16 +54,37 @@ function isLiveTurn(index: number): boolean {
   return props.sending === true && index === props.messages.length - 1
 }
 
+/**
+ * The answer the row of next steps stands under: the last message, once no
+ * turn runs, when it is an answer with words to a question of the person.
+ */
+const nextStepsAt = computed(() => {
+  const at = props.messages.length - 1
+  const answer = props.messages[at]
+  const asked = props.messages[at - 1]?.role === 'user'
+  const answered = answer?.role === 'assistant' && answer.content.trim() !== ''
+  return !props.sending && asked && answered ? at : -1
+})
+
 const copiedIndex = ref<number | null>(null)
 const listEl = ref<HTMLElement | null>(null)
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
 
-async function scrollToBottom(): Promise<void> {
-  await nextTick()
-  if (listEl.value) {
-    listEl.value.scrollTop = listEl.value.scrollHeight
-  }
-}
+// The welcome of an empty chat and the task cards stand in the list too, and are no messages.
+const { following, scrollToBottom } = useStickToBottom(listEl, (child) =>
+  child.classList.contains('msg'),
+)
+
+// What a turn leaves when it ends (its receipt, the sources, the next steps)
+// is followed the way its words were: only while the person is at the end.
+watch(
+  () => props.sending,
+  (now, was) => {
+    if (was && !now) {
+      void scrollToBottom()
+    }
+  },
+)
 
 async function copyMessage(index: number, content: string): Promise<void> {
   try {
@@ -105,59 +134,16 @@ defineExpose({ scrollToBottom })
       @save="emit('save', $event)"
     />
 
-    <div v-else-if="showWelcome" class="welcome" data-testid="chat-welcome">
-      <div class="welcome-emoji" aria-hidden="true">👋</div>
-      <h2 class="welcome-title">
-        {{ t('chat.welcomeTitle', { name: projectLabel }) }}
-      </h2>
-      <p class="muted welcome-lead">
-        {{ agentMode ? t('chat.emptySkills') : t('chat.welcomeLead') }}
-      </p>
-      <div class="welcome-actions">
-        <button
-          class="welcome-card"
-          type="button"
-          data-testid="welcome-ask"
-          @click="emit('focusComposer')"
-        >
-          <span class="welcome-card-icon" aria-hidden="true">💬</span>
-          <span class="welcome-card-title">{{ t('chat.welcomeAsk') }}</span>
-          <span class="welcome-card-lead muted">{{ t('chat.welcomeAskLead') }}</span>
-        </button>
-        <button
-          class="welcome-card"
-          type="button"
-          data-testid="welcome-files"
-          @click="emit('addFiles')"
-        >
-          <span class="welcome-card-icon" aria-hidden="true">📎</span>
-          <span class="welcome-card-title">{{ t('chat.welcomeFiles') }}</span>
-          <span class="welcome-card-lead muted">{{ t('chat.welcomeFilesLead') }}</span>
-        </button>
-        <button
-          class="welcome-card"
-          type="button"
-          data-testid="welcome-note"
-          @click="emit('newNote')"
-        >
-          <span class="welcome-card-icon" aria-hidden="true">📝</span>
-          <span class="welcome-card-title">{{ t('chat.welcomeNote') }}</span>
-          <span class="welcome-card-lead muted">{{ t('chat.welcomeNoteLead') }}</span>
-        </button>
-        <button
-          v-if="researchAvailable"
-          class="welcome-card"
-          type="button"
-          data-testid="welcome-research"
-          @click="emit('research')"
-        >
-          <span class="welcome-card-icon" aria-hidden="true">🔎</span>
-          <span class="welcome-card-title">{{ t('research.tile') }}</span>
-          <span class="welcome-card-lead muted">{{ t('research.tileLead') }}</span>
-        </button>
-      </div>
-      <p class="muted welcome-foot">{{ t('chat.welcomeFoot') }}</p>
-    </div>
+    <ChatWelcome
+      v-else-if="showWelcome"
+      :project-label="projectLabel"
+      :agent-mode="agentMode"
+      :research-available="researchAvailable"
+      @focus-composer="emit('focusComposer')"
+      @add-files="emit('addFiles')"
+      @new-note="emit('newNote')"
+      @research="emit('research')"
+    />
 
     <div v-for="(m, i) in messages" :key="i" class="msg" :class="m.role">
       <div class="msg-role muted">
@@ -173,7 +159,7 @@ defineExpose({ scrollToBottom })
       />
 
       <div v-if="m.role === 'assistant' && (m.content || !m.steps?.length)" class="msg-body">
-        <MessageText :content="m.content" />
+        <MessageText :content="m.content" @failed="emit('failed', $event)" />
         <div v-if="m.content" class="msg-actions">
           <button class="copy" type="button" @click="copyMessage(i, m.content)">
             {{ copiedIndex === i ? t('chat.copied') : t('chat.copy') }}
@@ -199,6 +185,12 @@ defineExpose({ scrollToBottom })
         </div>
       </div>
       <div v-else-if="m.role === 'user'" class="msg-body">{{ m.content }}</div>
+
+      <SourceChips
+        v-if="m.role === 'assistant' && !isLiveTurn(i)"
+        :content="m.content"
+        @failed="emit('failed', $event)"
+      />
 
       <TurnSteps
         v-if="m.steps?.length && !isLiveTurn(i)"
@@ -273,98 +265,36 @@ defineExpose({ scrollToBottom })
       <div v-if="!streamingReply" class="msg-role muted">{{ t('chat.assistant') }}</div>
       <ChatActivity :phase="activityPhase" :compact="streamingReply" />
     </div>
+
+    <NextSteps
+      v-if="nextStepsAt >= 0"
+      :complete="!messages[nextStepsAt].outcome"
+      :web-on="webOn"
+      @next="emit('next', $event)"
+    />
+
+    <!-- The person reads further up: new text does not pull them down. -->
+    <button
+      v-if="!following && messages.length"
+      class="jump-latest"
+      type="button"
+      data-testid="chat-jump-latest"
+      @click="scrollToBottom(true)"
+    >
+      ↓ {{ t('chat.jumpLatest') }}
+    </button>
   </div>
 </template>
 
 <style scoped>
-/* ---- welcome card for an empty project chat ---- */
-.welcome {
-  margin: auto;
-  max-width: 620px;
-  width: 100%;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.welcome-emoji {
-  font-size: 2.2rem;
-}
-
-.welcome-title {
-  font-size: 1.3rem;
-}
-
-.welcome-lead {
-  margin: 0;
-  max-width: 440px;
-}
-
-.welcome-actions {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
-  gap: 0.7rem;
-  width: 100%;
-  margin-top: 0.8rem;
-}
-
-.welcome-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.3rem;
-  padding: 1rem 0.8rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg-card);
-  color: var(--txt);
-  font: inherit;
-  cursor: pointer;
-  box-shadow: var(--shadow);
-  transition:
-    border-color 0.12s ease,
-    transform 0.12s ease;
-}
-
-.welcome-card:hover {
-  border-color: var(--accent);
-  transform: translateY(-2px);
-}
-
-.welcome-card-icon {
-  font-size: 1.6rem;
-}
-
-.welcome-card-title {
-  font-weight: 650;
-  font-size: 0.92rem;
-  text-align: center;
-  overflow-wrap: anywhere;
-}
-
-.welcome-card-lead {
-  font-size: 0.78rem;
-  text-align: center;
-  overflow-wrap: anywhere;
-}
-
-.welcome-foot {
-  margin: 0.8rem 0 0;
-  font-size: 0.78rem;
-}
-
-@container (max-width: 420px) {
-  .welcome-actions {
-    grid-template-columns: 1fr;
-  }
-}
-
 .messages {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  /* The view is moved by the person and by this component only. A browser
+     that moves it by itself when something above changes its height would
+     look like the person scrolling up, and the answer would stop following. */
+  overflow-anchor: none;
   padding: 1.1rem 1.2rem 0.6rem;
   display: flex;
   flex-direction: column;
@@ -376,6 +306,28 @@ defineExpose({ scrollToBottom })
   flex-direction: column;
   gap: 0.3rem;
   max-width: 82%;
+}
+
+.jump-latest {
+  position: sticky;
+  bottom: 0.2rem;
+  align-self: center;
+  flex: none;
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-card);
+  color: var(--txt);
+  font: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+  box-shadow: var(--shadow);
+}
+
+.jump-latest:hover,
+.jump-latest:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .msg.user {

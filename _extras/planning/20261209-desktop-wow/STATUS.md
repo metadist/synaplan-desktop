@@ -12,7 +12,7 @@ dated entry, not a chat message.
 | W2 | in review | [#62](https://github.com/metadist/synaplan-desktop/pull/62) | Model facts, picker, thinking level, measured speed |
 | W3 | in review | [#63](https://github.com/metadist/synaplan-desktop/pull/63) | The parrot |
 | W4 | in review | [#64](https://github.com/metadist/synaplan-desktop/pull/64) | Website of several pages, opened in the browser |
-| W5 | planned | — | Guided start and a more comfortable chat |
+| W5 | first part in review | [#65](https://github.com/metadist/synaplan-desktop/pull/65) | A more comfortable chat: links and sources, calm scrolling, ask again, next steps. The guided start follows |
 | W6 | planned | — | Local gateway for Claude Code |
 
 ---
@@ -836,3 +836,190 @@ Commands at the head of this step: `npx vitest run` 469 tests in 54 files; `npm
 run lint`; `npm run type-check`; `cargo test -p synaplan-core` 404 tests;
 `cargo test -p synaplan-desktop` 7 tests; `cargo clippy --workspace
 --all-targets -- -D warnings`; `make guard-no-shell`.
+
+## 2026-12-09 — W5, first part: built and walked
+
+Four of the six points of W5, each small and complete. `02` §7 says the
+rules. Nothing in the app's commands changed: this part is the window's.
+
+- **Links open.** A link in an answer was an ordinary link: the window
+  itself followed it, and a window that has left the app has no way back.
+  A click now opens the browser. A file name is no link any more:
+  `summary.md` was drawn as a link, and `.md` is the domain of Moldova.
+- **Sources.** Under a finished answer with web links: numbered chips with
+  the name of each site, one for each page.
+- **Calm scrolling.** New text follows only while the person is at the
+  end. Further up, the view stays and "Jump to latest" appears.
+- **Ask again and next steps.** A row under the last answer: "Ask again",
+  "Shorter", "More detail", "As a table", and "Check the sources" where
+  the project searches the web.
+
+Two things found while building it:
+
+- A view that follows by where it stands loses the end by itself: while an
+  answer is written, the text grows between two looks. Following now ends
+  only on a move upwards, which growing text never causes.
+- In Chromium the view still moved up by itself at the end of a turn: the
+  list of steps above the answer folds into one line, and the browser's
+  scroll anchoring keeps the text in view by moving the view. The list
+  turns that off, so only the person and the component move it.
+
+Walked in Chromium against the dev server with the demo stand-in:
+
+1. "How hard is oak?" with an answer that holds three links and two file
+   names. The file names are text. Two chips for three links: two of the
+   links lead into one page. A click on a link and on a chip each open the
+   browser through the app; the window stays where it is.
+2. A long answer of 150 paragraphs. At the end the view follows. After a
+   scroll up to 400 px it stays there while more than 300 px of text
+   arrive, and "Jump to latest" is shown. A click goes to the end, the
+   button leaves, and the view is at the end when the turn is over, with
+   the receipt and the row of next steps in view.
+3. "Ask again": the long answer is replaced by a new one, and the question
+   stands once.
+4. With "half a thought" typed in the field, "As a table": "Show that as
+   a table." goes out as the next message, the answer is a table, and the
+   field still holds "half a thought".
+5. German: the row and the sources are worded in German.
+
+No error on the console in any of them.
+
+Limits, said plainly:
+
+- Not in this part: the purpose with its starters and first steps, edit
+  and resend, Continue, and "turn into a document". Continue needs the
+  app to tell the window that an answer was cut off, which it does not do
+  yet.
+- A next step is a sentence sent as the person's message. The model reads
+  it like any other; nothing else tells it what "shorter" means.
+- With scroll anchoring off, a person who reads further up sees the text
+  move once when something above it changes its height. That happens at
+  the end of a turn, when the steps of the answer fold.
+- Walked in Chromium only, not in the WebKit window the app has on macOS
+  and Linux.
+
+Commands at the head of this step: `npx vitest run` 514 tests in 59 files; `npm
+run lint`; `npm run type-check`; `npm run build`. No Rust file changed.
+
+### W5, first part, after its review
+
+The review found four points. All four are taken.
+
+- **A row that borrowed the composer.** "Ask again" and a next step wrote
+  their text into the composer, sent it, and gave the person's own text
+  back afterwards. Whenever the message did not go out at once, the own
+  text was lost: with no Chat model set, and behind the question about
+  programs, whatever its answer. A switch of the project in that moment
+  also put the borrowed text away as the draft of the project left. A
+  message from the row now never touches the composer
+  (`useSendGate.sendAside`).
+- **An exchange put into the wrong chat.** "Ask again" took the last
+  exchange out first and put it back when the question did not go out. With
+  a switch of the project while the message was read, it was put back into
+  the chat of the other project. Nothing is taken out ahead any more: the
+  old exchange leaves in the moment the turn starts, so there is nothing to
+  put back. The limit of the first part, that the old answer stayed next to
+  the new one behind the question about programs, is gone with it.
+- **A chat switch while a message is read** was already fixed in W4 (#64,
+  `3ca435d`); this branch holds it by merge. The answer to the question
+  about programs is held to the same rule now: it is dropped when the chat
+  on screen is no longer the one the message was written in.
+- **A project folder or an `out` that leads elsewhere** belongs to W4 and
+  is fixed there (#64, `33a4f98`).
+
+The way of a message to its turn moved out of the view into one place,
+`src/composables/useSendGate.ts`, with tests of its own: from the composer
+or from the row, read first where the project has skills, asked about
+programs once, and sent only into the chat it was written in.
+`ChatView.vue` went from 577 lines to 520.
+
+Walked again in Chromium against the stand-in, the five steps above and a
+sixth in a project with a skill and no answer about programs yet: with
+"half a thought" typed, "Ask again" brings the question up while the answer
+and the typed text stay; Escape sends nothing and both still stand; with
+"Not now" the question goes out again, one answer replaces the other and
+the question stands once; "As a table" behind the same question, dismissed,
+leaves the typed text and the chat as they were. No error on the console.
+
+Limit that stays: "not now" is no lasting answer, so a project with skills
+asks about programs again at the next skill turn, also when that turn is
+"Ask again".
+
+Commands: `npx vitest run` 533 tests in 60 files; `npm run lint`; `npm run
+type-check`. No Rust file changed in this step; `cargo test -p
+synaplan-core` is at 410 tests with the merge of W4.
+
+A second review of that head found two more points. Both are taken.
+
+- **A gate that opened while the yes was written down.** After "Allow" the
+  dialog was gone and the turn had not started while the answer was saved.
+  A click on the row in that moment could bring up a second question, and
+  the first turn would have started underneath it. The gate stays held
+  until the answer is saved, and opens again when saving fails.
+- **A message that grows after its turn.** The preview of a site loads
+  after the turn is over, and it is 360 px tall. With the browser's
+  scroll anchoring off, nothing kept the end in view: the newest content
+  slid below the window while the view still counted as following, so
+  "Jump to latest" did not appear either. The height of every message is
+  now watched (`ResizeObserver`, with the messages that join later), and
+  while the person is at the end the view follows that too. Further up it
+  stays, as before.
+
+Tried in Chromium, with a card of 360 px put into the last answer after
+its turn: without the change the view stood 365 px short of the end
+(1423 of 1788) and no button was shown; with it the view is at the end,
+and a second card while reading further up moves nothing. The six steps
+of the walk pass unchanged.
+
+Only messages are watched. The welcome of an empty chat and the task
+cards stand in the same list; a card that joins them late would otherwise
+have moved an empty chat to its end and cut the top of the welcome.
+
+A third review, of #66 and #67, found one more thing on the way of a
+message. A message from the composer is read first in a project with
+skills, and the person's yes to programs is written down before the turn
+starts. In both waits the composer can be typed in. The turn then emptied
+it, and what the person had written meanwhile was gone. It now gets back
+what stood in it, unless that is the message that went out. Four tests
+hold it: written on while the message is read, written on while the yes
+is kept, emptied on the way, and sent as it stood. `npx vitest run` is at
+548 tests in 60 files with the three the site rules gained.
+
+A fourth review found the last way an answer could be lost. A question
+asked again waits while it is read, or while the person is asked about
+programs. With the Chat model taken away in that wait, the question still
+went out: the old answer left the chat, and no new one came. The gate now
+asks once more for a Chat model before anything leaves the chat
+(`stillThere`). `npx vitest run` is at 550 tests in 60 files.
+
+A fifth review found a yes that arrived late. While the person's yes to
+programs is written down, they can open another chat, and Agents can hand
+that chat a starter. The old yes then cleared the mark of that starter
+before it found that its own message no longer goes out, and the starter
+would have run as a plain turn. The mark is cleared only for a message
+that goes out. `npx vitest run` is at 551 tests in 60 files.
+
+A sixth review looked at a window that gets shorter. The list of messages
+then loses height, and the end of the last answer is out of view, without
+a scroll and without a message having changed. The view still counted as
+following, so "Jump to latest" stayed hidden. The list itself is watched
+now, once it holds a message, and a view that follows goes to the end
+again; a reader further up stays where they are, and the welcome of an
+empty chat is still read from its top. `npx vitest run` is at 558 tests
+in 60 files with the four the site rules gained.
+
+A seventh review looked at a chat that is put aside. The screens are kept
+while another one is shown, and the list of messages then leaves the page.
+It has no sizes there, which read like "at the end", and the browser
+forgets where its view stood. A reader further up came back to the end of
+the chat, in Chromium and in WebKit alike. A list out of the page is not
+read and not moved now, and when it is back the view is put where it was:
+at the end while following, else where the person read. An empty chat is
+read from its top, also one that was emptied while the person was
+elsewhere. Walked in both browsers: a reader at 240 px goes to Notes and
+back and stands at 240 px with "Jump to latest" still offered; a chat left
+at its end is at its end, and the next answer is followed. `npx vitest
+run` is at 564 tests in 60 files.
+
+Commands: `npx vitest run` 541 tests in 60 files; `npm run lint`; `npm run
+type-check`.

@@ -534,6 +534,30 @@ As built:
 It selects four starter prompts on the empty chat, the first-steps card, and
 the parrot's first answer. It is not sent to the workspace.
 
+### The comfortable chat, as built (first part of W5)
+
+Nothing here changes what the app tells the window. It is the window's own.
+
+| Point | Rule |
+| ----- | ---- |
+| A link in an answer | A click, Enter on it, or the middle button opens it in the browser through `open_url`. The window never follows a link itself. Only `http://` and `https://` open; anything else does nothing. The button of the context menu opens nothing |
+| What is a link | A link written as one, or a full address. A bare name with a dot is text: `summary.md` and `main.py` are file names, not sites (`withAnswerLinks`: linkify without fuzzy links and mail addresses) |
+| Sources | Under a finished answer with web links: one chip for each page, numbered in the order the answer names them, with the site's name (the host without `www.`). Two links into one page (they differ only after `#`) are one source. Eight are shown, the rest are counted. `sourcesOf` in `src/lib/sources.ts` |
+| Following | New text moves the view only while the person is at the end (within 48 px). A move upwards ends that; coming back to the end, or "Jump to latest", starts it again. Sending a message and opening a chat go to the end whatever was read before. `useStickToBottom` |
+| Who moves the view | The person and the component only. The list turns the browser's scroll anchoring off (`overflow-anchor: none`): with it on, a step list that folds above the view moves the view up by itself, and that would count as the person's move |
+| A message that grows by itself | A preview that loads or a picture that arrives after the turn changes the height of a message without new text and without a scroll. The height of every message is watched; while the person is at the end the view follows, further up it stays. The welcome of an empty chat and the task cards are no messages: they are read from the top, and their growing moves nothing |
+| A chat that is put aside | The screens are kept while another one is shown, and the list then leaves the page: it has no sizes, which read like "at the end", and the browser forgets where its view stood. A list out of the page is not read and not moved. When the person comes back the view is where it was: at the end while following, else where they read, and an empty chat at its top |
+| The end of a turn | What a turn leaves when it ends (the receipt, the sources, the next steps) is followed like its words: only while the person is at the end |
+| The row under the last answer | Only under the last message, when it is an answer with words to a question, and no turn runs. "Ask again" sends the same question; the old exchange leaves the chat in the moment that turn starts, not before, so a question that does not go out leaves everything as it was. After a turn that was stopped or failed the row offers only that |
+| A next step | "Shorter", "More detail", "As a table", and "Check the sources" where the project searches the web. Each sends one sentence as the person's next message, in the language of the window |
+| The composer is the person's | A message from the row does not go through the composer (`useSendGate.sendAside`). What is typed there stays, whether the message goes out at once, waits for the question about programs, or does not go out at all. A message from the composer empties it only of itself: what the person writes while the message is read, or while their yes is kept, stays (`goOut`) |
+| Nothing leaves the chat for nothing | A message that waits, to be read or for the person's answer about programs, goes out only when the chat on screen is still its own, no turn runs, and a Chat model is still there (`stillThere`). Otherwise it does not go out, and the exchange it would have replaced stays |
+| The way of a message | One place, `useSendGate`: from the composer or from the row; in a project with skills the message is read first (`02` §6) and a second send waits for that; the question about programs is asked once before a skill turn that is no site turn, and while a yes to it is written down no other message passes. A message goes out only into the project and the chat it was written in: when another one is on screen after the reading, or after the answer to the question was kept, it is dropped. One pick of the row runs at a time (`useFollowUps`) |
+
+Not in this part: the purpose and its starters, edit and resend, Continue
+for an answer that was cut off (the app does not yet tell the window why an
+answer ended), and the next step "turn into a document".
+
 ## 8. W6 — the local gateway
 
 - Listener: `127.0.0.1:<port>`, port kept in the config, default chosen by
