@@ -52,6 +52,10 @@ const KNOWN_CODES = new Set([
   'generation_failed',
   'unsupported_type',
   'shell_or_network',
+  'parrot_no_model',
+  'parrot_no_question',
+  'parrot_timeout',
+  'parrot_no_answer',
 ])
 
 /**

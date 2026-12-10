@@ -227,6 +227,7 @@
     "modelHint": "Cambiar los modelos de este proyecto",
     "noChatModel": "Este proyecto aún no tiene modelo de chat. Elige uno y listo.",
     "pickModel": "Elegir un modelo",
+    "helpChoose": "Ayúdame a elegir",
     "noThreads": "Aún no hay chats en este proyecto.",
     "untitled": "Chat sin título",
     "deleteThread": "Eliminar este chat",
@@ -529,6 +530,64 @@
       "useNamed": "Usar {model}",
       "count": "{count} modelo | {count} modelos",
       "order": "primero los mejores, en el orden de tu espacio de trabajo"
+    },
+    "parrot": {
+      "title": "Ayúdame a elegir",
+      "lead": "Responde tres preguntas y obtendrás un equipo de modelos que encaja, con el motivo de cada uno. Nada cambia hasta que tú lo digas.",
+      "start": "Empezar",
+      "work": {
+        "question": "¿Para qué es este proyecto?",
+        "everyday": "Preguntas del día a día",
+        "study": "Estudiar y escribir",
+        "legal": "Trabajo jurídico",
+        "data": "Análisis de datos"
+      },
+      "place": {
+        "question": "¿Dónde pueden ejecutarse los modelos?",
+        "anywhere": "En cualquier lugar",
+        "europe": "Solo en Europa",
+        "own": "Solo en nuestros propios equipos"
+      },
+      "priority": {
+        "question": "¿Qué es lo más importante?",
+        "best": "Las mejores respuestas",
+        "fast": "Respuestas rápidas",
+        "cheap": "Bajo coste"
+      },
+      "team": {
+        "title": "Equipo recomendado",
+        "loading": "Preparando un equipo…",
+        "failed": "No se pudo preparar el equipo.",
+        "none": "Ningún modelo de tu espacio de trabajo encaja con estas respuestas. Permite más lugares donde puedan ejecutarse los modelos o pide a quien administra tu espacio de trabajo que añada uno así.",
+        "unfilled": "Ningún modelo encaja con estas respuestas. Este uso se queda como está.",
+        "inUse": "en uso",
+        "level": "Nivel de reflexión para el chat: {level}",
+        "withoutPlace": "Se dejó fuera un modelo porque el espacio de trabajo no indica dónde se ejecuta. | Se dejaron fuera {count} modelos porque el espacio de trabajo no indica dónde se ejecutan.",
+        "use": "Usar este equipo",
+        "undo": "Deshacer",
+        "same": "Este proyecto ya usa este equipo.",
+        "nothingYet": "Todavía no ha cambiado nada."
+      },
+      "reason": {
+        "best_quality": "El mejor valorado por tu espacio de trabajo",
+        "fast_here": "El más rápido en este equipo",
+        "low_cost": "El de menor coste",
+        "in_europe": "Se ejecuta en Europa",
+        "own_machines": "Se ejecuta en equipos propios",
+        "thinks": "Piensa antes de responder",
+        "reads_images": "Lee imágenes",
+        "workspace_default": "Recomendado por tu espacio de trabajo",
+        "only_choice": "El único que encaja"
+      },
+      "ask": {
+        "label": "Pregunta sobre esta elección",
+        "placeholder": "Por ejemplo: ¿por qué no el más barato?",
+        "button": "Preguntar",
+        "asking": "Preguntando…",
+        "note": "Responde {model}. Recibe tu pregunta, tus tres respuestas y la lista de modelos. No se envía nada de este proyecto.",
+        "nobody": "Ningún modelo de chat encaja con estas respuestas, así que no hay a quién preguntar.",
+        "answeredBy": "Respondido por {model}"
+      }
     }
   },
   "skills": {
@@ -700,7 +759,11 @@
     "speak_model_unset": "Elige primero un modelo de Lectura en voz alta en Modelos.",
     "video_model_unset": "Elige primero un modelo de Vídeo en Modelos.",
     "generation_failed": "No se pudo crear el archivo. Inténtalo de nuevo o elige otro modelo.",
-    "unsupported_type": "Este tipo de archivo no se puede añadir al proyecto."
+    "unsupported_type": "Este tipo de archivo no se puede añadir al proyecto.",
+    "parrot_no_model": "Ningún modelo de chat encaja con estas respuestas, así que no hay a quién preguntar.",
+    "parrot_no_question": "Escribe primero una pregunta.",
+    "parrot_timeout": "El modelo tardó demasiado en responder. Inténtalo de nuevo.",
+    "parrot_no_answer": "El modelo no dio ninguna respuesta. Inténtalo de nuevo o pregunta con otras palabras."
   },
   "assistants": {
     "title": "Asistentes",

@@ -9,6 +9,8 @@ const props = defineProps<{
   chat: string
   docs: string
   options: { id: string; name: string; available: boolean; reason: string | null }[]
+  /** The project's models are being saved: nothing here can change them now. */
+  busy?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -54,6 +56,7 @@ function nameOf(id: string): string {
       <select
         v-if="custom"
         :value="row.value"
+        :disabled="busy"
         @change="emit('customize', row.role, ($event.target as HTMLSelectElement).value)"
       >
         <option value="">{{ t('research.recommended') }}</option>
@@ -76,6 +79,7 @@ function nameOf(id: string): string {
     <button
       class="btn btn-ghost"
       type="button"
+      :disabled="busy"
       data-testid="research-team-reset"
       @click="emit('reset')"
     >

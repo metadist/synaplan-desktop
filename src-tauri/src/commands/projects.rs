@@ -5,7 +5,8 @@
 use serde::{Deserialize, Serialize};
 use synaplan_core::assistants::{fetch_assistants, Assistant, AssistantsError};
 use synaplan_core::catalog::{
-    fetch_catalog, fill_unset_slots, rebind_legacy_chat, CatalogError, ModelCatalog,
+    apply_defaults, fetch_catalog, fetch_catalog_within, rebind_legacy_chat, CatalogError,
+    ModelCatalog,
 };
 use synaplan_core::config::DesktopConfig;
 use synaplan_core::messages::TurnContext;
@@ -13,8 +14,8 @@ use synaplan_core::projects::chats::{ChatMessage, ChatRole, ChatSummary, ChatThr
 use synaplan_core::projects::notes::{Note, NoteSummary};
 use synaplan_core::projects::out::OutFile;
 use synaplan_core::projects::{
-    wire_model_id, PersonalSeed, Project, ProjectError, ProjectIndex, ProjectKind, ProjectModels,
-    ProjectPatch, ProjectStore,
+    PersonalSeed, Project, ProjectError, ProjectIndex, ProjectKind, ProjectModels, ProjectPatch,
+    ProjectStore,
 };
 use synaplan_core::skills;
 use tauri::{AppHandle, State};
@@ -50,23 +51,21 @@ pub const CHAT_MODEL_UNSET: &str = "chat_model_unset";
 pub const ASSISTANT_NOT_BOUND: &str = "assistant_not_bound";
 
 /// The `/v1/messages` context for a project: its Chat model in the body,
-/// its Assistant and knowledge folder in headers. The Assistant is the one
+/// by the name the project holds (the catalog key, which names the provider
+/// too), its Assistant and knowledge folder in headers. The Assistant is the one
 /// pinned on the thread when given, else the project default. Refuses when
 /// the Chat slot is unset — nothing else may pick a model (C15).
 pub(crate) fn turn_context_for(
     project: &Project,
     assistant_id: Option<i64>,
 ) -> Result<TurnContext, CommandError> {
-    let model = wire_model_id(
-        &project.models.chat,
-        project.models.chat_legacy_provider_id.as_deref(),
-    )
-    .ok_or_else(|| {
-        CommandError::new(
+    let model = project.models.chat.trim();
+    if model.is_empty() {
+        return Err(CommandError::new(
             CHAT_MODEL_UNSET,
             "No Chat model is set for this project yet.",
-        )
-    })?;
+        ));
+    }
     let agent_id = match assistant_id {
         Some(id) if project.assistant_ids.contains(&id) => Some(id),
         Some(_) => {
@@ -78,12 +77,14 @@ pub(crate) fn turn_context_for(
         None => project.default_assistant_id,
     };
     Ok(TurnContext {
-        model: Some(model),
+        model: Some(model.to_string()),
         agent_id,
         rag_group_key: Some(project.knowledge_folder.clone()),
         // The send commands set the level, once the catalog says the Chat
         // model takes it (`ModelCatalog::effort_for`).
         effort: None,
+        exact_model: false,
+        context_off: false,
     })
 }
 
@@ -524,10 +525,19 @@ pub async fn get_model_catalog(
     Ok(ModelCatalogDto { catalog, rebound })
 }
 
+/// How long the workspace may take to give its model list for the defaults.
+/// The window holds every other save of the models back until this command
+/// answers, so the wait has an end.
+const DEFAULTS_LIST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// Give a project's unset model slots the workspace's recommended models so
 /// the person can start chatting and adding files without a setup step. Slots
 /// that already hold a pick are never touched, so this is safe to call on every
 /// project load. Returns the (possibly updated) project.
+///
+/// The slots are read again once the model list is here: a pick saved while
+/// the list was on its way is kept, not written over with what was read
+/// before.
 #[tauri::command]
 pub async fn apply_default_models(
     app: AppHandle,
@@ -546,7 +556,7 @@ pub async fn apply_default_models(
     let cfg = DesktopConfig::load(&state.app_dirs.config_file())?;
     let base = cfg.api_base_url.ok_or_else(CommandError::not_paired)?;
     let key = state.secret.get()?.ok_or_else(CommandError::not_paired)?;
-    let catalog = match fetch_catalog(&base, &key).await {
+    let catalog = match fetch_catalog_within(&base, &key, DEFAULTS_LIST_TIMEOUT).await {
         Err(CatalogError::Unauthorized) => {
             state.wipe_if_key_revoked(&app, &base, &key).await;
             return Err(CatalogError::Unauthorized.into());
@@ -554,19 +564,7 @@ pub async fn apply_default_models(
         other => other?,
     };
 
-    let mut models = project.models.clone();
-    let rebound = rebind_legacy_chat(&mut models, &catalog);
-    let filled = fill_unset_slots(&mut models, &catalog);
-    if !rebound && filled.is_empty() {
-        return Ok(project_dto(&store, project));
-    }
-    let updated = store.update_project(
-        &project_id,
-        ProjectPatch {
-            models: Some(models),
-            ..ProjectPatch::default()
-        },
-    )?;
+    let updated = apply_defaults(&store, &project_id, &catalog)?;
     Ok(project_dto(&store, updated))
 }
 
@@ -849,8 +847,9 @@ mod tests {
 
     #[test]
     fn turn_context_uses_the_project_chat_model_and_pins() {
+        // By its key: the id alone would not say which provider is meant.
         let ctx = turn_context_for(&sample_project("ollama:llama3.2:chat", None), None).unwrap();
-        assert_eq!(ctx.model.as_deref(), Some("llama3.2"));
+        assert_eq!(ctx.model.as_deref(), Some("ollama:llama3.2:chat"));
         assert_eq!(ctx.agent_id, Some(7));
         assert_eq!(
             ctx.rag_group_key.as_deref(),
@@ -881,7 +880,7 @@ mod tests {
         let ctx = turn_context_for(&project, Some(9)).unwrap();
         assert_eq!(ctx.agent_id, Some(9));
         // The pin never touches the body model.
-        assert_eq!(ctx.model.as_deref(), Some("llama3.2"));
+        assert_eq!(ctx.model.as_deref(), Some("ollama:llama3.2:chat"));
 
         let err = turn_context_for(&project, Some(42)).unwrap_err();
         assert_eq!(err.code, ASSISTANT_NOT_BOUND);

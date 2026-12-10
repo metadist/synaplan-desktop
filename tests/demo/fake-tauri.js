@@ -321,6 +321,22 @@
     actions.push({ kind: 'turn', model: project.models.chat, effort })
   }
 
+  // ---- the model consultant: the scenario scripts what the app's rules say ---
+  // The rules live in the app (`consultant.rs`) and are held by its tests. Here
+  // the first scripted team whose `when` matches the answers is given, so a
+  // walk can read a team, use it, and ask about it.
+  const NO_TEAM = { picks: [], effort: null, unfilled: [], withoutPlace: 0 }
+  function parrotAdvice(answers) {
+    const given = answers || {}
+    const teams = (scenario.parrot || {}).teams || []
+    const team = teams.find((t) => Object.entries(t.when || {}).every(([k, v]) => given[k] === v))
+    return { ...NO_TEAM, ...(team ? team.advice : {}), reply: null, answeredBy: null }
+  }
+  function modelName(slot, id) {
+    const entry = ((scenario.catalog || {})[slot] || []).find((e) => e.id === id)
+    return (entry && (entry.name || entry.providerId)) || id
+  }
+
   // ---- files: a "sent" file becomes ready a few seconds after upload --------
   function fileView(entry) {
     const age = Date.now() - entry.uploadedAtMs
@@ -635,6 +651,40 @@
     },
     get_model_catalog: () => ({ catalog: modelCatalog(), rebound: false }),
     get_model_speed: () => scenario.modelSpeed || {},
+    parrot_advise: ({ answers }) => parrotAdvice(answers),
+    parrot_ask: async ({ answers, question, language, team }) => {
+      // The question is about the team on screen: an earlier answer may have
+      // changed it, and its Chat pick is the model that answers.
+      const rules = parrotAdvice(answers)
+      const shown = (team && team.picks) || {}
+      const advice = {
+        ...rules,
+        picks: rules.picks.map((pick) =>
+          shown[pick.slot] && shown[pick.slot] !== pick.id
+            ? { ...pick, id: shown[pick.slot], reasons: [] }
+            : pick,
+        ),
+        // A team shown without a level says so with an empty text.
+        effort: team ? team.effort || null : rules.effort,
+      }
+      const chat = advice.picks.find((pick) => pick.slot === 'chat')
+      if (!chat) {
+        throw { code: 'parrot_no_model', message: 'no chat model fits these answers' }
+      }
+      // Kept for assertions: a question carries the answers, its language and
+      // the team on screen, and nothing of a project.
+      actions.push({ kind: 'parrot-ask', answers, question, language, team, model: chat.id })
+      await sleep((scenario.parrot || {}).replyMs || 0)
+      const script = (scenario.parrot || {}).reply
+      if (!script) {
+        throw { code: 'parrot_timeout', message: 'the model took too long' }
+      }
+      // An answer may move a use to another model, as a real one can.
+      const moved = (scenario.parrot || {}).replyPicks || []
+      const picks = advice.picks.map((pick) => moved.find((m) => m.slot === pick.slot) || pick)
+      const effort = moved.some((m) => m.slot === 'chat') ? null : advice.effort
+      return { ...advice, picks, effort, reply: script, answeredBy: modelName('chat', chat.id) }
+    },
 
     'plugin:dialog|open': ({ options }) => {
       const picks = (scenario.pickFiles || []).map((f) => f.path)

@@ -1121,6 +1121,20 @@ describe('ChatView', () => {
     expect(api.sendChat).not.toHaveBeenCalled()
   })
 
+  it('offers help with the choice where a Chat model is missing', async () => {
+    const wrapper = await factory(withoutModel)
+    await flushPromises()
+    const ui = useUiStore(pinia)
+    expect(ui.view).toBe('chat')
+
+    await wrapper.get('[data-testid="chat-ask-parrot"]').trigger('click')
+
+    expect(ui.view).toBe('models')
+    // The Models screen reads the wish once and opens the help with it.
+    expect(ui.takeParrotWish()).toBe(true)
+    expect(ui.takeParrotWish()).toBe(false)
+  })
+
   it('persists the thread on send and again when the answer completes', async () => {
     vi.mocked(api.listChats).mockResolvedValue([
       {

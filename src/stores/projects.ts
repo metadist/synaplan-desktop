@@ -14,6 +14,8 @@ export const useProjectsStore = defineStore('projects', () => {
   const loaded = ref(false)
   const loading = ref(false)
   let selectGen = 0
+  /** Updates that carry a project's models and are still on their way. */
+  const modelSaves = ref(0)
   /** Projects whose defaults were already requested this session (no re-fetch on every switch). */
   const defaultsTried = new Set<string>()
 
@@ -55,10 +57,15 @@ export const useProjectsStore = defineStore('projects', () => {
       return
     }
     defaultsTried.add(id)
+    // The defaults are a save of the models like any other: a pick or a team
+    // waits until they are in, so neither writes over the other.
+    modelSaves.value += 1
     try {
       replace(await api.applyDefaultModels(id))
     } catch {
       // Offered, not forced: the chat and files panels explain what is missing.
+    } finally {
+      modelSaves.value -= 1
     }
   }
 
@@ -96,10 +103,28 @@ export const useProjectsStore = defineStore('projects', () => {
     return projects.value.find((p) => p.id === project.id) ?? project
   }
 
+  /**
+   * A save of a project's models is on its way: a pick, a team, or the
+   * workspace's defaults for a new project. Such a save writes the whole set,
+   * so two at once would each write over what the other one changed: whoever
+   * is about to write the models waits for this to be false.
+   */
+  const savingModels = computed(() => modelSaves.value > 0)
+
   async function update(id: string, patch: api.ProjectPatch): Promise<api.Project> {
-    const project = await api.updateProject(id, patch)
-    replace(project)
-    return project
+    const models = patch.models !== undefined
+    if (models) {
+      modelSaves.value += 1
+    }
+    try {
+      const project = await api.updateProject(id, patch)
+      replace(project)
+      return project
+    } finally {
+      if (models) {
+        modelSaves.value -= 1
+      }
+    }
   }
 
   async function remove(id: string, removeFiles: boolean): Promise<void> {
@@ -121,6 +146,7 @@ export const useProjectsStore = defineStore('projects', () => {
     loaded,
     loading,
     active,
+    savingModels,
     load,
     select,
     create,

@@ -17,7 +17,9 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::http;
-use crate::projects::{is_catalog_key, ModelSlot, ProjectModels};
+use crate::projects::{
+    is_catalog_key, ModelSlot, Project, ProjectError, ProjectModels, ProjectPatch, ProjectStore,
+};
 
 /// The thinking levels a workspace may list for a model, cheapest first.
 pub const EFFORT_LEVELS: [&str; 7] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
@@ -280,6 +282,23 @@ impl ModelCatalog {
         self.slots.values().flatten().find(|entry| entry.id == id)
     }
 
+    /// The provider's id of the model with this key, when the id says as much
+    /// as the key: the key is on the list, and no other provider is listed
+    /// with the same id. Two providers can offer one model under one id, and
+    /// a request that names only the id is answered by either.
+    pub fn bare_id_of(&self, key: &str) -> Option<String> {
+        let entry = self.entry(key)?;
+        let id = entry.provider_id.trim();
+        if id.is_empty() {
+            return None;
+        }
+        let one_provider = self.slots.values().flatten().all(|other| {
+            !other.provider_id.trim().eq_ignore_ascii_case(id)
+                || other.service.eq_ignore_ascii_case(&entry.service)
+        });
+        one_provider.then(|| id.to_string())
+    }
+
     /// The thinking level a turn with this model may send: `wanted` when the
     /// workspace lists it for the model, and nothing otherwise. A level the
     /// catalog does not list is never sent.
@@ -539,6 +558,34 @@ pub fn fill_unset_slots(models: &mut ProjectModels, catalog: &ModelCatalog) -> V
     filled
 }
 
+/// Write the workspace's recommended models into the slots the project has
+/// not set, and bring an older Chat pick up to its catalog key.
+///
+/// The project is read here, with the catalog already in hand. The lookup of
+/// a catalog takes its time, and a model the person picked while it ran is
+/// in the project by now: it is kept, and only what is still unset is filled.
+/// Returns the project as it stands afterwards.
+pub fn apply_defaults(
+    store: &ProjectStore,
+    project_id: &str,
+    catalog: &ModelCatalog,
+) -> Result<Project, ProjectError> {
+    let project = store.get_project(project_id)?;
+    let mut models = project.models.clone();
+    let rebound = rebind_legacy_chat(&mut models, catalog);
+    let filled = fill_unset_slots(&mut models, catalog);
+    if !rebound && filled.is_empty() {
+        return Ok(project);
+    }
+    store.update_project(
+        project_id,
+        ProjectPatch {
+            models: Some(models),
+            ..ProjectPatch::default()
+        },
+    )
+}
+
 async fn get(
     client: &reqwest::Client,
     base_url: &str,
@@ -607,9 +654,40 @@ pub async fn fetch_catalog_unless_cancelled(
     http::unless_cancelled(fetch_catalog(base_url, key), cancel).await
 }
 
+/// [`fetch_catalog`] with an end. The client gives up on a connection that
+/// does not open, and on nothing after that: a workspace that takes the
+/// request and never answers would hold the caller for good. After `limit`
+/// the lookup ends as one the workspace could not be reached for.
+pub async fn fetch_catalog_within(
+    base_url: &str,
+    key: &str,
+    limit: std::time::Duration,
+) -> Result<ModelCatalog, CatalogError> {
+    tokio::time::timeout(limit, fetch_catalog(base_url, key))
+        .await
+        .unwrap_or(Err(CatalogError::Network))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_lookup_with_an_end_does_not_wait_for_a_workspace_that_never_answers() {
+        let (base, _over) = http::silent_server();
+
+        let ended = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            fetch_catalog_within(&base, "not-a-key", std::time::Duration::from_millis(80)),
+        )
+        .await;
+
+        assert_eq!(
+            ended,
+            Ok(Err(CatalogError::Network)),
+            "the lookup must end by itself, as a workspace that was not reached"
+        );
+    }
 
     #[tokio::test]
     async fn stop_ends_a_lookup_the_workspace_never_answers() {
@@ -629,6 +707,41 @@ mod tests {
         .await;
 
         assert_eq!(ended, Ok(None), "Stop must not wait for the list");
+    }
+
+    #[test]
+    fn the_bare_id_stands_for_a_key_only_while_one_provider_lists_it() {
+        let body = r#"{
+          "capabilities": {
+            "CHAT": [
+              {"id":"cerebras:gpt-oss-120b:chat","providerId":"gpt-oss-120b","service":"cerebras"},
+              {"id":"scaleway:gpt-oss-120b:chat","providerId":"GPT-OSS-120B","service":"scaleway"},
+              {"id":"ollama:gpt-oss-20b:chat","providerId":"gpt-oss:20b","service":"ollama"},
+              {"id":"openai:gpt-seen:chat","providerId":"gpt-seen","service":"openai"}
+            ],
+            "PIC2TEXT": [
+              {"id":"openai:gpt-seen:chat","providerId":"gpt-seen","service":"OpenAI"},
+              {"id":"groq:odd:pic2text","providerId":" ","service":"groq"}
+            ]
+          }
+        }"#;
+        let catalog = parse_catalog(body).unwrap();
+        // Two providers list this id, in whatever case: it names neither.
+        assert_eq!(catalog.bare_id_of("scaleway:gpt-oss-120b:chat"), None);
+        assert_eq!(catalog.bare_id_of("cerebras:gpt-oss-120b:chat"), None);
+        // The id as the provider spells it, not the middle of the key.
+        assert_eq!(
+            catalog.bare_id_of("ollama:gpt-oss-20b:chat").as_deref(),
+            Some("gpt-oss:20b")
+        );
+        // One provider, listed for two uses, is still one provider.
+        assert_eq!(
+            catalog.bare_id_of("openai:gpt-seen:chat").as_deref(),
+            Some("gpt-seen")
+        );
+        // A key the list does not hold has no other name, nor has an empty id.
+        assert_eq!(catalog.bare_id_of("scaleway:gone:chat"), None);
+        assert_eq!(catalog.bare_id_of("groq:odd:pic2text"), None);
     }
 
     #[test]
@@ -827,6 +940,57 @@ mod tests {
 
         // Running it again is a no-op.
         assert!(fill_unset_slots(&mut models, &catalog).is_empty());
+    }
+
+    #[test]
+    fn defaults_fill_what_is_unset_when_the_list_arrives_not_what_was_unset_before() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ProjectStore::with_roots(
+            dir.path().join("config").join("projects"),
+            dir.path().join("Synaplan").join("projects"),
+        );
+        let id = store
+            .ensure_personal(&crate::projects::PersonalSeed::default())
+            .unwrap()
+            .personal_id;
+        let mut catalog = ModelCatalog::empty(SlotSource::Catalog);
+        catalog.set(
+            ModelSlot::Chat,
+            vec![ready("ollama:llama3.2:chat", "llama3.2", true)],
+            SlotSource::Catalog,
+        );
+        catalog.set(
+            ModelSlot::Voice,
+            vec![ready("openai:whisper-1:sound2text", "whisper-1", true)],
+            SlotSource::Catalog,
+        );
+
+        // The list is on its way, and the project has no Chat model yet.
+        // Meanwhile the person picks one.
+        let before = store.get_project(&id).unwrap();
+        assert!(!before.models.is_set(ModelSlot::Chat));
+        store
+            .update_project(
+                &id,
+                ProjectPatch {
+                    models: Some(ProjectModels {
+                        chat: "acme:picked:chat".into(),
+                        ..before.models
+                    }),
+                    ..ProjectPatch::default()
+                },
+            )
+            .unwrap();
+
+        // The list is here: the pick stays, and only what is still unset is filled.
+        let after = apply_defaults(&store, &id, &catalog).unwrap();
+        assert_eq!(after.models.chat, "acme:picked:chat");
+        assert_eq!(after.models.voice, "openai:whisper-1:sound2text");
+        assert_eq!(store.get_project(&id).unwrap().models, after.models);
+
+        // With nothing left to fill the project is given back as it is.
+        let again = apply_defaults(&store, &id, &catalog).unwrap();
+        assert_eq!(again, after);
     }
 
     #[test]

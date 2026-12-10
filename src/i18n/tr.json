@@ -227,6 +227,7 @@
     "modelHint": "Bu projenin modellerini değiştir",
     "noChatModel": "Bu projenin henüz bir sohbet modeli yok. Birini seç, hazırsın.",
     "pickModel": "Model seç",
+    "helpChoose": "Seçmeme yardım et",
     "noThreads": "Bu projede henüz sohbet yok.",
     "untitled": "Adsız sohbet",
     "deleteThread": "Bu sohbeti sil",
@@ -529,6 +530,64 @@
       "useNamed": "{model} modelini kullan",
       "count": "{count} model",
       "order": "en iyiler önce, çalışma alanının sırasıyla"
+    },
+    "parrot": {
+      "title": "Seçmeme yardım et",
+      "lead": "Üç soruyu yanıtla; her birinin gerekçesiyle birlikte sana uyan bir model ekibi al. Sen söyleyene kadar hiçbir şey değişmez.",
+      "start": "Başla",
+      "work": {
+        "question": "Bu proje ne için?",
+        "everyday": "Günlük sorular",
+        "study": "Ders çalışma ve yazma",
+        "legal": "Hukuki çalışma",
+        "data": "Veri analizi"
+      },
+      "place": {
+        "question": "Modeller nerede çalışabilir?",
+        "anywhere": "Her yerde",
+        "europe": "Yalnızca Avrupa'da",
+        "own": "Yalnızca kendi makinelerimizde"
+      },
+      "priority": {
+        "question": "En önemlisi ne?",
+        "best": "En iyi yanıtlar",
+        "fast": "Hızlı yanıtlar",
+        "cheap": "Düşük maliyet"
+      },
+      "team": {
+        "title": "Önerilen ekip",
+        "loading": "Ekip hazırlanıyor…",
+        "failed": "Ekip hazırlanamadı.",
+        "none": "Çalışma alanındaki hiçbir model bu yanıtlara uymuyor. Modellerin çalışabileceği daha fazla yere izin ver ya da çalışma alanını yöneten kişiden böyle bir model eklemesini iste.",
+        "unfilled": "Bu yanıtlara uyan model yok. Bu kullanım olduğu gibi kalır.",
+        "inUse": "kullanımda",
+        "level": "Sohbet için düşünme düzeyi: {level}",
+        "withoutPlace": "Çalışma alanı nerede çalıştığını belirtmediği için {count} model dışarıda bırakıldı.",
+        "use": "Bu ekibi kullan",
+        "undo": "Geri al",
+        "same": "Bu proje zaten bu ekibi kullanıyor.",
+        "nothingYet": "Henüz hiçbir şey değişmedi."
+      },
+      "reason": {
+        "best_quality": "Çalışma alanının en yüksek sıraladığı",
+        "fast_here": "Bu bilgisayarda en hızlısı",
+        "low_cost": "En düşük maliyet",
+        "in_europe": "Avrupa'da çalışır",
+        "own_machines": "Kendi makinelerinde çalışır",
+        "thinks": "Yanıtlamadan önce düşünür",
+        "reads_images": "Görselleri okur",
+        "workspace_default": "Çalışma alanının önerdiği",
+        "only_choice": "Uyan tek model"
+      },
+      "ask": {
+        "label": "Bu seçim hakkında sor",
+        "placeholder": "Örneğin: neden daha ucuz olanı değil?",
+        "button": "Sor",
+        "asking": "Soruluyor…",
+        "note": "{model} yanıtlar. Ona sorun, üç yanıtın ve model listesi gönderilir. Bu projeden hiçbir şey gönderilmez.",
+        "nobody": "Bu yanıtlara uyan bir sohbet modeli yok, bu yüzden sorulacak kimse yok.",
+        "answeredBy": "{model} yanıtladı"
+      }
     }
   },
   "skills": {
@@ -700,7 +759,11 @@
     "speak_model_unset": "Önce Modeller altında bir Sesli oku modeli seçin.",
     "video_model_unset": "Önce Modeller altında bir Video modeli seçin.",
     "generation_failed": "Dosya oluşturulamadı. Yeniden deneyin veya başka bir model seçin.",
-    "unsupported_type": "Bu dosya türü projeye eklenemez."
+    "unsupported_type": "Bu dosya türü projeye eklenemez.",
+    "parrot_no_model": "Bu yanıtlara uyan bir sohbet modeli yok, bu yüzden sorulacak kimse yok.",
+    "parrot_no_question": "Önce bir soru yaz.",
+    "parrot_timeout": "Model yanıt vermek için çok uzun sürdü. Yeniden dene.",
+    "parrot_no_answer": "Model yanıt vermedi. Yeniden dene ya da soruyu başka sözcüklerle sor."
   },
   "assistants": {
     "title": "Asistanlar",

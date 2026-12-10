@@ -41,8 +41,23 @@ export const useUiStore = defineStore('ui', () => {
   /** Starter prompt handed from Agents → Chat. Consumed once by Chat. */
   const pendingChat = ref<{ prompt: string; autoSend: boolean } | null>(null)
 
+  /** Someone asked for help with the models: Models opens with it unfolded. */
+  const parrotWanted = ref(false)
+
   function setView(next: View): void {
     view.value = next
+  }
+
+  function askParrot(): void {
+    parrotWanted.value = true
+    view.value = 'models'
+  }
+
+  /** Read the wish once; the Models screen then owns whether the help is open. */
+  function takeParrotWish(): boolean {
+    const wanted = parrotWanted.value
+    parrotWanted.value = false
+    return wanted
   }
 
   function queueChatPrompt(prompt: string, autoSend = false): void {
@@ -123,6 +138,8 @@ export const useUiStore = defineStore('ui', () => {
     language,
     pendingChat,
     setView,
+    askParrot,
+    takeParrotWish,
     queueChatPrompt,
     takePendingChat,
     loadPrefs,

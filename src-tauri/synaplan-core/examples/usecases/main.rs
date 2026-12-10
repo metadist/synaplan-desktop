@@ -70,7 +70,7 @@ pub struct Ctx {
 }
 
 impl Ctx {
-    /// The wire model id the desktop sends for a catalog key.
+    /// The provider's id alone, for the endpoints that take no catalog key.
     pub fn wire(&self, catalog_key: &str) -> String {
         synaplan_core::projects::wire_model_id(catalog_key, None)
             .unwrap_or_else(|| catalog_key.to_string())

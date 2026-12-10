@@ -8,7 +8,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::catalog;
 use crate::http;
+use crate::projects::is_catalog_key;
 use crate::sse::{ChatEvent, SseParser};
 
 /// A single chat message in the conversation sent to the gateway.
@@ -61,6 +63,11 @@ pub const HEADER_RAG_GROUP_KEY: &str = "x-synaplan-rag-group-key";
 pub const HEADER_MEMORIES: &str = "x-synaplan-memories";
 /// The only value this app sends for [`HEADER_MEMORIES`].
 pub const MEMORIES_OFF: &str = "off";
+/// Header that keeps out of one call what the workspace would add by itself:
+/// passages it finds in the account's files, and its memories.
+pub const HEADER_CONTEXT: &str = "x-synaplan-context";
+/// The only value this app sends for [`HEADER_CONTEXT`].
+pub const CONTEXT_OFF: &str = "off";
 /// Header that asks the gateway to say what it does while a turn runs: a
 /// `synaplan_activity` event before and after every call it makes itself.
 pub const HEADER_ACTIVITY: &str = "x-synaplan-activity";
@@ -84,13 +91,25 @@ pub const ACTIVITY_ON: &str = "on";
 /// older one ignores the header and the turn shows fewer steps.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TurnContext {
-    /// Wire model id (`None` only for computer-level jobs the server owns).
+    /// The model as the request names it: its catalog key as the project
+    /// holds it, which names the provider too, or the bare id of a pick from
+    /// before the catalog (`None` only for computer-level jobs the server
+    /// owns).
     pub model: Option<String>,
     pub agent_id: Option<i64>,
     pub rag_group_key: Option<String>,
     /// The thinking level of the turn (`low`, `high`, …). Set only when the
     /// workspace lists that level for the model; `None` lets the provider decide.
     pub effort: Option<String>,
+    /// The model is asked for by `model` and under no other name. For a turn
+    /// that was promised to one provider: a workspace may hold another model
+    /// under the provider's id alone, by an alias its operator set.
+    pub exact_model: bool,
+    /// The workspace adds nothing of its own to the call. A workspace whose
+    /// operator turned context on searches the account's files for every
+    /// call that names no knowledge folder, and adds the passages it finds.
+    /// For a call that is said to carry nothing of the person's work.
+    pub context_off: bool,
 }
 
 impl TurnContext {
@@ -99,6 +118,14 @@ impl TurnContext {
         Self {
             model: Some(model.into()),
             ..Self::default()
+        }
+    }
+
+    /// The same turn with its model under another name.
+    pub fn renamed(&self, model: String) -> Self {
+        Self {
+            model: Some(model),
+            ..self.clone()
         }
     }
 
@@ -124,6 +151,9 @@ impl TurnContext {
         }
         if let Some(key) = self.rag_group_key.as_deref().filter(|k| !k.is_empty()) {
             out.push((HEADER_RAG_GROUP_KEY, key.to_string()));
+        }
+        if self.context_off {
+            out.push((HEADER_CONTEXT, CONTEXT_OFF.to_string()));
         }
         out
     }
@@ -188,9 +218,122 @@ pub async fn stream_chat<F>(
 where
     F: FnMut(ChatEvent),
 {
+    let body = chat_body(ctx, messages, max_tokens, tools);
+    let used_web = tools.is_some_and(|t| !t.is_empty());
+    stream_body(base_url, key, ctx, &body, used_web, cancel, &mut on_event).await
+}
+
+/// One question to a model with a system text, and its whole answer as text.
+/// For a short exchange that is no chat turn: nothing of it is shown while it
+/// arrives, and it carries no tools. The headers are those of `ctx`, so a
+/// context without an Assistant and without a knowledge folder sends neither.
+pub async fn complete_text(
+    base_url: &str,
+    key: &str,
+    ctx: &TurnContext,
+    system: &str,
+    messages: &[ChatMessage],
+    max_tokens: u32,
+    cancel: &AtomicBool,
+) -> Result<String, ChatError> {
+    let body = system_body(ctx, system, messages, max_tokens);
+    let mut text = String::new();
+    let mut collect = |event: ChatEvent| {
+        if let ChatEvent::Token(piece) = event {
+            text.push_str(&piece);
+        }
+    };
+    stream_body(base_url, key, ctx, &body, false, cancel, &mut collect).await?;
+    Ok(text)
+}
+
+/// The JSON body of [`complete_text`]. Pure so a test can inspect it.
+pub fn system_body(
+    ctx: &TurnContext,
+    system: &str,
+    messages: &[ChatMessage],
+    max_tokens: u32,
+) -> serde_json::Value {
+    let mut body = chat_body(ctx, messages, max_tokens, None);
+    body["system"] = serde_json::Value::String(system.to_string());
+    body
+}
+
+/// The turn to send once more after the workspace answered that it does not
+/// know the model by its key: the same turn, the model by the provider's id.
+///
+/// A workspace looks a key up first. Its list also holds models an admin
+/// added, which that lookup does not cover; those it knows by the id alone.
+/// The id does not say whose model answers, so it is asked for only when the
+/// workspace's list holds the key and shows the id for one provider
+/// ([`catalog::ModelCatalog::bare_id_of`]). `None` leaves the refusal as the
+/// answer: a model that is gone, a name that is no key, a list that did not
+/// come, Stop, or a turn that was promised to one provider
+/// ([`TurnContext::exact_model`]).
+pub(crate) async fn under_bare_id(
+    base_url: &str,
+    key: &str,
+    ctx: &TurnContext,
+    cancel: &AtomicBool,
+) -> Option<TurnContext> {
+    if ctx.exact_model {
+        return None;
+    }
+    let asked = ctx.model.as_deref().filter(|name| is_catalog_key(name))?;
+    let list = catalog::fetch_catalog_unless_cancelled(base_url, key, cancel)
+        .await?
+        .ok()?;
+    Some(ctx.renamed(list.bare_id_of(asked)?))
+}
+
+/// Send `body` to `/v1/messages` and read the stream to its end. A workspace
+/// that does not know the model by its key says so before it sends anything:
+/// it is asked once more by the provider's id, when that id names the same
+/// model ([`under_bare_id`]).
+async fn stream_body<F>(
+    base_url: &str,
+    key: &str,
+    ctx: &TurnContext,
+    body: &serde_json::Value,
+    used_web: bool,
+    cancel: &AtomicBool,
+    on_event: &mut F,
+) -> Result<(), ChatError>
+where
+    F: FnMut(ChatEvent),
+{
+    match stream_once(base_url, key, ctx, body, used_web, cancel, on_event).await {
+        Err(ChatError::ModelUnavailable) => {
+            let Some(again) = under_bare_id(base_url, key, ctx, cancel).await else {
+                if cancel.load(Ordering::Relaxed) {
+                    on_event(ChatEvent::Done);
+                    return Ok(());
+                }
+                return Err(ChatError::ModelUnavailable);
+            };
+            let mut body = body.clone();
+            again.apply_body(&mut body);
+            stream_once(base_url, key, &again, &body, used_web, cancel, on_event).await
+        }
+        other => other,
+    }
+}
+
+/// One request to `/v1/messages`, read to its end.
+async fn stream_once<F>(
+    base_url: &str,
+    key: &str,
+    ctx: &TurnContext,
+    body: &serde_json::Value,
+    used_web: bool,
+    cancel: &AtomicBool,
+    on_event: &mut F,
+) -> Result<(), ChatError>
+where
+    F: FnMut(ChatEvent),
+{
     let client = http::client().map_err(|_| ChatError::Network)?;
     let url = http::join(base_url, "/v1/messages");
-    let body = chat_body(ctx, messages, max_tokens, tools);
 
     let req = client
         .post(url)
@@ -199,7 +342,7 @@ where
         .header("accept", "text/event-stream");
     // Stop does not wait for a workspace that is slow to answer, or that
     // never does: the turn ends as it does when Stop comes mid-stream.
-    let sending = ctx.apply_headers(req).json(&body).send();
+    let sending = ctx.apply_headers(req).json(body).send();
     let Some(sent) = http::unless_cancelled(sending, cancel).await else {
         on_event(ChatEvent::Done);
         return Ok(());
@@ -216,7 +359,6 @@ where
         return Err(error_from_response(status, &text.unwrap_or_default()));
     }
 
-    let used_web = tools.is_some_and(|t| !t.is_empty());
     let mut saw_text = false;
     let mut parser = SseParser::new();
     let mut stream = resp.bytes_stream();
@@ -461,6 +603,165 @@ mod tests {
         ));
     }
 
+    /// What the workspace answers when it does not know a model by this name.
+    const UNKNOWN_MODEL: &str = r#"{"type":"error","error":{"type":"not_found_error","message":"The model `acme:own-model:chat` does not exist or is not available."}}"#;
+
+    /// A workspace list: `acme` offers `Own:Model`, and two providers offer `shared`.
+    const LIST: &str = r#"{"capabilities":{"CHAT":[
+        {"id":"acme:own-model:chat","providerId":"Own:Model","service":"acme"},
+        {"id":"near:shared:chat","providerId":"shared","service":"near"},
+        {"id":"far:shared:chat","providerId":"shared","service":"far"}
+    ]}}"#;
+
+    /// One answer of the model as the workspace streams it.
+    fn says(text: &str) -> String {
+        format!(
+            "event: content_block_delta\n\
+data: {{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{{\"type\":\"text_delta\",\"text\":\"{text}\"}}}}\n\n\
+event: message_stop\n\
+data: {{\"type\":\"message_stop\"}}\n\n"
+        )
+    }
+
+    /// What the workspace was sent, in order: the model of a turn, or `list`
+    /// for the lookup of its models, which has no body.
+    fn asked_for(sent: &std::sync::Mutex<Vec<String>>) -> Vec<String> {
+        sent.lock()
+            .unwrap()
+            .iter()
+            .map(
+                |body| match serde_json::from_str::<serde_json::Value>(body) {
+                    Ok(body) => body["model"].as_str().unwrap_or_default().to_string(),
+                    Err(_) => "list".to_string(),
+                },
+            )
+            .collect()
+    }
+
+    async fn ask(base: &str, ctx: &TurnContext) -> Result<String, ChatError> {
+        let hi = [ChatMessage {
+            role: "user".into(),
+            content: "hi".into(),
+        }];
+        let cancel = AtomicBool::new(false);
+        complete_text(base, "not-a-key", ctx, "sys", &hi, 64, &cancel).await
+    }
+
+    #[tokio::test]
+    async fn a_model_the_workspace_knows_by_its_key_is_asked_for_by_nothing_else() {
+        let (base, sent) = http::scripted_replies(vec![(200, says("ok"))]);
+
+        let answer = ask(&base, &TurnContext::model("near:shared:chat")).await;
+
+        assert_eq!(answer.as_deref(), Ok("ok"));
+        assert_eq!(asked_for(&sent), ["near:shared:chat"]);
+    }
+
+    #[tokio::test]
+    async fn a_key_the_workspace_does_not_look_up_is_asked_for_by_the_id_one_provider_lists() {
+        let (base, sent) = http::scripted_replies(vec![
+            (404, UNKNOWN_MODEL.into()),
+            (200, LIST.into()),
+            (200, says("ok")),
+        ]);
+        let ctx = TurnContext {
+            effort: Some("high".into()),
+            ..TurnContext::model("acme:own-model:chat")
+        };
+
+        assert_eq!(ask(&base, &ctx).await.as_deref(), Ok("ok"));
+        // The id as the provider spells it, which the middle of the key is not.
+        assert_eq!(
+            asked_for(&sent),
+            ["acme:own-model:chat", "list", "Own:Model"]
+        );
+        // The second request is the same turn: only the name of the model differs.
+        let bodies = sent.lock().unwrap();
+        let mut first: serde_json::Value = serde_json::from_str(&bodies[0]).unwrap();
+        let second: serde_json::Value = serde_json::from_str(&bodies[2]).unwrap();
+        first["model"] = second["model"].clone();
+        assert_eq!(first, second);
+        assert_eq!(second["output_config"]["effort"], "high");
+    }
+
+    #[tokio::test]
+    async fn a_turn_promised_to_one_provider_is_never_asked_again_under_another_name() {
+        // The list would let the id stand for the key. The workspace may
+        // still hold another model under that id, so nothing more is asked:
+        // not the list, not the id.
+        let (base, sent) = http::scripted_replies(vec![
+            (404, UNKNOWN_MODEL.into()),
+            (200, LIST.into()),
+            (200, says("ok")),
+        ]);
+        let ctx = TurnContext {
+            exact_model: true,
+            ..TurnContext::model("acme:own-model:chat")
+        };
+
+        assert_eq!(ask(&base, &ctx).await, Err(ChatError::ModelUnavailable));
+        assert_eq!(asked_for(&sent), ["acme:own-model:chat"]);
+    }
+
+    #[tokio::test]
+    async fn an_id_two_providers_list_is_never_asked_for_in_place_of_a_key() {
+        // The key is refused, and the id alone would be answered by either
+        // provider: the refusal stands.
+        let (base, sent) =
+            http::scripted_replies(vec![(404, UNKNOWN_MODEL.into()), (200, LIST.into())]);
+        assert_eq!(
+            ask(&base, &TurnContext::model("near:shared:chat")).await,
+            Err(ChatError::ModelUnavailable)
+        );
+        assert_eq!(asked_for(&sent), ["near:shared:chat", "list"]);
+
+        // A model the list no longer holds has no other name either.
+        let (base, sent) =
+            http::scripted_replies(vec![(404, UNKNOWN_MODEL.into()), (200, LIST.into())]);
+        assert_eq!(
+            ask(&base, &TurnContext::model("near:gone:chat")).await,
+            Err(ChatError::ModelUnavailable)
+        );
+        assert_eq!(asked_for(&sent), ["near:gone:chat", "list"]);
+    }
+
+    #[tokio::test]
+    async fn a_refusal_stands_when_there_is_no_key_no_list_or_a_second_refusal() {
+        // A pick from before the catalog is one name: no list is asked for.
+        let (base, sent) = http::scripted_replies(vec![(404, UNKNOWN_MODEL.into())]);
+        assert_eq!(
+            ask(&base, &TurnContext::model("gone")).await,
+            Err(ChatError::ModelUnavailable)
+        );
+        assert_eq!(asked_for(&sent), ["gone"]);
+
+        // The list does not come.
+        let (base, sent) = http::scripted_replies(vec![
+            (404, UNKNOWN_MODEL.into()),
+            (500, r#"{"error":{"message":"down"}}"#.into()),
+        ]);
+        assert_eq!(
+            ask(&base, &TurnContext::model("acme:own-model:chat")).await,
+            Err(ChatError::ModelUnavailable)
+        );
+        assert_eq!(asked_for(&sent).len(), 2);
+
+        // The id is refused too.
+        let (base, sent) = http::scripted_replies(vec![
+            (404, UNKNOWN_MODEL.into()),
+            (200, LIST.into()),
+            (404, UNKNOWN_MODEL.into()),
+        ]);
+        assert_eq!(
+            ask(&base, &TurnContext::model("acme:own-model:chat")).await,
+            Err(ChatError::ModelUnavailable)
+        );
+        assert_eq!(
+            asked_for(&sent),
+            ["acme:own-model:chat", "list", "Own:Model"]
+        );
+    }
+
     #[test]
     fn maps_404_and_generic_errors() {
         assert_eq!(error_from_response(404, ""), ChatError::FeatureDisabled);
@@ -487,6 +788,25 @@ mod tests {
         assert!(!ChatError::ModelRejected
             .to_string()
             .contains("subscription"));
+    }
+
+    #[test]
+    fn a_question_with_a_system_text_carries_it_and_no_tools() {
+        let msgs = vec![ChatMessage {
+            role: "user".into(),
+            content: "why this one?".into(),
+        }];
+        let ctx = TurnContext::model("thinker");
+        let body = system_body(&ctx, "You know these models.", &msgs, 900);
+        assert_eq!(body["system"], "You know these models.");
+        assert_eq!(body["model"], "thinker");
+        assert_eq!(body["max_tokens"], 900);
+        assert_eq!(body["messages"][0]["content"], "why this one?");
+        assert!(body.get("tools").is_none());
+        // No Assistant and no knowledge folder: nothing of a project goes along.
+        let names: Vec<_> = ctx.headers().into_iter().map(|(name, _)| name).collect();
+        assert!(!names.contains(&HEADER_AGENT_ID));
+        assert!(!names.contains(&HEADER_RAG_GROUP_KEY));
     }
 
     #[test]
@@ -540,10 +860,9 @@ mod tests {
     #[test]
     fn turn_context_headers_pin_assistant_and_knowledge_folder() {
         let ctx = TurnContext {
-            model: Some("m".into()),
             agent_id: Some(42),
             rag_group_key: Some("DESKTOP:01ARZ3NDEKTSV4RRFFQ69G5FAV".into()),
-            effort: None,
+            ..TurnContext::model("m")
         };
         assert_eq!(
             ctx.headers(),
@@ -583,6 +902,31 @@ mod tests {
         assert!(pinned.headers().contains(&no_memories[0]));
         assert!(pinned.headers().contains(&no_memories[1]));
         assert_eq!(HEADER_MEMORIES, "x-synaplan-memories");
+    }
+
+    #[test]
+    fn only_a_call_that_says_so_tells_the_workspace_to_add_nothing() {
+        let context_off = (HEADER_CONTEXT, "off".to_string());
+        assert_eq!(HEADER_CONTEXT, "x-synaplan-context");
+
+        // A project turn names its knowledge folder and wants it searched.
+        let project = TurnContext {
+            rag_group_key: Some("DESKTOP:p".into()),
+            ..TurnContext::model("m")
+        };
+        assert!(!project.headers().contains(&context_off));
+        assert!(!TurnContext::default().headers().contains(&context_off));
+
+        let bare = TurnContext {
+            context_off: true,
+            ..TurnContext::model("m")
+        };
+        assert!(bare.headers().contains(&context_off));
+        // Asked again under another name, the call still says so.
+        assert!(bare
+            .renamed("other".into())
+            .headers()
+            .contains(&context_off));
     }
 
     #[test]

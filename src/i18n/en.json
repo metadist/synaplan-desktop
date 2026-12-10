@@ -227,6 +227,7 @@
     "modelHint": "Change this project's models",
     "noChatModel": "This project has no chat model yet. Pick one and you are ready to go.",
     "pickModel": "Pick a model",
+    "helpChoose": "Help me choose",
     "noThreads": "No chats yet in this project.",
     "untitled": "Untitled chat",
     "deleteThread": "Delete this chat",
@@ -529,6 +530,64 @@
       "useNamed": "Use {model}",
       "count": "{count} model | {count} models",
       "order": "best first, in your workspace's order"
+    },
+    "parrot": {
+      "title": "Help me choose",
+      "lead": "Answer three questions and get a team of models that fits, with the reason for each one. Nothing changes until you say so.",
+      "start": "Start",
+      "work": {
+        "question": "What is this project for?",
+        "everyday": "Everyday questions",
+        "study": "Studying and writing",
+        "legal": "Legal work",
+        "data": "Data analysis"
+      },
+      "place": {
+        "question": "Where may the models run?",
+        "anywhere": "Anywhere",
+        "europe": "Only in Europe",
+        "own": "Only on our own machines"
+      },
+      "priority": {
+        "question": "What matters most?",
+        "best": "The best answers",
+        "fast": "Fast answers",
+        "cheap": "Low cost"
+      },
+      "team": {
+        "title": "Recommended team",
+        "loading": "Working out a team…",
+        "failed": "The team could not be worked out.",
+        "none": "No model in your workspace fits these answers. Allow more places for the models to run, or ask whoever runs your workspace to add such a model.",
+        "unfilled": "No model fits these answers. This use stays as it is.",
+        "inUse": "in use",
+        "level": "Thinking level for Chat: {level}",
+        "withoutPlace": "One model was left out because the workspace does not say where it runs. | {count} models were left out because the workspace does not say where they run.",
+        "use": "Use this team",
+        "undo": "Undo",
+        "same": "This project already uses this team.",
+        "nothingYet": "Nothing has changed yet."
+      },
+      "reason": {
+        "best_quality": "Ranked highest by your workspace",
+        "fast_here": "Fastest on this computer",
+        "low_cost": "Lowest cost",
+        "in_europe": "Runs in Europe",
+        "own_machines": "Runs on own machines",
+        "thinks": "Thinks before it answers",
+        "reads_images": "Reads images",
+        "workspace_default": "Recommended by your workspace",
+        "only_choice": "The only one that fits"
+      },
+      "ask": {
+        "label": "Ask about this choice",
+        "placeholder": "For example: why not the cheaper one?",
+        "button": "Ask",
+        "asking": "Asking…",
+        "note": "{model} answers. It gets your question, your three answers and the list of models. Nothing from this project is sent.",
+        "nobody": "No Chat model fits these answers, so there is nobody to ask.",
+        "answeredBy": "Answered by {model}"
+      }
     }
   },
   "skills": {
@@ -700,7 +759,11 @@
     "speak_model_unset": "Pick a Read aloud model for this project under Models first.",
     "video_model_unset": "Pick a Video model for this project under Models first.",
     "generation_failed": "The file could not be created. Try again or pick another model.",
-    "unsupported_type": "That file type cannot be added to this project."
+    "unsupported_type": "That file type cannot be added to this project.",
+    "parrot_no_model": "No Chat model fits these answers, so there is nobody to ask.",
+    "parrot_no_question": "Type a question first.",
+    "parrot_timeout": "The model took too long to answer. Try again.",
+    "parrot_no_answer": "The model gave no answer. Try again, or ask in other words."
   },
   "assistants": {
     "title": "Assistants",

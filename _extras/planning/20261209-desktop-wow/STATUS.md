@@ -290,3 +290,177 @@ any Chat model on the list was measured, the pick or another. Held by a
 test in `ModelsView.spec.ts` and walked in the browser: no button with
 nothing measured; with one other model measured, compare, filter by "Fast
 here", use it, pick the earlier model again.
+
+## 2026-12-09 — W3 built and walked
+
+Models has a card "Help me choose". Three questions (what the project is
+for, where the models may run, what matters most) give a team: one model
+for each use, with the reasons in words. Nothing changes until "Use this
+team", which writes the whole team in one update; "Undo" gives back what
+the project held. A question in the person's own words is answered by the
+Chat model of the team, and the line under the field names that model and
+says what is sent. `02` §5 has the rules as built.
+
+- The rules are the app's (`consultant.rs`): a place the person rules out
+  leaves a model out, also when the workspace does not say where it runs,
+  and the card says how many were left out for that reason. A use where
+  nothing fits is named and not filled with something else.
+- A reply of the model can change a pick only to a model that is on the
+  list, ready, for that use and inside the chosen place.
+- A reason is said only where it is true: "Ranked highest by your
+  workspace" is for the first model of the list that fits. A model picked
+  from further down because the work needs one that thinks says that.
+- The chat's "no Chat model" line has a second link, "Help me choose",
+  which opens Models with the card unfolded.
+- "Undo" is offered only while the project still holds what the team
+  wrote. A model picked by hand afterwards is the newer wish, and Undo
+  would write the old models over it.
+
+Walked in Chromium against the dev server with the stand-in, which gives
+scripted teams (the rules themselves are held by the tests of
+`consultant.rs`):
+
+1. Models: the card is folded and has asked nothing. "Start" shows the
+   team the project already uses, and "Use this team" is off.
+2. "Legal work", "Only in Europe": Thinker for Chat with "Ranked highest by
+   your workspace", "Runs in Europe", "Thinks before it answers"; "Thinking
+   level for Chat: High"; "Nothing has changed yet." The Chat slot below
+   still shows the earlier model.
+3. "Use this team": the slot shows Thinker, the card says the project
+   already uses the team. In Chat the chip names Thinker and the level is
+   High.
+4. "why not the cheaper one?": an answer, and under it "Answered by
+   Thinker". The stand-in recorded the three answers, the question and the
+   language, and nothing else.
+5. Arrow keys move through the choices of a question. A new answer drops
+   the reply and gives a team that can be used.
+6. "Undo": the earlier model is back and the level is not set.
+7. "Only on our own machines": Cellar for Chat, and Documents is named as
+   a use where nothing fits.
+8. Folded and unfolded again: the answers are kept.
+9. In German: questions, reasons and level in German, no key drawn.
+10. A list without facts: the workspace's own recommendation with "anywhere";
+    "Only in Europe" finds nothing, says that four models were left out
+    because the workspace does not say where they run, and has nobody to
+    ask.
+11. A project without a Chat model: "Help me choose" in Chat opens Models
+    with the card unfolded; using the team gives the chat its model.
+
+No error on the console in any of the four runs.
+
+What the walk cannot show: the question as the app sends it, and the check
+of the model's reply. `messages.rs` tests the body (the system text, no
+tools) and `consultant.rs` the table of facts, the refusal of a pick outside
+the place and the reading of the reply.
+
+Commands at the head of this step: `npx vitest run` 427 tests in 52 files;
+`cargo test -p synaplan-core` 353 tests; `cargo clippy --workspace
+--all-targets -- -D warnings`; `make guard-no-shell`.
+
+## 2026-12-09 — W3 after its review
+
+Four points from the review of #63, all taken.
+
+- **Two saves at once.** The team and a pick made by hand each write the
+  whole set of models, so a pick made while the team was on its way could
+  be written over, or the other way round. The project store now says
+  while a save of the models is on its way. The slot rows, the comparison,
+  the research roles, "Use this team" and "Undo" wait for it. The research
+  roles had no error line of their own; a save of theirs that fails now
+  shows in the line of the screen.
+- **A model list that never comes.** The client gives up on a connection
+  that does not open, and on nothing after that. The consultant's lookup
+  now ends after 30 seconds as a workspace that was not reached, and the
+  card offers "Try again".
+- **The next question went to the wrong model.** After an answer had moved
+  the Chat pick, the line under the field named the new model, and the app
+  asked the rules' first one about the rules' first team. A question now
+  carries the team on screen. The app checks each of its picks like a pick
+  of a model, asks the Chat pick of that team, and tells it that team.
+- **Undo gone with the team.** When the team could not be worked out
+  again, Undo and the error of a failed save were hidden with it. Both are
+  drawn on their own now.
+
+Also: the card kept no distance to the first row under it.
+
+Walked again in Chromium, the eleven steps above and these:
+
+12. An answer moves Chat from Thinker to Swift. The line under the field
+    says "Swift answers." The next question goes to Swift, with Swift as
+    the Chat model of the team it is told. The project is unchanged.
+13. "Use this team" with the save held back: every row and "Compare
+    models" are off, and come back when the team is there.
+14. A pick by hand with the save held back: "Use this team" is off until
+    it is there. Undo is then no longer offered.
+15. The team in use, then the workspace out of reach and another answer:
+    no team, the error with "Try again", and "Undo", which gives back what
+    the project held.
+
+No error on the console in any of the six runs.
+
+A second look at the same point found one writer the guard did not see:
+the workspace's defaults for a new project. The app read the project,
+waited for the model list, and wrote the models it had read; a team put to
+use in between was written over. The defaults now count as a save of the
+models in the store, the app reads the project again once the list is here
+(`catalog::apply_defaults`), and that lookup ends after 30 seconds too.
+
+A third look found that the question could reach another provider than
+the one the card names. The app asked for a model by the provider's id
+alone, the middle of its catalog key. A workspace lists the same id under
+more than one provider (seen on a real one: one open model at a provider in
+the United States and at one in Europe), and its lookup by id takes
+whichever row comes first. Every turn was sent that way, not only the
+consultant's question.
+
+A model is now asked for by its catalog key, in a chat turn, a skill turn
+and the question. The workspace looks a key up first, so the provider is
+the one picked. That lookup does not cover a model an admin added, and the
+workspace then answers "no such model". Only then the app reads the list
+and asks once more by the provider's id, and only when the list holds the
+key and shows the id for one provider (`ModelCatalog::bare_id_of`). A
+skill turn keeps that name for its later rounds. An id two providers list
+is never asked for in place of a key: the refusal stands. The same change
+lets a model whose id holds a colon answer at all, because the middle of
+its key is not its id.
+
+A question to the consultant with a chosen place is stricter still. The
+workspace's operator can point an id at another model, and no list shows
+that. Such a question is asked by its key and under no other name; when the
+workspace does not know the key, the card says that the model is not
+available.
+
+What the app cannot see is a model the workspace holds but does not list.
+The whole of this belongs in the workspace: a key should be looked up among
+all its models, not only the ones it shipped with. Noted for the owner.
+
+A fourth look was at the note under the question, "Nothing from this
+project is sent". The app sent nothing, but a workspace whose operator
+turned context on searches the account's files for every call that names
+no knowledge folder, and adds the passages it finds to what the model
+reads. A project turn names its folder, so only the question was open to
+this. It now tells the workspace to add nothing of its own
+(`x-synaplan-context: off`, `consultant::question_turn`). The workspace
+reads that word before it searches, and then adds nothing.
+
+A fifth look, from the review of the step after this one, was at the
+thinking level in an answer. The model is told to leave the level empty
+when none should be set, and the app read an empty level as no word at all:
+the level of the rules came back. An empty level now takes the team's
+level away. A team shown without a level says so with the next question,
+so the rules do not bring it in again behind the person. A reply that says
+nothing about the level, or names one the Chat model does not take, leaves
+the level that was there, as before. `cargo test -p synaplan-core` is at
+369 tests with this.
+
+Not walked in the window: nothing on screen changes. Held by tests against
+a scripted workspace: the key alone when it is known; the id after a
+refusal when one provider lists it; the refusal when two do, when the model
+is gone, when the list does not come, when the id is refused too, and when
+the turn was promised to one provider; and the later rounds of a skill
+turn. Held by tests of the headers: every question carries the word,
+whatever the answers are, and a project turn does not.
+
+Commands at the head of this step: `npx vitest run` 436 tests in 52 files;
+`cargo test -p synaplan-core` 368 tests; `cargo clippy --workspace
+--all-targets -- -D warnings`; `make guard-no-shell`.
