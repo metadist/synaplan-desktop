@@ -174,7 +174,9 @@ lists a mock model, and streams a short chat reply.
 See [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) for the dev loop and
 [`docs/PLATFORMS.md`](docs/PLATFORMS.md) for per-OS build prerequisites.
 
-Run the full local gate (mirrors CI) before every commit:
+Before a push, run the quick checks of what you changed (`AGENTS.md`, "Before
+the push"). **All Checks Passed** on the pull request is the full run. The
+whole local mirror of CI, for a wide run before a risky push:
 
 ```bash
 make ci-local

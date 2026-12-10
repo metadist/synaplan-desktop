@@ -44,8 +44,9 @@ treat it as load-bearing, not a detail.
 | Anything OS-specific (paths, secret store, later path confinement) | **only** `src-tauri/synaplan-core/src/platform/`. |
 | User-facing text | all five locales in `src/i18n/` (a test enforces key parity). |
 
-**The loop that keeps you safe:** small change → `make ci-local` → commit on a
-branch → PR. Green locally ⇒ green CI.
+**The loop that keeps you safe:** small change → the quick checks of what you
+changed → commit on a branch → one push → PR. **All Checks Passed** on the pull
+request is the one full run.
 
 ## Working with an AI assistant (vibe coding)
 
@@ -55,8 +56,10 @@ reviewable:
 - **Small, reviewable steps.** One concern per PR — the plan is already sliced
   into `DC*` steps, so follow them. Don't let an assistant rewrite half the app
   in one commit.
-- **The gate is the proof.** Always run `make ci-local` before committing; if the
-  assistant says "done", that's what confirms it. Never commit red.
+- **CI is the proof.** Write the change the way CI expects it, run the quick
+  checks of what you changed (see "Before the push"), and push once. If the
+  assistant says "done", a green **All Checks Passed** on that head is what
+  confirms it. Never merge red or pending.
 - **Don't invent the server contract.** Pairing / job / messages shapes are fixed
   by the `synaplan` server. The frozen fixtures in
   `tests/fixtures/desktop-contract/` are the source of truth — conform to them,
@@ -97,10 +100,10 @@ it let admins push straight to `main`.
 | `ReviewCode` | One approving review. Stale reviews are dismissed, and review threads must be resolved. | Organisation admins, and the repository maintain and admin roles |
 | `RequiredWorkflows` | The **All Checks Passed** job is green, on a branch that is up to date with `main`. | Nobody |
 
-A green local `make ci-local` is not a merge. The pull request's **All Checks
-Passed** job is the merge gate: lint and types, the no-shell guard, unit tests
-on Windows, macOS, and Linux, and a debug build on all three. Do not rename
-that job. Do not turn the ruleset off to land a red pull request.
+The pull request's **All Checks Passed** job is the merge gate and the one
+full run: lint and types, the no-shell guard, unit tests on Windows, macOS,
+and Linux, and a debug build on all three. Do not rename that job. Do not turn
+the ruleset off to land a red pull request.
 
 A release tag (`v*`) or a manual release run builds installers only when the
 commit is already on `main` and the latest CI run for that push to `main`
@@ -111,9 +114,40 @@ does not publish a release.
 gh api repos/metadist/synaplan-desktop/rulesets --jq '.[] | {id, name, enforcement}'
 ```
 
-### The pre-commit gate — `make ci-local`
+### Before the push — quick checks; CI is the full run
 
-`make ci-local` is the gate and mirrors CI 1:1 (green locally ⇒ green CI). It runs:
+Do not run the whole suite locally and then wait for it again on GitHub. Write
+the change so CI passes the first time, check what you changed, and push once:
+code, tests, and docs together. Every push starts CI and the Copilot review
+again.
+
+Before the push, run only what takes seconds and is aimed at what you changed.
+The npm and `make` commands run in the repository root. The Rust workspace is
+in `src-tauri/`: a `cargo` command runs there (`cd src-tauri && cargo …`), or
+through its `make` target from the root.
+
+- Formatting and lints of the touched files: `npx prettier --check <files>`
+  and `npx eslint <files>`; for Rust `make rust-fmt`
+  (`cargo fmt --all --check`) and, in `src-tauri/`,
+  `cargo clippy --workspace --all-targets -- -D warnings`.
+- Types when a `.ts` or `.vue` file changed: `npm run type-check`.
+- The tests of the touched code: `npx vitest run <spec files>`, or the whole
+  Vitest suite, which takes seconds; `make rust-test`
+  (`cargo test -p synaplan-core`) when the core changed.
+- `make guard-no-shell` when Rust or a script changed.
+- A new or changed text: all five locale files, in the same commit. Grep the
+  unit tests and the demo scenarios for every text, test id, and event name
+  you changed. A stale one shows up only in CI otherwise.
+- Read the diff the way the reviewer will: the edge cases of a new rule, a
+  test that still expects the old value. Each finding costs another round of
+  CI and review.
+
+A red check on GitHub is reproduced with the narrowest command that shows it,
+fixed on the same branch, and pushed once.
+
+`make ci-local` stays for a wide run before a risky push, such as a refactor
+across many files or a change to the build. It mirrors CI and runs, with the
+`cargo` steps in `src-tauri/`:
 
 | Step | Checks |
 | ---- | ------ |
@@ -200,7 +234,8 @@ Windows/macOS to push-only — never the tests.
   **never** committed.
 - Copy the Synaplan Vue SPA into this repo or add a Claude Code dependency.
 - Add a `#[cfg(target_os)]` path/secret branch outside `platform/`.
-- Skip the pre-commit gate.
+- Push without the quick checks of what you changed, or call a pull request
+  ready while **All Checks Passed** is red or pending on its head.
 
 ## Detailed documentation
 
