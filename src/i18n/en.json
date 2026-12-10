@@ -95,7 +95,7 @@
     "consentNotNow": "Not now",
     "open": "Open",
     "newChat": "New chat",
-    "answerTruncated": "The answer was cut off. Ask to continue.",
+    "answerTruncated": "The answer was cut off.",
     "activity": {
       "thinking": "Working on your answer…",
       "web": "Searching the web for current results…",
@@ -141,6 +141,7 @@
       "stopped": "stopped",
       "turnStopped": "Stopped",
       "turnFailed": "Did not finish",
+      "turnCut": "Cut off",
       "notWorked": "Did not work: {count}",
       "working": "Working on it",
       "seconds": "{seconds} s",
@@ -305,6 +306,8 @@
     "sourceOpen": "Open {site} in the browser",
     "next": {
       "label": "What next",
+      "continue": "Continue",
+      "continueText": "Continue exactly where you stopped. Do not repeat what you already wrote.",
       "again": "Ask again",
       "againHint": "Removes this answer and asks the same question again",
       "shorter": "Shorter",

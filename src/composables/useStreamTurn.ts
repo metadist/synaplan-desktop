@@ -125,6 +125,19 @@ export function useStreamTurn(deps: StreamTurnDeps) {
     void deps.scrollToBottom()
   }
 
+  /**
+   * The model ran out of room and the answer is cut off. The answer remembers
+   * that; its receipt and the row under it say so and offer to continue.
+   * Nothing is written into the answer itself, which goes back to the model
+   * with the next question.
+   */
+  function applyTruncated(): void {
+    if (deps.clock.streamTurn !== deps.clock.turnSeq || !deps.sending.value) {
+      return
+    }
+    currentAssistant().outcome = 'cut'
+  }
+
   /** One step of the running turn: into the list of the answer it belongs to. */
   function applyStep(event: api.TurnStepEvent): void {
     if (deps.clock.streamTurn !== deps.clock.turnSeq || !deps.sending.value) {
@@ -460,7 +473,7 @@ export function useStreamTurn(deps: StreamTurnDeps) {
       await api.onTurnStep((event) => applyStep(event)),
       await api.onTurnThinking((text) => applyThinking(text)),
       await api.onTurnSite((view) => applySite(view)),
-      await api.onChatTruncated(() => appendAssistantText(`\n\n${t('chat.answerTruncated')}`)),
+      await api.onChatTruncated(() => applyTruncated()),
       await api.onChatDone(() => finishTurn()),
       await api.onChatError((error) => onStreamError(error)),
     ]

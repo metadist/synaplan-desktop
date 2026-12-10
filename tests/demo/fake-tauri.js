@@ -271,6 +271,11 @@
           outFiles.set(projectId, list)
         }
         await turnWait(180)
+      } else if (ev.kind === 'cut') {
+        // The model ran out of room. Only a chat turn reports that.
+        if (!agent) {
+          emit('chat://truncated', null)
+        }
       } else if (ev.kind === 'text') {
         startAnswer()
         if (agent) {

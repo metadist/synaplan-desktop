@@ -95,7 +95,7 @@
     "consentNotNow": "Pas maintenant",
     "open": "Ouvrir",
     "newChat": "Nouvelle discussion",
-    "answerTruncated": "La réponse a été coupée. Demandez à continuer.",
+    "answerTruncated": "La réponse a été coupée.",
     "activity": {
       "thinking": "Préparation de votre réponse…",
       "web": "Recherche de résultats récents sur le Web…",
@@ -141,6 +141,7 @@
       "stopped": "arrêté",
       "turnStopped": "Arrêté",
       "turnFailed": "Non terminé",
+      "turnCut": "Coupée",
       "notWorked": "Sans succès : {count}",
       "working": "En cours",
       "seconds": "{seconds} s",
@@ -305,6 +306,8 @@
     "sourceOpen": "Ouvrir {site} dans le navigateur",
     "next": {
       "label": "Et ensuite",
+      "continue": "Continuer",
+      "continueText": "Continuez exactement là où vous vous êtes arrêté. Ne répétez pas ce que vous avez déjà écrit.",
       "again": "Redemander",
       "againHint": "Retire cette réponse et repose la même question",
       "shorter": "Plus court",

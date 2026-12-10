@@ -5,13 +5,16 @@ import { useI18n } from 'vue-i18n'
 /**
  * Under the last answer: ask the same question again, or take the answer one
  * step further with a short request. A request goes out as the person's next
- * message, in the language of the window.
+ * message, in the language of the window. An answer that was cut off says so
+ * here and offers to continue first.
  */
 const props = defineProps<{
   /** The turn ran to its end, so there is an answer to build on. */
   complete: boolean
   /** The project searches the web, so an answer can be checked there. */
   webOn?: boolean
+  /** The model ran out of room: the answer stops in the middle. */
+  cut?: boolean
 }>()
 const emit = defineEmits<{ next: [text: string | null] }>()
 
@@ -35,6 +38,19 @@ const requests = computed(() => {
 
 <template>
   <div class="next" role="group" :aria-label="t('chat.next.label')" data-testid="chat-next">
+    <span v-if="cut" class="next-note" data-testid="chat-next-cut">
+      {{ t('chat.answerTruncated') }}
+    </span>
+    <button
+      v-if="cut"
+      class="next-step first"
+      type="button"
+      :title="t('chat.next.continueText')"
+      data-testid="chat-next-continue"
+      @click="emit('next', t('chat.next.continueText'))"
+    >
+      {{ t('chat.next.continue') }} →
+    </button>
     <button
       class="next-step"
       type="button"
@@ -62,6 +78,7 @@ const requests = computed(() => {
 .next {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0.35rem;
 }
 
@@ -80,8 +97,16 @@ const requests = computed(() => {
 }
 
 .next-step:hover,
-.next-step:focus-visible {
+.next-step:focus-visible,
+.next-step.first {
   border-color: var(--accent);
   color: var(--accent);
+}
+
+.next-note {
+  align-self: center;
+  margin-inline-end: 0.2rem;
+  font-size: 0.76rem;
+  color: var(--txt-secondary);
 }
 </style>

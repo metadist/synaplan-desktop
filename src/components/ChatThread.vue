@@ -278,6 +278,7 @@ defineExpose({ scrollToBottom })
     <NextSteps
       v-if="nextStepsAt >= 0"
       :complete="!messages[nextStepsAt].outcome"
+      :cut="messages[nextStepsAt].outcome === 'cut'"
       :web-on="webOn"
       @next="emit('next', $event)"
     />

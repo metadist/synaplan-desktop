@@ -140,12 +140,15 @@ const receipt = computed(() => {
     parts.push(t('chat.steps.turnStopped'))
   } else if (props.outcome === 'failed') {
     parts.push(t('chat.steps.turnFailed'))
+  } else if (props.outcome === 'cut') {
+    parts.push(t('chat.steps.turnCut'))
   }
   return parts.join(' · ')
 })
 /** The mark of the whole turn: stopped, something did not work, or all well. */
 const turnMark = computed<StepStatus>(() => {
-  if (props.outcome === 'stopped') {
+  // A cut answer is no failure: like a stopped one, it is not whole.
+  if (props.outcome === 'stopped' || props.outcome === 'cut') {
     return 'stopped'
   }
   const failed = props.outcome === 'failed' || props.steps.some((step) => step.status === 'error')
