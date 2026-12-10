@@ -1126,12 +1126,41 @@ fn animated_address(tag: &Tag) -> Option<String> {
     ADDRESSES.contains(&plain.as_str()).then_some(named)
 }
 
+/// The types under which a browser runs a `<script>`, as the HTML standard
+/// lists them (its "JavaScript MIME type essence" strings). The old ones
+/// count: tried in Chromium, Firefox and WebKit, `text/javascript1.5` and
+/// `text/livescript` run like `text/javascript`.
+const SCRIPT_TYPES: &[&str] = &[
+    "application/ecmascript",
+    "application/javascript",
+    "application/x-ecmascript",
+    "application/x-javascript",
+    "text/ecmascript",
+    "text/javascript",
+    "text/javascript1.0",
+    "text/javascript1.1",
+    "text/javascript1.2",
+    "text/javascript1.3",
+    "text/javascript1.4",
+    "text/javascript1.5",
+    "text/jscript",
+    "text/livescript",
+    "text/x-ecmascript",
+    "text/x-javascript",
+];
+
 /// Only script is read as script. A data block (`application/ld+json`, a
-/// template) is text the browser does not run.
+/// template) is text the browser does not run, and so is a type with a
+/// parameter (`text/javascript; charset=utf-8`): no browser runs that.
+///
+/// A page gets the line that runs script by this reading, so it must miss
+/// nothing a browser runs. It names every type of the standard, and any
+/// other that ends like one: that is more than a browser runs, never less.
 fn is_script_type(kind: Option<&str>) -> bool {
     let kind = kind.unwrap_or("").trim().to_ascii_lowercase();
     kind.is_empty()
         || kind == "module"
+        || SCRIPT_TYPES.contains(&kind.as_str())
         || kind.ends_with("javascript")
         || kind.ends_with("ecmascript")
         || kind.ends_with("jscript")
@@ -2220,6 +2249,10 @@ tps://split.example/x.png">
             "<button onclick=\"go()\">go</button>",
             "<a href=\"javascript:go()\">go</a>",
             "<svg><script>go()</script></svg>",
+            // Old names of script that a browser still runs.
+            "<script type=\"text/javascript1.5\">go()</script>",
+            "<script type=\" Text/LiveScript \">go()</script>",
+            "<script language=\"JavaScript1.2\">go()</script>",
         ] {
             let html = format!("<!doctype html><html><body>{body}</body></html>");
             let sealed = seal_page(&html);
@@ -2231,10 +2264,13 @@ tps://split.example/x.png">
             assert!(is_sealed(&sealed), "{body}");
             assert_eq!(seal_page(&sealed), sealed, "{body}");
         }
-        // A block of data and a word in the text are no script.
+        // A block of data and a word in the text are no script, and neither
+        // is a type no browser runs.
         for body in [
             "<script type=\"application/ld+json\">{\"@context\": \"https://schema.org\"}</script>",
             "<p>onclick and javascript: are words here</p>",
+            "<script type=\"text/javascript; charset=utf-8\">go()</script>",
+            "<script type=\"text/vbscript\">go()</script>",
         ] {
             let html = format!("<!doctype html><html><body>{body}</body></html>");
             let sealed = seal_page(&html);
@@ -2252,6 +2288,29 @@ onload=\"go()\"><p>x</p>",
         );
         assert_eq!(sealed, format!("<!doctype html>{plain}<p>x</p>"));
         assert!(is_sealed(&sealed));
+    }
+
+    #[test]
+    fn every_type_a_browser_runs_is_read_as_script() {
+        for kind in SCRIPT_TYPES {
+            assert!(is_script_type(Some(kind)), "{kind}");
+            assert!(is_script_type(Some(&kind.to_ascii_uppercase())), "{kind}");
+            assert!(!is_module_type(Some(kind)), "{kind}");
+        }
+        assert_eq!(SCRIPT_TYPES.len(), 16);
+        for kind in [None, Some(""), Some("  "), Some("module"), Some(" Module ")] {
+            assert!(is_script_type(kind), "{kind:?}");
+        }
+        for kind in [
+            "application/ld+json",
+            "text/template",
+            "text/vbscript",
+            "importmap",
+            "text/javascript; charset=utf-8",
+            "text/javascript1.6",
+        ] {
+            assert!(!is_script_type(Some(kind)), "{kind}");
+        }
     }
 
     #[test]

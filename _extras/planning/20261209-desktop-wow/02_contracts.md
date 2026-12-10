@@ -422,7 +422,12 @@ said under the seal ("The line of a page with script").
    follows it, and the references are made of such links.
 
    **Script is named, not read.** A `<script>` element, an `on…` attribute
-   and a `javascript:` address put the file on `script`. What the script
+   and a `javascript:` address put the file on `script`. A `<script>` counts
+   under every type a browser runs: none, a module, and each script type of
+   the HTML standard, the old ones included (`text/javascript1.5` and
+   `text/livescript` run in Chromium, Firefox and WebKit). A type with a
+   parameter (`text/javascript; charset=utf-8`) runs in none of them and is
+   a block of data, like `application/ld+json`. What the script
    says is not read: no reading of it can tell where it would send the
    browser (`location.replace('https:' + '/' + '/…')`). Script is the
    person's to ask for, so `script` keeps no site shut and nothing of it
