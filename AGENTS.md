@@ -44,9 +44,9 @@ treat it as load-bearing, not a detail.
 | Anything OS-specific (paths, secret store, later path confinement) | **only** `src-tauri/synaplan-core/src/platform/`. |
 | User-facing text | all five locales in `src/i18n/` (a test enforces key parity). |
 
-**The loop that keeps you safe:** small change → the quick checks of what you
-changed → commit on a branch → one push → PR. **All Checks Passed** on the pull
-request is the one full run.
+**The loop that keeps you safe:** small change → formatting and lints of what
+you changed → commit on a branch → one push → PR. **All Checks Passed** on the
+pull request is the one full run, and the only place the tests run.
 
 ## Working with an AI assistant (vibe coding)
 
@@ -56,8 +56,8 @@ reviewable:
 - **Small, reviewable steps.** One concern per PR — the plan is already sliced
   into `DC*` steps, so follow them. Don't let an assistant rewrite half the app
   in one commit.
-- **CI is the proof.** Write the change the way CI expects it, run the quick
-  checks of what you changed (see "Before the push"), and push once. If the
+- **CI is the proof.** Write the change the way CI expects it, run formatting
+  and lints on what you changed (see "Before the push"), and push once. If the
   assistant says "done", a green **All Checks Passed** on that head is what
   confirms it. Never merge red or pending.
 - **Don't invent the server contract.** Pairing / job / messages shapes are fixed
@@ -114,27 +114,28 @@ does not publish a release.
 gh api repos/metadist/synaplan-desktop/rulesets --jq '.[] | {id, name, enforcement}'
 ```
 
-### Before the push — quick checks; CI is the full run
+### Before the push — formatting and lints; CI runs the tests
 
-Do not run the whole suite locally and then wait for it again on GitHub. Write
-the change so CI passes the first time, check what you changed, and push once:
-code, tests, and docs together. Every push starts CI and the Copilot review
-again.
+Locally, only formatting and lints run. The tests and the builds run once, on
+GitHub: **All Checks Passed** is the final gate. Do not run a test suite
+locally and then wait for it again there. Write the change so CI passes the
+first time, and push once: code, tests, and docs together. Every push starts
+CI and the Copilot review again.
 
-Before the push, run only what takes seconds and is aimed at what you changed.
-The npm and `make` commands run in the repository root. The Rust workspace is
-in `src-tauri/`: a `cargo` command runs there (`cd src-tauri && cargo …`), or
-through its `make` target from the root.
+Before the push, on what you changed. The npm and `make` commands run in the
+repository root. The Rust workspace is in `src-tauri/`: a `cargo` command runs
+there (`cd src-tauri && cargo …`), or through its `make` target from the root.
 
-- Formatting and lints of the touched files: `npx prettier --check <files>`
-  and `npx eslint <files>`; for Rust `make rust-fmt`
-  (`cargo fmt --all --check`) and, in `src-tauri/`,
-  `cargo clippy --workspace --all-targets -- -D warnings`.
-- Types when a `.ts` or `.vue` file changed: `npm run type-check`.
-- The tests of the touched code: `npx vitest run <spec files>`, or the whole
-  Vitest suite, which takes seconds; `make rust-test`
-  (`cargo test -p synaplan-core`) when the core changed.
-- `make guard-no-shell` when Rust or a script changed.
+- Formatting: `npx prettier --check <files>`; for Rust `make rust-fmt`
+  (`cargo fmt --all --check`).
+- Lints: `npx eslint <files>`; for Rust, in `src-tauri/`,
+  `cargo clippy --workspace --all-targets -- -D warnings`. A lint reads the
+  code and runs none of it, so these two count as lints as well:
+  `npm run type-check` when a `.ts` or `.vue` file changed, and
+  `make guard-no-shell` when Rust or a script changed.
+- No test run and no build: not Vitest, not `cargo test`, not `npm run build`.
+  A new or changed test is written with the same care as the code, and CI is
+  where it runs first.
 - A new or changed text: all five locale files, in the same commit. Grep the
   unit tests and the demo scenarios for every text, test id, and event name
   you changed. A stale one shows up only in CI otherwise.
@@ -142,12 +143,13 @@ through its `make` target from the root.
   test that still expects the old value. Each finding costs another round of
   CI and review.
 
-A red check on GitHub is reproduced with the narrowest command that shows it,
-fixed on the same branch, and pushed once.
+A red check on GitHub is the one case for a test run at home: reproduce it
+with the narrowest command that shows it, fix it on the same branch, and push
+once.
 
-`make ci-local` stays for a wide run before a risky push, such as a refactor
-across many files or a change to the build. It mirrors CI and runs, with the
-`cargo` steps in `src-tauri/`:
+`make ci-local` is no part of the routine. It mirrors CI, for a red run that
+the narrow command does not reproduce, and runs, with the `cargo` steps in
+`src-tauri/`:
 
 | Step | Checks |
 | ---- | ------ |
@@ -234,8 +236,8 @@ Windows/macOS to push-only — never the tests.
   **never** committed.
 - Copy the Synaplan Vue SPA into this repo or add a Claude Code dependency.
 - Add a `#[cfg(target_os)]` path/secret branch outside `platform/`.
-- Push without the quick checks of what you changed, or call a pull request
-  ready while **All Checks Passed** is red or pending on its head.
+- Push without formatting and lints of what you changed, or call a pull
+  request ready while **All Checks Passed** is red or pending on its head.
 
 ## Detailed documentation
 

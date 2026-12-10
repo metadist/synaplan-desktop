@@ -152,10 +152,10 @@ truth stays in the Synaplan repo.
 
 ## The gate
 
-**All Checks Passed** on the pull request is the gate and the one full run.
-Before a push, run the quick checks of what you changed (`AGENTS.md`, "Before
-the push"). The whole local mirror of CI is for a wide run before a risky
-push:
+**All Checks Passed** on the pull request is the final gate and the one full
+run. Before a push, run formatting and lints on what you changed (`AGENTS.md`,
+"Before the push"); the tests and the builds run on GitHub. The whole local
+mirror of CI is for a red run that a narrow command does not reproduce:
 
 ```bash
 make ci-local

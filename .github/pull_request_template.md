@@ -14,7 +14,7 @@
 
 ## Checklist
 
-- [ ] The quick checks of what changed ran before the push (`AGENTS.md`, "Before the push"); **All Checks Passed** is the full run.
+- [ ] Formatting and lints of what changed ran before the push (`AGENTS.md`, "Before the push"); the tests run in CI, and **All Checks Passed** is the final gate.
 - [ ] Any user-facing string is in **all five** locales (`en/de/es/fr/tr`) in this PR.
 - [ ] No secrets, API keys, keychain dumps, or pairing codes in the diff.
 - [ ] No new `#[cfg(target_os)]` path/secret branch outside `synaplan-core/src/platform/`.

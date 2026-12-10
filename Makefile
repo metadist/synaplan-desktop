@@ -57,5 +57,5 @@ icons: ## Regenerate app icons from src-tauri/icons/source.png
 mock-server: ## Run the offline Synaplan mock server (http://localhost:8788)
 	npm run mock-server
 
-ci-local: lint type-check test guard-no-shell rust-fmt rust-lint rust-test build ## Full local gate (mirrors CI; green here => green CI)
+ci-local: lint type-check test guard-no-shell rust-fmt rust-lint rust-test build ## Local mirror of CI, to reproduce a red run (the gate is All Checks Passed on GitHub)
 	@echo "ci-local: all checks passed"
