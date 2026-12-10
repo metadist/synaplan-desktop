@@ -1006,9 +1006,9 @@
     "placeholder": "Was soll recherchiert werden?",
     "depthQuestion": "Wie gründlich?",
     "depth": {
-      "quick": "Kurz · etwa {minutes} Min.",
-      "standard": "Standard · etwa {minutes} Min.",
-      "thorough": "Gründlich · etwa {minutes} Min."
+      "quick": "Kurz · ca. {minutes} Min.",
+      "standard": "Standard · ca. {minutes} Min.",
+      "thorough": "Gründlich · ca. {minutes} Min."
     },
     "sources": "Quellen",
     "web": "Web",

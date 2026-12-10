@@ -402,6 +402,17 @@ export function applyResearchState(ui: ResearchUi, state: ResearchStateBody): Re
   return next
 }
 
+/** Shown under the chat box while Research is on and no run is in progress. */
+export interface ResearchDraft {
+  depths: string[]
+  webAvailable: boolean
+  filesReady: number
+  thoroughBusy: boolean
+  standardLeft: number | null
+  thoroughLeft: number | null
+  busy: boolean
+}
+
 /** A reason key, or null when Start research can run. */
 export function researchStartBlock(input: {
   question: string

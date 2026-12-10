@@ -35,6 +35,11 @@ const props = defineProps<{
   showActivity: boolean
   activityPhase: ActivityPhase
   streamingReply: boolean
+  /**
+   * When this chat holds a research run, the moment it started. The run is
+   * drawn in the same list, before every later message.
+   */
+  researchAt?: string
 }>()
 
 const emit = defineEmits<{
@@ -68,6 +73,19 @@ function isLiveTurn(index: number): boolean {
  * The answer the row of next steps stands under: the last message, once no
  * turn runs, when it is an answer with words to a question of the person.
  */
+/** Where the research run sits in this list: before the first later message. */
+const researchIndex = computed(() => {
+  const at = Date.parse(props.researchAt ?? '')
+  if (!props.researchAt || Number.isNaN(at)) {
+    return props.messages.length
+  }
+  const index = props.messages.findIndex((message) => {
+    const created = Date.parse(message.createdAt ?? '')
+    return !Number.isNaN(created) && created > at
+  })
+  return index === -1 ? props.messages.length : index
+})
+
 const nextStepsAt = computed(() => {
   const at = props.messages.length - 1
   const answer = props.messages[at]
@@ -169,140 +187,147 @@ defineExpose({ scrollToBottom })
       @purpose="emit('purpose', $event)"
     />
 
-    <div
-      v-for="(m, i) in messages"
-      :key="i"
-      class="msg"
-      :class="[m.role, { changing: editing && (i === editAt || i === editAt + 1) }]"
-    >
-      <div class="msg-role muted">
-        {{ m.role === 'user' ? t('chat.you') : t('chat.assistant') }}
+    <template v-for="(m, i) in messages" :key="i">
+      <div v-if="i === researchIndex" class="research-in-thread">
+        <slot name="research" />
       </div>
+      <div
+        class="msg"
+        :class="[m.role, { changing: editing && (i === editAt || i === editAt + 1) }]"
+      >
+        <div class="msg-role muted">
+          {{ m.role === 'user' ? t('chat.you') : t('chat.assistant') }}
+        </div>
 
-      <!-- While the turn runs its steps lead; afterwards they fold under the answer. -->
-      <TurnSteps
-        v-if="m.steps?.length && isLiveTurn(i)"
-        :steps="m.steps"
-        :thinking="m.thinking"
-        live
-      />
+        <!-- While the turn runs its steps lead; afterwards they fold under the answer. -->
+        <TurnSteps
+          v-if="m.steps?.length && isLiveTurn(i)"
+          :steps="m.steps"
+          :thinking="m.thinking"
+          live
+        />
 
-      <div v-if="m.role === 'assistant' && (m.content || !m.steps?.length)" class="msg-body">
-        <MessageText :content="m.content" @failed="emit('failed', $event)" />
-        <div v-if="m.content" class="msg-actions">
-          <button class="copy" type="button" @click="copyMessage(i, m.content)">
-            {{ copiedIndex === i ? t('chat.copied') : t('chat.copy') }}
-          </button>
-          <button
-            v-if="m.noteName"
-            class="copy kept"
-            type="button"
-            :data-testid="`msg-kept-${i}`"
-            @click="emit('openNote', m.noteName)"
-          >
-            {{ t('chat.kept') }}
-          </button>
+        <div v-if="m.role === 'assistant' && (m.content || !m.steps?.length)" class="msg-body">
+          <MessageText :content="m.content" @failed="emit('failed', $event)" />
+          <div v-if="m.content" class="msg-actions">
+            <button class="copy" type="button" @click="copyMessage(i, m.content)">
+              {{ copiedIndex === i ? t('chat.copied') : t('chat.copy') }}
+            </button>
+            <button
+              v-if="m.noteName"
+              class="copy kept"
+              type="button"
+              :data-testid="`msg-kept-${i}`"
+              @click="emit('openNote', m.noteName)"
+            >
+              {{ t('chat.kept') }}
+            </button>
+            <button
+              v-else
+              class="copy"
+              type="button"
+              :data-testid="`msg-keep-${i}`"
+              @click="emit('keep', i)"
+            >
+              {{ t('chat.keep') }}
+            </button>
+          </div>
+        </div>
+        <div v-else-if="m.role === 'user'" class="msg-body">{{ m.content }}</div>
+        <div v-if="i === editAt" class="msg-actions">
+          <span v-if="editing" class="changing-note" data-testid="chat-edit-note">
+            {{ t('chat.edit.note') }}
+          </span>
           <button
             v-else
             class="copy"
             type="button"
-            :data-testid="`msg-keep-${i}`"
-            @click="emit('keep', i)"
+            :title="t('chat.edit.hint')"
+            data-testid="chat-edit-last"
+            @click="emit('edit')"
           >
-            {{ t('chat.keep') }}
+            ✎ {{ t('chat.edit.action') }}
           </button>
         </div>
-      </div>
-      <div v-else-if="m.role === 'user'" class="msg-body">{{ m.content }}</div>
-      <div v-if="i === editAt" class="msg-actions">
-        <span v-if="editing" class="changing-note" data-testid="chat-edit-note">
-          {{ t('chat.edit.note') }}
-        </span>
-        <button
-          v-else
-          class="copy"
-          type="button"
-          :title="t('chat.edit.hint')"
-          data-testid="chat-edit-last"
-          @click="emit('edit')"
-        >
-          ✎ {{ t('chat.edit.action') }}
-        </button>
-      </div>
 
-      <SourceChips
-        v-if="m.role === 'assistant' && !isLiveTurn(i)"
-        :content="m.content"
-        @failed="emit('failed', $event)"
-      />
+        <SourceChips
+          v-if="m.role === 'assistant' && !isLiveTurn(i)"
+          :content="m.content"
+          @failed="emit('failed', $event)"
+        />
 
-      <TurnSteps
-        v-if="m.steps?.length && !isLiveTurn(i)"
-        :steps="m.steps"
-        :model="m.model"
-        :elapsed-ms="m.elapsedMs"
-        :outcome="m.outcome"
-      />
+        <TurnSteps
+          v-if="m.steps?.length && !isLiveTurn(i)"
+          :steps="m.steps"
+          :model="m.model"
+          :elapsed-ms="m.elapsedMs"
+          :outcome="m.outcome"
+        />
 
-      <div v-if="m.artifacts && m.artifacts.length" class="artifacts">
-        <div class="artifacts-label muted">{{ t('chat.created') }}</div>
-        <template v-for="(a, ai) in m.artifacts" :key="ai">
-          <SiteCard
-            v-if="a.kind === 'site'"
-            :path="a.path"
-            :name="a.name"
-            :index="ai"
-            @failed="emit('failed', $event)"
-          />
-          <div
-            v-else
-            class="artifact-card"
-            :class="{ 'artifact-page-card': a.kind === 'page' }"
-            :title="t('chat.open')"
-            @click="openArtifact(a)"
-          >
-            <PagePreview v-if="a.kind === 'page'" :path="a.path" :name="a.name" />
-            <img
-              v-if="a.kind === 'image' && previewSrc(a)"
-              :src="previewSrc(a)"
-              :alt="a.name"
-              class="artifact-image"
+        <div v-if="m.artifacts && m.artifacts.length" class="artifacts">
+          <div class="artifacts-label muted">{{ t('chat.created') }}</div>
+          <template v-for="(a, ai) in m.artifacts" :key="ai">
+            <SiteCard
+              v-if="a.kind === 'site'"
+              :path="a.path"
+              :name="a.name"
+              :index="ai"
+              @failed="emit('failed', $event)"
             />
-            <audio
-              v-else-if="a.kind === 'audio' && previewSrc(a)"
-              :src="previewSrc(a)"
-              class="artifact-audio"
-              controls
-              @click.stop
-            />
-            <video
-              v-else-if="a.kind === 'video' && previewSrc(a)"
-              :src="previewSrc(a)"
-              class="artifact-video"
-              controls
-              @click.stop
-            />
-            <span v-else class="artifact-icon" aria-hidden="true">📄</span>
-            <span class="artifact-name">{{ a.name }}</span>
-            <button
-              v-if="a.kind === 'page'"
-              class="btn-link artifact-reveal"
-              type="button"
-              :data-testid="`artifact-open-${ai}`"
-              @click.stop="openArtifact(a)"
+            <div
+              v-else
+              class="artifact-card"
+              :class="{ 'artifact-page-card': a.kind === 'page' }"
+              :title="t('chat.open')"
+              @click="openArtifact(a)"
             >
-              {{ t('chat.open') }}
-            </button>
-            <button
-              class="btn-link artifact-reveal"
-              type="button"
-              @click.stop="revealFolder(a.path)"
-            >
-              {{ t('chat.reveal') }}
-            </button>
-          </div>
-        </template>
+              <PagePreview v-if="a.kind === 'page'" :path="a.path" :name="a.name" />
+              <img
+                v-if="a.kind === 'image' && previewSrc(a)"
+                :src="previewSrc(a)"
+                :alt="a.name"
+                class="artifact-image"
+              />
+              <audio
+                v-else-if="a.kind === 'audio' && previewSrc(a)"
+                :src="previewSrc(a)"
+                class="artifact-audio"
+                controls
+                @click.stop
+              />
+              <video
+                v-else-if="a.kind === 'video' && previewSrc(a)"
+                :src="previewSrc(a)"
+                class="artifact-video"
+                controls
+                @click.stop
+              />
+              <span v-else class="artifact-icon" aria-hidden="true">📄</span>
+              <span class="artifact-name">{{ a.name }}</span>
+              <button
+                v-if="a.kind === 'page'"
+                class="btn-link artifact-reveal"
+                type="button"
+                :data-testid="`artifact-open-${ai}`"
+                @click.stop="openArtifact(a)"
+              >
+                {{ t('chat.open') }}
+              </button>
+              <button
+                class="btn-link artifact-reveal"
+                type="button"
+                @click.stop="revealFolder(a.path)"
+              >
+                {{ t('chat.reveal') }}
+              </button>
+            </div>
+          </template>
+        </div>
       </div>
+    </template>
+
+    <div v-if="researchIndex === messages.length" class="research-in-thread">
+      <slot name="research" />
     </div>
 
     <div v-if="showActivity" class="msg assistant" data-testid="chat-working">
@@ -352,6 +377,22 @@ defineExpose({ scrollToBottom })
   flex-direction: column;
   gap: 0.3rem;
   max-width: 82%;
+}
+
+/* The research run is one more entry in this list, not a second pane. */
+.research-in-thread {
+  align-self: stretch;
+  max-width: 100%;
+}
+
+.research-in-thread :deep(.research-slot) {
+  max-height: none;
+  overflow: visible;
+}
+
+.research-in-thread :deep(.card),
+.research-in-thread :deep(.report) {
+  margin: 0;
 }
 
 .jump-latest {

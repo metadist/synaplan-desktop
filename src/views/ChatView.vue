@@ -11,6 +11,7 @@ import { useErrorText } from '@/composables/useErrorText'
 import { useProjectName } from '@/composables/useProjectName'
 import { turnNeedsFileTools } from '@/lib/turnRouting'
 import { firstGap, withStarter } from '@/lib/purposes'
+import { useResearchComposer } from '@/composables/useResearchComposer'
 import { useChatActivity, type RetryAttempt, type UiMessage } from '@/composables/useChatActivity'
 import { useChatSession } from '@/composables/useChatSession'
 import { createTurnClock, useStreamTurn } from '@/composables/useStreamTurn'
@@ -55,7 +56,6 @@ const composerDrafts = new Map<string, string>()
 /** True when Agents handed us a starter — send as a skill turn even if tiles are still loading. */
 const pendingAgent = ref(false)
 const researchAvailable = ref(false)
-const researchOn = ref(false)
 
 /** The history column is a 60px rail when folded; the pill and the rail's own button flip it. */
 const historyOpen = computed(() => !ui.historyCollapsed)
@@ -94,6 +94,9 @@ const showAssistantChip = computed(() => (projects.active?.assistantIds.length ?
 function focusComposer(): void {
   composerRef.value?.focus()
 }
+
+const { researchOn, researchCompose, researchRef, openResearch, toggleResearch, beginResearch } =
+  useResearchComposer({ input, focusComposer })
 
 async function scrollToBottom(force = false): Promise<void> {
   await threadRef.value?.scrollToBottom(force)
@@ -325,6 +328,14 @@ watch(
   },
 )
 
+async function onRememberResearch(research: api.ResearchThreadRef | null): Promise<void> {
+  try {
+    await threads.rememberResearch(research)
+  } catch (failure) {
+    error.value = errorText(failure)
+  }
+}
+
 function onResearchExport(text: string): void {
   gate.leaveEdit()
   input.value = text
@@ -456,6 +467,7 @@ function onDictationError(failure: unknown): void {
           :show-activity="showActivity"
           :activity-phase="activityPhase"
           :streaming-reply="streamingReply"
+          :research-at="threads.current.value?.research?.startedAt ?? ''"
           @pick="applyTaskPrompt"
           @save="saveStudioTiles"
           @focus-composer="focusComposer"
@@ -466,24 +478,28 @@ function onDictationError(failure: unknown): void {
           @failed="onCommandFailed"
           @next="followUps.take"
           @edit="gate.edit"
-          @research="researchOn = true"
+          @research="openResearch"
           @starter="onStarter"
           @purpose="onSetPurpose"
-        />
-
-        <ResearchHost
-          :open="researchOn"
-          :project-id="projectId"
-          :chat-id="threads.current.value?.id ?? ''"
-          :web-on="webSearchOn"
-          :file-count="fileCount"
-          :skills="projectSkills"
-          :saved="threads.current.value?.research ?? null"
-          @available="researchAvailable = $event"
-          @export="onResearchExport"
-          @remember="threads.rememberResearch($event)"
-          @doctor="ui.setView('doctor')"
-        />
+        >
+          <template #research>
+            <ResearchHost
+              ref="researchRef"
+              :open="researchOn"
+              :project-id="projectId"
+              :chat-id="threads.current.value?.id ?? ''"
+              :web-on="webSearchOn"
+              :file-count="fileCount"
+              :skills="projectSkills"
+              :saved="threads.current.value?.research ?? null"
+              @available="researchAvailable = $event"
+              @compose="researchCompose = $event"
+              @export="onResearchExport"
+              @remember="onRememberResearch"
+              @doctor="ui.setView('doctor')"
+            />
+          </template>
+        </ChatThread>
       </div>
 
       <div v-if="error || retryAttempt" class="chat-error-row">
@@ -515,6 +531,7 @@ function onDictationError(failure: unknown): void {
         :studio-open="showStudio"
         :research-available="researchAvailable"
         :research-on="researchOn"
+        :research-draft="researchCompose"
         :thinking-levels="chatFacts.levels.value"
         :thinking-level="chatFacts.level.value"
         :thinking-standard="chatFacts.standardLevel.value"
@@ -522,7 +539,8 @@ function onDictationError(failure: unknown): void {
         @set-thinking="chatFacts.setLevel"
         @send="send"
         @cancel-edit="gate.cancelEdit"
-        @toggle-research="researchOn = !researchOn"
+        @toggle-research="toggleResearch"
+        @start-research="beginResearch"
         @stop="stream.stop()"
         @add-files="addFiles"
         @note="onNoteButton"

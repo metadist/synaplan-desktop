@@ -15,10 +15,9 @@
   container-type: inline-size;
 }
 
-/* The thread scrolls on its own. The research form, when open, keeps a
-   bounded slice under it and scrolls inside that slice. The composer is a
-   sibling below this region, so WebKit on a short window cannot paint the
-   message box over the research button. */
+/* One list scrolls: the messages and the research run together. The
+   composer stays under that list. Research opens its options under the
+   message box. */
 .chat-scroll {
   flex: 1 1 auto;
   min-height: 0;
