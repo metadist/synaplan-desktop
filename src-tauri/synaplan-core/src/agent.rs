@@ -12,11 +12,11 @@
 use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use futures_util::StreamExt;
 use serde_json::{json, Value};
 
 use crate::http;
 use crate::messages::{error_from_response, take_valid_utf8, ChatError, TurnContext};
+use crate::steps::{is_thinking_block, StreamSignal};
 
 /// A tool advertised to the model.
 ///
@@ -156,6 +156,8 @@ pub struct ToolDispatchResult {
 #[derive(Debug, Clone)]
 pub enum AgentEvent {
     Text(String),
+    /// The model thinks, or Synaplan runs a call of its own.
+    Signal(StreamSignal),
     ToolStart {
         name: String,
         input: Value,
@@ -166,6 +168,15 @@ pub enum AgentEvent {
     },
     Cancelled,
     Done,
+}
+
+impl From<RoundItem> for AgentEvent {
+    fn from(item: RoundItem) -> Self {
+        match item {
+            RoundItem::Text(text) => Self::Text(text),
+            RoundItem::Signal(signal) => Self::Signal(signal),
+        }
+    }
 }
 
 /// Hard cap on model↔tool round-trips per user turn. A multi-file task (list a
@@ -475,6 +486,16 @@ pub fn echo_blocks(content: &Value) -> Value {
 /// (`server_tool_use` / `tool_use` + the matching `*_tool_result`). An
 /// unpaired use is dropped — Anthropic rejects a `web_fetch` use without
 /// `web_fetch_tool_result`, and a generic `tool_result` is not a substitute.
+///
+/// `thinking` and `redacted_thinking` are left out, all of them, on purpose.
+/// A signed block holds for the conversation its provider saw. That
+/// conversation includes the rounds the workspace ran itself (search, read
+/// a document) and the text it added, and none of that reaches this app, so
+/// a block sent back from here names a conversation the provider never had
+/// and can be refused. A round without any thinking is taken: the model
+/// plans the next round from the text, the call and its result. Sending
+/// thinking back needs the workspace to keep the conversation it was made
+/// in, which is not built.
 pub fn echo_declared_blocks(content: &Value, allowed: Option<&HashSet<String>>) -> Value {
     let paired = paired_server_tool_ids(content);
     let kept: Vec<Value> = content
@@ -753,6 +774,13 @@ struct AgentRound {
     server_tools: Vec<String>,
 }
 
+/// What one round says while it streams.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum RoundItem {
+    Text(String),
+    Signal(StreamSignal),
+}
+
 /// Reassembles an Anthropic SSE stream into content blocks, yielding text as
 /// it arrives. Tool arguments stay buffered until `content_block_stop`.
 struct AgentSseParser {
@@ -776,23 +804,41 @@ impl AgentSseParser {
         }
     }
 
-    /// Feed a chunk. Returns the text deltas completed by it.
-    fn push(&mut self, chunk: &str) -> Result<Vec<String>, ChatError> {
+    /// Feed a chunk. Returns the text deltas and the signals completed by it.
+    fn push(&mut self, chunk: &str) -> Result<Vec<RoundItem>, ChatError> {
         self.buffer.push_str(&chunk.replace("\r\n", "\n"));
-        let mut texts = Vec::new();
+        let mut items = Vec::new();
         while let Some(idx) = self.buffer.find("\n\n") {
             let block: String = self.buffer[..idx].to_string();
             self.buffer.drain(..idx + 2);
-            texts.extend(self.consume_block(&block)?);
+            items.extend(self.consume_block(&block)?);
         }
-        Ok(texts)
+        Ok(items)
+    }
+
+    fn is_thinking(&self, index: usize) -> bool {
+        self.blocks
+            .get(&index)
+            .and_then(|b| b.get("type"))
+            .and_then(Value::as_str)
+            .is_some_and(is_thinking_block)
     }
 
     fn content(&self) -> Value {
         Value::Array(self.blocks.values().cloned().collect())
     }
 
-    fn consume_block(&mut self, block: &str) -> Result<Vec<String>, ChatError> {
+    /// What the round holds so far. A round that Stop ended early is as
+    /// complete as it will get.
+    fn into_round(self) -> AgentRound {
+        AgentRound {
+            content: self.content(),
+            stop_reason: self.stop_reason,
+            server_tools: self.server_tools,
+        }
+    }
+
+    fn consume_block(&mut self, block: &str) -> Result<Vec<RoundItem>, ChatError> {
         let mut data = String::new();
         for line in block.lines() {
             if let Some(rest) = line.trim_end_matches('\r').strip_prefix("data:") {
@@ -820,6 +866,9 @@ impl AgentSseParser {
                     .unwrap_or_else(|| json!({}));
                 self.blocks.insert(index, content_block);
                 self.partials.insert(index, String::new());
+                if self.is_thinking(index) {
+                    return Ok(vec![RoundItem::Signal(StreamSignal::ThinkingStart)]);
+                }
             }
             "content_block_delta" => {
                 let index = json.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
@@ -834,7 +883,32 @@ impl AgentSseParser {
                             block["text"] = json!(format!("{so_far}{text}"));
                         }
                         if !text.is_empty() {
-                            return Ok(vec![text.to_string()]);
+                            return Ok(vec![RoundItem::Text(text.to_string())]);
+                        }
+                    }
+                    Some("thinking_delta") => {
+                        // The words go to the window. The block keeps what
+                        // the stream put into it, and `echo_declared_blocks`
+                        // leaves it out of what goes back to the model.
+                        let text = delta.get("thinking").and_then(Value::as_str).unwrap_or("");
+                        if let Some(block) = self.blocks.get_mut(&index) {
+                            let so_far =
+                                block.get("thinking").and_then(Value::as_str).unwrap_or("");
+                            block["thinking"] = json!(format!("{so_far}{text}"));
+                        }
+                        if !text.is_empty() {
+                            return Ok(vec![RoundItem::Signal(StreamSignal::ThinkingText(
+                                text.to_string(),
+                            ))]);
+                        }
+                    }
+                    Some("signature_delta") => {
+                        let signature =
+                            delta.get("signature").and_then(Value::as_str).unwrap_or("");
+                        if let Some(block) = self.blocks.get_mut(&index) {
+                            let so_far =
+                                block.get("signature").and_then(Value::as_str).unwrap_or("");
+                            block["signature"] = json!(format!("{so_far}{signature}"));
                         }
                     }
                     Some("input_json_delta") => {
@@ -859,6 +933,15 @@ impl AgentSseParser {
                         }
                     }
                 }
+                if self.is_thinking(index) {
+                    return Ok(vec![RoundItem::Signal(StreamSignal::ThinkingEnd)]);
+                }
+            }
+            "synaplan_activity" => {
+                return Ok(StreamSignal::from_activity(&json)
+                    .map(RoundItem::Signal)
+                    .into_iter()
+                    .collect());
             }
             "message_delta" => {
                 if let Some(stop) = json
@@ -903,55 +986,52 @@ async fn stream_agent_round<E>(
     ctx: &TurnContext,
     body: &Value,
     cancel: &AtomicBool,
-    mut on_text: E,
+    mut on_item: E,
 ) -> Result<AgentRound, ChatError>
 where
-    E: FnMut(String),
+    E: FnMut(RoundItem),
 {
     let req = client
         .post(url)
         .header("x-api-key", key)
         .header("anthropic-version", "2023-06-01")
         .header("accept", "text/event-stream");
-    let resp = ctx
-        .apply_headers(req)
-        .json(body)
-        .send()
-        .await
-        .map_err(|_| ChatError::Network)?;
+    let mut parser = AgentSseParser::new();
+    // Stop does not wait for a workspace that is slow to answer, or that
+    // never does: the round ends empty, and the turn sees the flag next.
+    let sending = ctx.apply_headers(req).json(body).send();
+    let Some(sent) = http::unless_cancelled(sending, cancel).await else {
+        return Ok(parser.into_round());
+    };
+    let resp = sent.map_err(|_| ChatError::Network)?;
 
     let status = resp.status().as_u16();
     if !(200..300).contains(&status) {
-        let text = resp.text().await.unwrap_or_default();
-        return Err(error_from_response(status, &text));
+        // The text of a refusal is waited for with the same patience.
+        let Some(text) = http::unless_cancelled(resp.text(), cancel).await else {
+            return Ok(parser.into_round());
+        };
+        return Err(error_from_response(status, &text.unwrap_or_default()));
     }
 
-    let mut parser = AgentSseParser::new();
     let mut stream = resp.bytes_stream();
     let mut pending: Vec<u8> = Vec::new();
-    while let Some(chunk) = stream.next().await {
-        if cancel.load(Ordering::Relaxed) {
-            break;
-        }
+    while let Some(chunk) = http::next_unless_cancelled(&mut stream, cancel).await {
         let bytes = chunk.map_err(|_| ChatError::Network)?;
         pending.extend_from_slice(&bytes);
         let decoded = take_valid_utf8(&mut pending);
         if decoded.is_empty() {
             continue;
         }
-        for text in parser.push(&decoded)? {
-            on_text(text);
+        for item in parser.push(&decoded)? {
+            on_item(item);
         }
         if parser.finished {
             break;
         }
     }
 
-    Ok(AgentRound {
-        content: parser.content(),
-        stop_reason: parser.stop_reason,
-        server_tools: parser.server_tools,
-    })
+    Ok(parser.into_round())
 }
 
 /// Run one agentic turn. `messages` is the conversation so far (`{role, content}`
@@ -997,8 +1077,8 @@ where
         messages = sanitize_replay_messages(&messages, Some(&client_names));
         let body = agent_body(ctx, system, &messages, &tools_json);
 
-        let round = stream_agent_round(&client, &url, key, ctx, &body, cancel, |text| {
-            emit(AgentEvent::Text(text));
+        let round = stream_agent_round(&client, &url, key, ctx, &body, cancel, |item| {
+            emit(item.into());
         })
         .await?;
         if cancel.load(Ordering::Relaxed) {
@@ -1011,6 +1091,11 @@ where
             if name == "web_search" || name == "web_fetch" {
                 file_state.used_web = true;
             }
+        }
+        if !round.server_tools.is_empty() {
+            emit(AgentEvent::Signal(StreamSignal::ServerTools(
+                round.server_tools.clone(),
+            )));
         }
 
         // A round cut off by the output budget carries incomplete tool calls
@@ -1174,8 +1259,8 @@ where
     let mut body = agent_body(ctx, system, &wrap_up_messages(messages), &json!([]));
     body["max_tokens"] = json!(WRAP_UP_MAX_TOKENS);
     body.as_object_mut().map(|o| o.remove("tools"));
-    let round = stream_agent_round(&client, &url, key, ctx, &body, cancel, |text| {
-        emit(AgentEvent::Text(text));
+    let round = stream_agent_round(&client, &url, key, ctx, &body, cancel, |item| {
+        emit(item.into());
     })
     .await?;
     for text in text_only_blocks(&round.content) {
@@ -1192,6 +1277,38 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn stop_ends_a_skill_turn_the_workspace_never_answers() {
+        let (base, _over) = http::silent_server();
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+            flag.store(true, Ordering::Relaxed);
+        });
+        let mut events = Vec::new();
+
+        let ended = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            run_agent_turn(
+                &base,
+                "not-a-key",
+                &TurnContext::model("m"),
+                "sys",
+                vec![json!({ "role": "user", "content": "hi" })],
+                &[],
+                &cancel,
+                |_: &str| false,
+                |_: &str, _: &Value| -> ToolDispatchResult { panic!("nothing runs after Stop") },
+                |event| events.push(event),
+            ),
+        )
+        .await;
+
+        assert_eq!(ended, Ok(Ok(())), "Stop must not wait for the answer");
+        assert!(matches!(events.as_slice(), [AgentEvent::Cancelled]));
+    }
 
     #[test]
     fn agent_stream_emits_text_and_rebuilds_the_tool_call() {
@@ -1228,9 +1345,14 @@ data: {\"type\":\"message_stop\"}
 
 ";
         let mut parser = AgentSseParser::new();
-        let mut texts = Vec::new();
-        texts.extend(parser.push(sse).unwrap());
-        assert_eq!(texts, vec!["Hello".to_string(), " there".to_string()]);
+        let items = parser.push(sse).unwrap();
+        assert_eq!(
+            items,
+            vec![
+                RoundItem::Text("Hello".to_string()),
+                RoundItem::Text(" there".to_string()),
+            ]
+        );
         assert!(parser.finished);
         assert_eq!(parser.stop_reason, "tool_use");
         assert_eq!(parser.server_tools, vec!["web_fetch".to_string()]);
@@ -1239,6 +1361,44 @@ data: {\"type\":\"message_stop\"}
         assert_eq!(blocks[1]["name"], "write_file");
         assert_eq!(blocks[1]["input"]["path"], "notes.md");
         assert_eq!(blocks[1]["input"]["content"], "Hi");
+    }
+
+    #[test]
+    fn agent_stream_says_when_the_model_thinks_and_what_synaplan_runs() {
+        use crate::steps::StepPhase;
+
+        let sse = include_str!("../../../tests/fixtures/messages_stream_steps.sse");
+        let mut parser = AgentSseParser::new();
+        let items = parser.push(sse).unwrap();
+        let activity = |phase: StepPhase, detail: Option<&str>, ok: Option<bool>| {
+            RoundItem::Signal(StreamSignal::Activity {
+                tool: "web_search".to_string(),
+                phase,
+                detail: detail.map(str::to_string),
+                ok,
+            })
+        };
+        assert_eq!(
+            items,
+            vec![
+                RoundItem::Signal(StreamSignal::ThinkingStart),
+                RoundItem::Signal(StreamSignal::ThinkingText("Two searches.".to_string())),
+                RoundItem::Signal(StreamSignal::ThinkingEnd),
+                activity(StepPhase::Start, Some("eu ai act deadlines"), None),
+                activity(StepPhase::End, None, Some(true)),
+                activity(StepPhase::Start, Some("eu ai act fines"), None),
+                activity(StepPhase::End, None, Some(false)),
+                RoundItem::Text("Here ".to_string()),
+                RoundItem::Text("it is.".to_string()),
+            ]
+        );
+        // The thinking block is whole: its words and its signature.
+        let blocks = parser.content();
+        assert_eq!(blocks[0]["type"], "thinking");
+        assert_eq!(blocks[0]["thinking"], "Two searches.");
+        assert_eq!(blocks[0]["signature"], "c2lnbmF0dXJl");
+        assert_eq!(blocks[1]["text"], "Here it is.");
+        assert_eq!(parser.server_tools, vec!["web_search".to_string()]);
     }
 
     #[test]
@@ -1291,6 +1451,44 @@ data: {\"type\":\"message_stop\"}
             "content": kept
         })])
         .is_empty());
+    }
+
+    #[test]
+    fn echo_leaves_every_thinking_block_out() {
+        let allowed = HashSet::from(["read_file".to_string()]);
+        let content = json!([
+            {"type": "thinking", "thinking": "Read it first.", "signature": "c2lnbmF0dXJl"},
+            {"type": "redacted_thinking", "data": "b3BhcXVl"},
+            {"type": "text", "text": "Reading the file."},
+            {"type": "thinking", "thinking": "", "signature": "c2Vjb25k"},
+            {"type": "tool_use", "id": "t1", "name": "read_file", "input": {"path": "a.csv"}}
+        ]);
+        let kept = echo_declared_blocks(&content, Some(&allowed));
+        let types: Vec<&str> = kept
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|b| b["type"].as_str())
+            .collect();
+        assert_eq!(types, vec!["text", "tool_use"]);
+
+        // Thinking alone is no turn to send back: the placeholder stands in.
+        let only_thinking = json!([
+            {"type": "thinking", "thinking": "Hm.", "signature": "c2lnbmF0dXJl"}
+        ]);
+        assert_eq!(
+            echo_declared_blocks(&only_thinking, Some(&allowed)),
+            json!([{ "type": "text", "text": "(no content)" }])
+        );
+
+        // The filter runs again over the whole conversation before every
+        // round and changes nothing the second time.
+        let once = sanitize_replay_messages(
+            &[json!({ "role": "assistant", "content": content })],
+            Some(&allowed),
+        );
+        assert_eq!(sanitize_replay_messages(&once, Some(&allowed)), once);
+        assert_eq!(once[0]["content"], kept);
     }
 
     #[test]

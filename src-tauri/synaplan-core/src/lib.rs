@@ -48,6 +48,7 @@ pub mod projects;
 pub mod research;
 pub mod skills;
 pub mod sse;
+pub mod steps;
 pub mod tools;
 pub mod url;
 

@@ -106,6 +106,47 @@
       "elapsed": "{seconds} s",
       "stillWorking": "Seguimos trabajando; gracias por tu paciencia."
     },
+    "steps": {
+      "live": {
+        "ask": "Enviando tu pregunta al modelo",
+        "think": "Pensando la respuesta",
+        "web_search": "Buscando en la web",
+        "web_fetch": "Leyendo una página web",
+        "knowledge_search": "Buscando en los archivos de tu proyecto",
+        "read_document": "Leyendo un documento",
+        "list_files": "Mirando una carpeta",
+        "read_file": "Leyendo un archivo",
+        "write_file": "Escribiendo un archivo",
+        "run_program": "Ejecutando un programa",
+        "tool": "Usando un servicio conectado",
+        "answer": "Escribiendo la respuesta"
+      },
+      "done": {
+        "ask": "Pregunta enviada",
+        "think": "Pensó la respuesta",
+        "web_search": "Buscó en la web",
+        "web_fetch": "Leyó una página web",
+        "knowledge_search": "Buscó en los archivos de tu proyecto",
+        "read_document": "Leyó un documento",
+        "list_files": "Miró una carpeta",
+        "read_file": "Leyó un archivo",
+        "write_file": "Escribió un archivo",
+        "run_program": "Ejecutó un programa",
+        "tool": "Usó un servicio conectado",
+        "answer": "Escribió la respuesta"
+      },
+      "failed": "no funcionó",
+      "stopped": "detenido",
+      "turnStopped": "Detenido",
+      "turnFailed": "No terminó",
+      "notWorked": "No funcionó: {count}",
+      "working": "Trabajando en ello",
+      "seconds": "{seconds} s",
+      "show": "Mostrar los pasos",
+      "hide": "Ocultar los pasos",
+      "label": "Pasos de esta respuesta",
+      "thinking": "Lo que está pensando el modelo"
+    },
     "studio": {
       "heroTitle": "Qué puedo hacer aquí",
       "heroLead": "Ejemplos para empezar en este proyecto. Pulsa uno o escribe el tuyo.",

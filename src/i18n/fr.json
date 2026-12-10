@@ -106,6 +106,47 @@
       "elapsed": "{seconds} s",
       "stillWorking": "Toujours en cours — merci de votre patience."
     },
+    "steps": {
+      "live": {
+        "ask": "Envoi de votre question au modèle",
+        "think": "Réflexion en cours",
+        "web_search": "Recherche sur le Web",
+        "web_fetch": "Lecture d’une page web",
+        "knowledge_search": "Recherche dans les fichiers de votre projet",
+        "read_document": "Lecture d’un document",
+        "list_files": "Consultation d’un dossier",
+        "read_file": "Lecture d’un fichier",
+        "write_file": "Écriture d’un fichier",
+        "run_program": "Exécution d’un programme",
+        "tool": "Utilisation d’un service connecté",
+        "answer": "Rédaction de la réponse"
+      },
+      "done": {
+        "ask": "Question envoyée",
+        "think": "Réflexion terminée",
+        "web_search": "Recherche sur le Web terminée",
+        "web_fetch": "Page web lue",
+        "knowledge_search": "Fichiers de votre projet consultés",
+        "read_document": "Document lu",
+        "list_files": "Dossier consulté",
+        "read_file": "Fichier lu",
+        "write_file": "Fichier écrit",
+        "run_program": "Programme exécuté",
+        "tool": "Service connecté utilisé",
+        "answer": "Réponse rédigée"
+      },
+      "failed": "n’a pas fonctionné",
+      "stopped": "arrêté",
+      "turnStopped": "Arrêté",
+      "turnFailed": "Non terminé",
+      "notWorked": "Sans succès : {count}",
+      "working": "En cours",
+      "seconds": "{seconds} s",
+      "show": "Afficher les étapes",
+      "hide": "Masquer les étapes",
+      "label": "Étapes de cette réponse",
+      "thinking": "Ce que le modèle est en train de penser"
+    },
     "studio": {
       "heroTitle": "Que puis-je faire ici",
       "heroLead": "Des exemples pour commencer dans ce projet. Cliquez-en un, ou tapez le vôtre.",

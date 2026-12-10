@@ -31,6 +31,8 @@
   }
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  /** How often a wait inside a turn looks whether the person pressed Stop. */
+  const STOP_CHECK_MS = 50
   const nowIso = () => new Date().toISOString()
   const sep = scenario.paths.sep || '/'
   const join = (...parts) => parts.join(sep)
@@ -158,40 +160,96 @@
     }
   }
 
+  /** What a step is about, the way the app sends it: the file or program, no sentence. */
+  function stepDetail(ev) {
+    if (ev.detail !== undefined) {
+      return ev.detail
+    }
+    if (!['list_files', 'read_file', 'write_file', 'run_program'].includes(ev.tool)) {
+      return undefined
+    }
+    const about = ev.start.split(/\s+/).slice(1).join(' ')
+    return about ? baseName(about) : undefined
+  }
+
+  /** A wait inside a turn. It ends early when the person presses Stop. */
+  async function turnWait(ms) {
+    const until = Date.now() + ms
+    while (!cancelled && Date.now() < until) {
+      await sleep(Math.min(STOP_CHECK_MS, until - Date.now()))
+    }
+  }
+
   async function runTurn(projectId, agent) {
     const script = (scenario.turns || [])[turnIndex]
     turnIndex += 1
     cancelled = false
     const textEvent = agent ? 'agent://text' : 'chat://token'
     const doneEvent = agent ? 'agent://done' : 'chat://done'
+    // The same order the app keeps: asking ends when anything else starts,
+    // and the model stops writing when it calls something.
+    let asking = true
+    let answering = false
+    const step = (kind, phase, extra) => emit('turn://step', { kind, phase, ...extra })
+    const closeWaiting = () => {
+      if (asking) {
+        asking = false
+        step('ask', 'end', { ok: true })
+      }
+      if (answering) {
+        answering = false
+        step('answer', 'end', { ok: true })
+      }
+    }
+    const startAnswer = () => {
+      if (!answering) {
+        if (asking) {
+          asking = false
+          step('ask', 'end', { ok: true })
+        }
+        answering = true
+        step('answer', 'start')
+      }
+    }
+    step('ask', 'start')
     if (!script) {
       await sleep(400)
+      startAnswer()
       emit(textEvent, 'The demo script has no reply for this message.')
       emit(doneEvent, null)
       return
     }
-    await sleep(script.thinkMs ?? 900)
+    await turnWait(script.thinkMs ?? 900)
     for (const ev of script.events) {
       if (cancelled) {
         break
       }
       if (ev.kind === 'pause') {
-        await sleep(ev.ms)
+        await turnWait(ev.ms)
       } else if (ev.kind === 'step') {
-        emit('agent://tool', {
-          phase: 'start',
-          name: ev.tool,
-          summary: ev.start,
-          ok: true,
-          artifact: null,
-        })
-        await sleep(ev.ms)
-        emit('agent://tool', {
-          phase: 'end',
-          name: ev.tool,
-          summary: ev.end,
+        closeWaiting()
+        const detail = stepDetail(ev)
+        step(ev.tool, 'start', detail ? { detail } : {})
+        if (ev.thinking) {
+          const words = ev.thinking.split(/(\s+)/).filter((word) => word !== '')
+          const wordMs = Math.max(10, Math.floor(ev.ms / Math.max(1, words.length)))
+          for (const word of words) {
+            if (cancelled) {
+              break
+            }
+            emit('turn://thinking', word)
+            await sleep(/^\s+$/.test(word) ? 0 : wordMs)
+          }
+        } else {
+          await turnWait(ev.ms)
+        }
+        if (cancelled) {
+          // A stopped step never reports an end; the window closes it itself.
+          break
+        }
+        step(ev.tool, 'end', {
           ok: ev.ok !== false,
-          artifact: ev.artifact || null,
+          ...(ev.artifact ? { artifact: ev.artifact } : {}),
         })
         if (ev.artifact) {
           const list = outFiles.get(projectId) || []
@@ -203,12 +261,16 @@
           })
           outFiles.set(projectId, list)
         }
-        await sleep(180)
+        await turnWait(180)
       } else if (ev.kind === 'text') {
+        startAnswer()
         if (agent) {
           await streamText(ev.text, ev.wordMs ?? scenario.wordMs ?? 28)
         } else {
           for (const word of ev.text.split(/(\s+)/)) {
+            if (cancelled) {
+              break
+            }
             if (word !== '') {
               emit('chat://token', word)
               if (!/^\s+$/.test(word)) {
@@ -218,6 +280,15 @@
           }
         }
       }
+    }
+    if (cancelled) {
+      // Like the app: from the click on Stop nothing of this turn is reported,
+      // its end included. The call still returns, and the window ends the turn.
+      return
+    }
+    if (script.fail) {
+      emit(agent ? 'agent://error' : 'chat://error', script.fail)
+      throw script.fail
     }
     emit(doneEvent, null)
   }

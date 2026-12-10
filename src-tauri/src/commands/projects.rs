@@ -289,6 +289,12 @@ pub struct ChatMessageDto {
     pub created_at: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub artifacts: Vec<synaplan_core::artifacts::ChatArtifact>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<synaplan_core::projects::chats::StoredStep>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elapsed_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
 }
 
 impl From<ChatMessage> for ChatMessageDto {
@@ -299,6 +305,9 @@ impl From<ChatMessage> for ChatMessageDto {
             model: m.model,
             created_at: m.created_at,
             artifacts: m.artifacts,
+            steps: m.steps,
+            elapsed_ms: m.elapsed_ms,
+            outcome: m.outcome,
         }
     }
 }
@@ -311,6 +320,9 @@ impl From<ChatMessageDto> for ChatMessage {
             model: m.model,
             created_at: m.created_at,
             artifacts: m.artifacts,
+            steps: m.steps,
+            elapsed_ms: m.elapsed_ms,
+            outcome: m.outcome,
         }
     }
 }

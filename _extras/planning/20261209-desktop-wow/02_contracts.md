@@ -9,21 +9,24 @@ An entry keeps today's seven fields. It may also carry:
 
 | Field | Type | Meaning | Absent means |
 | ----- | ---- | ------- | ------------ |
-| `description` | string | The catalog's one-line description, in English | No description |
+| `description` | string | The catalog's one-line description, in English: the row's own text, or the one seeded with the catalog | No description |
 | `quality` | number 0–10 | The catalog's quality figure | Unknown |
 | `priceKnown` | boolean | Always sent. `false`: the row has no published price. Then the four price fields are absent | — |
 | `priceIn`, `priceOut` | number | USD in and out, per the unit beside it | Unknown |
 | `priceInUnit`, `priceOutUnit` | string | The catalog's unit. `per1M` is one million tokens. A model that is not text has another unit (`perImage`, `persec`, …). The app shows a price only for `per1M` | Unknown |
 | `country` | string | ISO 3166-1 alpha-2 in upper case, or `EU`. Where the model processes the data | Not published |
-| `local` | boolean | `true`: the model runs on the operator's own machines. `country` may stand beside it when the row names one | `false` |
+| `local` | boolean | `true`: the model runs on the operator's own machines. `country` may stand beside it when the row names one | Not known to be local |
 | `features` | string[] | The catalog's feature names (`reasoning`, `vision`, `tool_use`, …) | None listed |
 | `contextWindow` | integer | Tokens in and out together | Unknown |
 | `effortLevels` | string[] | Thinking levels the gateway maps for this model on `POST /v1/messages`, cheapest first. Names from `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` | No level can be set |
-| `effortDefault` | string | The level used when none is sent. Only with `effortLevels` | The provider decides |
+| `effortDefault` | string | The level a request runs at when it names none. Only with `effortLevels`, and only where the gateway chooses that level | The provider decides |
 
 Rules on the server:
 
-- A provider that runs on the operator's machines gives `local: true`. The
+- A provider that runs on the operator's machines gives `local: true`. An
+  OpenAI-compatible endpoint does not: it is any host an administrator
+  entered, a public one included, so its models are `local` only when the
+  row says so. The
   row's `meta.jurisdiction` comes next and wins over the provider's flag:
   `local` → `local: true`, a country code → `country`. Without it the
   provider's flag decides (`circle-flags:<cc>` → `CC`, `circle-flags:un` →
@@ -35,6 +38,11 @@ Rules on the server:
   provider: Anthropic models with a ladder, OpenAI models on the Responses
   route, Gemini models that take a thinking level. Every other route strips
   the field today, so its models list none.
+- `effortDefault` is listed for OpenAI reasoning models only: there the
+  gateway sends the cheapest level of the family when the request names
+  none. Anthropic and Gemini get no level in that case and decide
+  themselves. For them the app shows "not set" without a level name and
+  never the default the catalog row names for the web chat.
 - Zero prices with `priceKnown` true are sent as zero. A row that is free is
   a fact.
 
@@ -87,13 +95,58 @@ interface TurnStepEvent {
 - `chat://token`, `chat://done`, `chat://error`, `agent://text`,
   `agent://done`, `agent://error` stay. `agent://tool` stays for one release
   and is no longer listened to.
-- A step in the window: `{ kind, detail, status: 'running' | 'ok' | 'error',
-  startedAt, endedAt }`. The reducer is pure (`src/lib/turnSteps.ts`).
-- Stored with the message: `steps` (kind, detail, status, milliseconds) and
-  `elapsedMs`. `StoredChatMessage` gains both as optional fields. Thinking
-  text is shown while it arrives and is not stored.
-- The receipt under an answer: model name, total time, and the steps in
-  short ("searched the web · read 2 pages"). A click opens the list.
+- `turn://thinking` carries the words of the model's thinking as they
+  arrive (a string). The window shows the latest words under the running
+  `think` step and keeps them nowhere.
+- Thinking is shown and not sent back. The follow-up request of a skill
+  turn carries the text, the calls and their results, and no `thinking` or
+  `redacted_thinking` block. A signed block holds for the conversation the
+  provider saw, and that includes the rounds the workspace ran itself,
+  which the app never receives. Sending thinking back needs the workspace
+  to keep that conversation (open, see STATUS.md).
+- The window puts the first `ask` step on screen itself, with the click, and
+  the app's own `ask` start is then the same step.
+- A step in the window: `{ kind, detail, status: 'running' | 'ok' | 'error'
+  | 'stopped', startedAt, endedAt }`. The reducer is pure
+  (`src/lib/turnSteps.ts`).
+- How a turn ends: a step still running when the turn fails becomes `error`,
+  and one still running when the person presses Stop becomes `stopped`. The
+  answer remembers `outcome: 'failed' | 'stopped'`; a turn that ran to its
+  end has no outcome.
+- Stop: from the click the app reports nothing more of that turn, not even
+  its end, so that nothing of it reaches the next turn. The send command
+  still returns, and the window ends a stopped turn there. The app does not
+  wait for the next byte to notice the click: a waiting read looks at the
+  Stop flag every 150 ms, and so do the wait for the workspace's first
+  answer and the request for the model list at the start of a turn (a
+  workspace that takes the connection and says nothing does not hold the
+  turn).
+- Stop before the question went out: the window sends nothing when the click
+  comes while the question is saved and read, and ends the turn as
+  `stopped`. In the app a turn starts before its first wait, so a Stop
+  during its preparation is a Stop of that turn; such a turn asks nothing
+  and runs nothing.
+- Files of a stopped skill turn: what the turn had written keeps its place
+  in the project folder and still gets its copy in the workspace, but the
+  send command does not wait for that copy.
+- Each `think` step starts with no words: the words of the stretch before it
+  are dropped when it starts.
+- A send the app refuses reports no failure event. The window ends that turn
+  as `failed` and saves it.
+- Stored with the message: `steps` (kind, detail, status, milliseconds),
+  `elapsedMs` and `outcome`. `StoredChatMessage` gains all three as optional
+  fields; kind, status and outcome are kept as text, so a thread written by
+  a newer app still opens. Thinking text is not stored.
+- The receipt under an answer: model name, total time, and the work that
+  was done in short ("Searched the web ×2 · Read a web page"), then "Did not
+  work: 2" when steps failed, then "Stopped" or "Did not finish" when the
+  turn has an outcome. A step that failed is not counted with the ones that
+  worked, and a stopped step is not counted at all. A click opens the list.
+  There, too, only a step that worked is worded as done ("Searched the
+  web"); one that failed or was stopped names the attempt ("Searching the
+  web · did not work").
+- When the model writes again after a step, the text starts a new paragraph:
+  the answer gets the blank line it lacks, also after a single line break.
 
 ## 4. W2 — the project and the turn
 

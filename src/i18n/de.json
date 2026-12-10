@@ -106,6 +106,47 @@
       "elapsed": "{seconds} s",
       "stillWorking": "Noch in Arbeit – danke für die Geduld."
     },
+    "steps": {
+      "live": {
+        "ask": "Deine Frage geht an das Modell",
+        "think": "Das Modell denkt nach",
+        "web_search": "Suche im Web",
+        "web_fetch": "Eine Webseite wird gelesen",
+        "knowledge_search": "Suche in deinen Projektdateien",
+        "read_document": "Ein Dokument wird gelesen",
+        "list_files": "Ein Ordner wird angesehen",
+        "read_file": "Eine Datei wird gelesen",
+        "write_file": "Eine Datei wird geschrieben",
+        "run_program": "Ein Programm läuft",
+        "tool": "Ein verbundener Dienst wird genutzt",
+        "answer": "Die Antwort wird geschrieben"
+      },
+      "done": {
+        "ask": "Frage gesendet",
+        "think": "Nachgedacht",
+        "web_search": "Im Web gesucht",
+        "web_fetch": "Webseite gelesen",
+        "knowledge_search": "In deinen Projektdateien gesucht",
+        "read_document": "Dokument gelesen",
+        "list_files": "Ordner angesehen",
+        "read_file": "Datei gelesen",
+        "write_file": "Datei geschrieben",
+        "run_program": "Programm ausgeführt",
+        "tool": "Verbundenen Dienst genutzt",
+        "answer": "Antwort geschrieben"
+      },
+      "failed": "hat nicht geklappt",
+      "stopped": "gestoppt",
+      "turnStopped": "Gestoppt",
+      "turnFailed": "Nicht fertig geworden",
+      "notWorked": "Nicht geklappt: {count}",
+      "working": "In Arbeit",
+      "seconds": "{seconds} s",
+      "show": "Schritte anzeigen",
+      "hide": "Schritte ausblenden",
+      "label": "Schritte dieser Antwort",
+      "thinking": "Was das Modell gerade denkt"
+    },
     "studio": {
       "heroTitle": "Was kann ich hier tun",
       "heroLead": "Beispiele zum Start für dieses Projekt. Klicken Sie eines an oder tippen Sie selbst.",

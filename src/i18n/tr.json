@@ -106,6 +106,47 @@
       "elapsed": "{seconds} sn",
       "stillWorking": "Hâlâ çalışıyoruz — sabrınız için teşekkürler."
     },
+    "steps": {
+      "live": {
+        "ask": "Soru modele gönderiliyor",
+        "think": "Model düşünüyor",
+        "web_search": "Web’de aranıyor",
+        "web_fetch": "Bir web sayfası okunuyor",
+        "knowledge_search": "Proje dosyalarında aranıyor",
+        "read_document": "Bir belge okunuyor",
+        "list_files": "Bir klasöre bakılıyor",
+        "read_file": "Bir dosya okunuyor",
+        "write_file": "Bir dosya yazılıyor",
+        "run_program": "Bir program çalıştırılıyor",
+        "tool": "Bağlı bir hizmet kullanılıyor",
+        "answer": "Yanıt yazılıyor"
+      },
+      "done": {
+        "ask": "Soru gönderildi",
+        "think": "Düşünüldü",
+        "web_search": "Web’de arandı",
+        "web_fetch": "Web sayfası okundu",
+        "knowledge_search": "Proje dosyalarında arandı",
+        "read_document": "Belge okundu",
+        "list_files": "Klasöre bakıldı",
+        "read_file": "Dosya okundu",
+        "write_file": "Dosya yazıldı",
+        "run_program": "Program çalıştırıldı",
+        "tool": "Bağlı hizmet kullanıldı",
+        "answer": "Yanıt yazıldı"
+      },
+      "failed": "başarısız oldu",
+      "stopped": "durduruldu",
+      "turnStopped": "Durduruldu",
+      "turnFailed": "Tamamlanmadı",
+      "notWorked": "Başarısız: {count}",
+      "working": "Üzerinde çalışılıyor",
+      "seconds": "{seconds} sn",
+      "show": "Adımları göster",
+      "hide": "Adımları gizle",
+      "label": "Bu yanıtın adımları",
+      "thinking": "Modelin şu anda düşündüğü"
+    },
     "studio": {
       "heroTitle": "Burada ne yapabilirim",
       "heroLead": "Bu proje için başlangıç örnekleri. Birine tıklayın veya kendiniz yazın.",

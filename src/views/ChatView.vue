@@ -181,11 +181,6 @@ const stream = useStreamTurn({
   clearInput,
 })
 const agent = useAgentTurn({
-  clock,
-  messages,
-  scrollToBottom,
-  currentAssistant: stream.currentAssistant,
-  pushArtifact: stream.pushArtifact,
   appendAssistantText: stream.appendAssistantText,
   finishTurn: stream.finishTurn,
   onStreamError: stream.onStreamError,
@@ -442,6 +437,7 @@ function onDictationError(failure: unknown): void {
           :show-welcome="showWelcome"
           :project-label="projectName(projects.active)"
           :agent-mode="agentMode"
+          :sending="sending"
           :show-activity="showActivity"
           :activity-phase="activityPhase"
           :streaming-reply="streamingReply"

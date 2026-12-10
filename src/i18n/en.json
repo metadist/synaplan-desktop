@@ -106,6 +106,47 @@
       "elapsed": "{seconds}s",
       "stillWorking": "Still working — thanks for your patience."
     },
+    "steps": {
+      "live": {
+        "ask": "Sending your question to the model",
+        "think": "Thinking it through",
+        "web_search": "Searching the web",
+        "web_fetch": "Reading a web page",
+        "knowledge_search": "Searching your project files",
+        "read_document": "Reading a document",
+        "list_files": "Looking into a folder",
+        "read_file": "Reading a file",
+        "write_file": "Writing a file",
+        "run_program": "Running a program",
+        "tool": "Using a connected service",
+        "answer": "Writing the answer"
+      },
+      "done": {
+        "ask": "Question sent",
+        "think": "Thought it through",
+        "web_search": "Searched the web",
+        "web_fetch": "Read a web page",
+        "knowledge_search": "Searched your project files",
+        "read_document": "Read a document",
+        "list_files": "Looked into a folder",
+        "read_file": "Read a file",
+        "write_file": "Wrote a file",
+        "run_program": "Ran a program",
+        "tool": "Used a connected service",
+        "answer": "Wrote the answer"
+      },
+      "failed": "did not work",
+      "stopped": "stopped",
+      "turnStopped": "Stopped",
+      "turnFailed": "Did not finish",
+      "notWorked": "Did not work: {count}",
+      "working": "Working on it",
+      "seconds": "{seconds} s",
+      "show": "Show the steps",
+      "hide": "Hide the steps",
+      "label": "Steps of this answer",
+      "thinking": "What the model is thinking"
+    },
     "studio": {
       "heroTitle": "What can I do here",
       "heroLead": "Starting examples for this project. Click one, or type your own.",

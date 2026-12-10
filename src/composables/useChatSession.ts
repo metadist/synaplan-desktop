@@ -10,6 +10,7 @@ import { useKnowledgeFiles } from '@/composables/useKnowledgeFiles'
 import { hasStudioCopy, resolveStudioTiles, type TaskCard } from '@/composables/useTaskStudio'
 import type { RetryAttempt, UiMessage } from '@/composables/useChatActivity'
 import type { TurnClock } from '@/composables/useStreamTurn'
+import { fromStoredSteps, knownOutcome, toStoredSteps } from '@/lib/turnSteps'
 import type { PanelTab } from '@/components/ProjectPanel.vue'
 
 /**
@@ -190,6 +191,9 @@ export function useChatSession(options: {
       model: message.role === 'assistant' ? (message.model ?? options.chatModel.value) : '',
       createdAt: message.createdAt ?? new Date().toISOString(),
       artifacts: message.artifacts,
+      ...(message.steps?.length ? { steps: toStoredSteps(message.steps, Date.now()) } : {}),
+      ...(message.elapsedMs !== undefined ? { elapsedMs: message.elapsedMs } : {}),
+      ...(message.outcome ? { outcome: message.outcome } : {}),
     }))
   }
 
@@ -221,13 +225,19 @@ export function useChatSession(options: {
     try {
       const thread = await threads.open(chatId)
       options.threadAssistantId.value = thread.assistantId
-      options.messages.value = thread.messages.map((message) => ({
-        role: message.role,
-        content: message.content,
-        model: message.model,
-        createdAt: message.createdAt,
-        artifacts: message.artifacts,
-      }))
+      options.messages.value = thread.messages.map((message) => {
+        const outcome = knownOutcome(message.outcome)
+        return {
+          role: message.role,
+          content: message.content,
+          model: message.model,
+          createdAt: message.createdAt,
+          artifacts: message.artifacts,
+          ...(message.steps?.length ? { steps: fromStoredSteps(message.steps) } : {}),
+          ...(typeof message.elapsedMs === 'number' ? { elapsedMs: message.elapsedMs } : {}),
+          ...(outcome ? { outcome } : {}),
+        }
+      })
       void options.scrollToBottom()
     } catch (failure) {
       options.error.value = errorText(failure)

@@ -6,6 +6,8 @@ import type { ActivityPhase } from '@/components/ChatActivity.vue'
 import { useConfigStore } from '@/stores/config'
 import { useErrorText } from '@/composables/useErrorText'
 import type { RetryAttempt, UiMessage } from '@/composables/useChatActivity'
+import { artifactFromPath } from '@/lib/artifactKind'
+import { applyStepEvent, closeSteps, type TurnEnd } from '@/lib/turnSteps'
 
 /** Guards one in-flight turn. A newer turn or a project switch bumps `turnSeq`. */
 export interface TurnClock {
@@ -13,10 +15,39 @@ export interface TurnClock {
   streamTurn: number
   pendingDocument: boolean
   currentAttempt: RetryAttempt | null
+  /** When the running turn was sent, in milliseconds. */
+  startedAt: number
+  /** The person pressed Stop on the running turn. */
+  stopRequested: boolean
 }
 
 export function createTurnClock(): TurnClock {
-  return { turnSeq: 0, streamTurn: 0, pendingDocument: false, currentAttempt: null }
+  return {
+    turnSeq: 0,
+    streamTurn: 0,
+    pendingDocument: false,
+    currentAttempt: null,
+    startedAt: 0,
+    stopRequested: false,
+  }
+}
+
+/** How much of the model's thinking the window holds: the latest words. */
+const THINKING_KEPT_CHARS = 2000
+
+/**
+ * What it takes for the next words to start a paragraph of their own: a blank
+ * line. One line break at the end is not one — the two parts would still be
+ * drawn as one paragraph.
+ */
+export function paragraphBreak(content: string): string {
+  if (content.trim() === '') {
+    return ''
+  }
+  if (/\n[ \t]*\n[ \t]*$/.test(content)) {
+    return ''
+  }
+  return /\n[ \t]*$/.test(content) ? '\n' : '\n\n'
 }
 
 export interface StreamTurnDeps {
@@ -39,8 +70,9 @@ export interface StreamTurnDeps {
 
 /**
  * Starts every turn and owns the plain chat stream: tokens, pictures and
- * sounds, and saving a reply the person asked for as a document. A skill
- * turn's tool steps arrive through `useAgentTurn`.
+ * sounds, and saving a reply the person asked for as a document. The steps of
+ * a turn — plain chat and skill turn alike — arrive here too; a skill turn's
+ * text arrives through `useAgentTurn`.
  */
 export function useStreamTurn(deps: StreamTurnDeps) {
   const { t } = useI18n()
@@ -87,6 +119,58 @@ export function useStreamTurn(deps: StreamTurnDeps) {
     const msg = currentAssistant()
     msg.content += text
     void deps.scrollToBottom()
+  }
+
+  /** One step of the running turn: into the list of the answer it belongs to. */
+  function applyStep(event: api.TurnStepEvent): void {
+    if (deps.clock.streamTurn !== deps.clock.turnSeq || !deps.sending.value) {
+      return
+    }
+    const msg = currentAssistant()
+    msg.steps = applyStepEvent(msg.steps ?? [], event, Date.now())
+    // Each stretch of thinking shows its own words, not the ones before it.
+    if (event.kind === 'think' && event.phase === 'start') {
+      delete msg.thinking
+    }
+    // The model writes again after a step: a new paragraph, not a run-on sentence.
+    if (event.kind === 'answer' && event.phase === 'start') {
+      msg.content += paragraphBreak(msg.content)
+    }
+    if (event.phase === 'end' && event.artifact) {
+      pushArtifact(msg, artifactFromPath(event.artifact))
+    }
+    void deps.scrollToBottom()
+  }
+
+  /** Words of the model's thinking: shown under the running step, kept nowhere. */
+  function applyThinking(text: string): void {
+    if (deps.clock.streamTurn !== deps.clock.turnSeq || !deps.sending.value) {
+      return
+    }
+    const msg = currentAssistant()
+    msg.thinking = `${msg.thinking ?? ''}${text}`.slice(-THINKING_KEPT_CHARS)
+  }
+
+  /**
+   * The turn is over: no step stays running, and the answer knows how long it
+   * took and whether it ran to its end. A turn the person stopped ends the way
+   * a finished one does on the wire, so the click is what tells them apart.
+   */
+  function endSteps(ended: 'done' | 'failed'): void {
+    const msg = deps.messages.value[deps.messages.value.length - 1]
+    if (!msg || msg.role !== 'assistant' || !msg.steps?.length) {
+      return
+    }
+    const end: TurnEnd = deps.clock.stopRequested ? 'stopped' : ended
+    const now = Date.now()
+    msg.steps = closeSteps(msg.steps, now, end)
+    if (end !== 'done' && msg.outcome === undefined) {
+      msg.outcome = end
+    }
+    if (msg.elapsedMs === undefined && deps.clock.startedAt > 0) {
+      msg.elapsedMs = Math.max(0, now - deps.clock.startedAt)
+    }
+    delete msg.thinking
   }
 
   function pushArtifact(msg: UiMessage, artifact: api.ChatArtifact): void {
@@ -138,6 +222,7 @@ export function useStreamTurn(deps: StreamTurnDeps) {
     if (deps.clock.streamTurn !== deps.clock.turnSeq) {
       return
     }
+    endSteps('done')
     deps.sending.value = false
     deps.activity.value = null
     // A history-save failure has no turn code and must stay visible.
@@ -159,10 +244,21 @@ export function useStreamTurn(deps: StreamTurnDeps) {
     if (deps.clock.streamTurn !== deps.clock.turnSeq) {
       return
     }
+    endSteps('failed')
     deps.sending.value = false
     deps.activity.value = null
     noteFailure(error.code, errorText(error), deps.clock.currentAttempt)
     void deps.persistThread()
+  }
+
+  /**
+   * Stop came before the question went out: nothing is sent, and the turn
+   * ends here the way a stopped one does.
+   */
+  function endUnsent(): void {
+    applyStep({ kind: 'ask', phase: 'start' })
+    deps.clock.pendingDocument = false
+    finishTurn()
   }
 
   async function dispatchSend(text: string, useAgent: boolean, allowExec: boolean): Promise<void> {
@@ -176,6 +272,8 @@ export function useStreamTurn(deps: StreamTurnDeps) {
     deps.retryAttempt.value = null
     deps.clock.currentAttempt = { text, useAgent, allowExec }
     deps.clock.pendingDocument = false
+    deps.clock.startedAt = Date.now()
+    deps.clock.stopRequested = false
     deps.messages.value.push({ role: 'user', content: text, createdAt: new Date().toISOString() })
     deps.clearInput()
     deps.sending.value = true
@@ -188,6 +286,10 @@ export function useStreamTurn(deps: StreamTurnDeps) {
     if (turn !== deps.clock.turnSeq || deps.projectId.value !== sendProject) {
       return
     }
+    if (deps.clock.stopRequested) {
+      endUnsent()
+      return
+    }
 
     let kind: api.GenerationKind | null = null
     try {
@@ -197,6 +299,12 @@ export function useStreamTurn(deps: StreamTurnDeps) {
       kind = null
     }
     if (turn !== deps.clock.turnSeq || deps.projectId.value !== sendProject) {
+      return
+    }
+    // The app starts a turn by clearing the Stop of the one before. A Stop
+    // that came while the question was saved and read must not be lost to that.
+    if (deps.clock.stopRequested) {
+      endUnsent()
       return
     }
 
@@ -230,10 +338,14 @@ export function useStreamTurn(deps: StreamTurnDeps) {
     // reply is kept as a text document.
     deps.clock.pendingDocument = kind === 'document' && !useAgent
 
-    const wire: api.ChatMessage[] = deps.messages.value.map((message) => ({
-      role: message.role,
-      content: message.content,
-    }))
+    // An answer that never got a word (a turn that failed, or wrote only a
+    // file) has nothing to say to the model again.
+    const wire: api.ChatMessage[] = deps.messages.value
+      .filter((message) => message.role === 'user' || message.content.trim() !== '')
+      .map((message) => ({ role: message.role, content: message.content }))
+    // The question is on its way: say so before the app does, so the first
+    // step is on screen with the click.
+    applyStep({ kind: 'ask', phase: 'start' })
     try {
       if (useAgent) {
         await api.sendAgentChat(sendProject, wire, allowExec, deps.threadAssistantId.value)
@@ -244,6 +356,7 @@ export function useStreamTurn(deps: StreamTurnDeps) {
       if (turn !== deps.clock.turnSeq) {
         return
       }
+      endSteps('failed')
       deps.sending.value = false
       deps.activity.value = null
       deps.clock.pendingDocument = false
@@ -251,6 +364,16 @@ export function useStreamTurn(deps: StreamTurnDeps) {
         const commandError = api.asCommandError(e)
         noteFailure(commandError.code, errorText(e), deps.clock.currentAttempt)
       }
+      // A send the app refused reports no failure of its own: this is the
+      // only place that keeps the steps, the time and the outcome of the turn.
+      void deps.persistThread()
+      return
+    }
+    // From the click on Stop the app drops every event of the turn, its end
+    // included. The call above still returns, and for that turn this is the end.
+    if (turn === deps.clock.turnSeq && deps.sending.value && deps.clock.stopRequested) {
+      deps.clock.pendingDocument = false
+      finishTurn()
     }
   }
 
@@ -271,6 +394,9 @@ export function useStreamTurn(deps: StreamTurnDeps) {
   }
 
   async function stop(): Promise<void> {
+    if (deps.sending.value) {
+      deps.clock.stopRequested = true
+    }
     try {
       await api.cancelChat()
     } catch {
@@ -281,6 +407,8 @@ export function useStreamTurn(deps: StreamTurnDeps) {
   async function listen(): Promise<UnlistenFn[]> {
     return [
       await api.onChatToken((token) => appendAssistantText(token)),
+      await api.onTurnStep((event) => applyStep(event)),
+      await api.onTurnThinking((text) => applyThinking(text)),
       await api.onChatTruncated(() => appendAssistantText(`\n\n${t('chat.answerTruncated')}`)),
       await api.onChatDone(() => finishTurn()),
       await api.onChatError((error) => onStreamError(error)),
@@ -291,6 +419,7 @@ export function useStreamTurn(deps: StreamTurnDeps) {
     bumpTurn,
     currentAssistant,
     appendAssistantText,
+    applyStep,
     pushArtifact,
     finishTurn,
     onStreamError,

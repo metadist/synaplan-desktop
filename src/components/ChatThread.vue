@@ -6,10 +6,11 @@ import ChatActivity, { type ActivityPhase } from '@/components/ChatActivity.vue'
 import MessageText from '@/components/MessageText.vue'
 import PagePreview from '@/components/PagePreview.vue'
 import TaskStudio from '@/components/TaskStudio.vue'
+import TurnSteps from '@/components/TurnSteps.vue'
 import type { TaskCard } from '@/composables/useTaskStudio'
 import type { UiMessage } from '@/composables/useChatActivity'
 
-defineProps<{
+const props = defineProps<{
   messages: UiMessage[]
   showStudio: boolean
   studioCards: TaskCard[]
@@ -18,6 +19,8 @@ defineProps<{
   researchAvailable?: boolean
   projectLabel: string
   agentMode: boolean
+  /** A turn is in flight: the steps of the last answer are live. */
+  sending?: boolean
   showActivity: boolean
   activityPhase: ActivityPhase
   streamingReply: boolean
@@ -36,6 +39,12 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+
+/** Only the last answer can belong to the turn that is running. */
+function isLiveTurn(index: number): boolean {
+  return props.sending === true && index === props.messages.length - 1
+}
+
 const copiedIndex = ref<number | null>(null)
 const listEl = ref<HTMLElement | null>(null)
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
@@ -154,15 +163,13 @@ defineExpose({ scrollToBottom })
         {{ m.role === 'user' ? t('chat.you') : t('chat.assistant') }}
       </div>
 
-      <ul v-if="m.steps && m.steps.length" class="run-steps">
-        <li v-for="(s, si) in m.steps" :key="si" class="run-step" :class="s.status">
-          <span v-if="s.status === 'running'" class="spinner spinner-sm"></span>
-          <span v-else class="step-icon" aria-hidden="true">{{
-            s.status === 'ok' ? '✓' : '✕'
-          }}</span>
-          <span class="step-text">{{ s.summary }}</span>
-        </li>
-      </ul>
+      <!-- While the turn runs its steps lead; afterwards they fold under the answer. -->
+      <TurnSteps
+        v-if="m.steps?.length && isLiveTurn(i)"
+        :steps="m.steps"
+        :thinking="m.thinking"
+        live
+      />
 
       <div v-if="m.role === 'assistant' && (m.content || !m.steps?.length)" class="msg-body">
         <MessageText :content="m.content" />
@@ -191,6 +198,14 @@ defineExpose({ scrollToBottom })
         </div>
       </div>
       <div v-else-if="m.role === 'user'" class="msg-body">{{ m.content }}</div>
+
+      <TurnSteps
+        v-if="m.steps?.length && !isLiveTurn(i)"
+        :steps="m.steps"
+        :model="m.model"
+        :elapsed-ms="m.elapsedMs"
+        :outcome="m.outcome"
+      />
 
       <div v-if="m.artifacts && m.artifacts.length" class="artifacts">
         <div class="artifacts-label muted">{{ t('chat.created') }}</div>
@@ -376,48 +391,6 @@ defineExpose({ scrollToBottom })
   background: var(--accent);
   color: var(--accent-contrast);
   border-color: transparent;
-}
-
-.run-steps {
-  list-style: none;
-  margin: 0;
-  padding: 0.5rem 0.7rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  background: color-mix(in srgb, var(--accent) 6%, var(--bg-card));
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  font-size: 0.83rem;
-}
-
-.run-step {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.run-step.error .step-text {
-  color: var(--danger);
-}
-
-.step-icon {
-  width: 16px;
-  text-align: center;
-  font-weight: 800;
-}
-
-.run-step.ok .step-icon {
-  color: var(--ok, #22c55e);
-}
-
-.run-step.error .step-icon {
-  color: var(--danger);
-}
-
-.spinner-sm {
-  width: 13px;
-  height: 13px;
 }
 
 .msg-actions {

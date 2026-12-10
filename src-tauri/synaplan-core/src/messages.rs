@@ -5,7 +5,6 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -62,6 +61,11 @@ pub const HEADER_RAG_GROUP_KEY: &str = "x-synaplan-rag-group-key";
 pub const HEADER_MEMORIES: &str = "x-synaplan-memories";
 /// The only value this app sends for [`HEADER_MEMORIES`].
 pub const MEMORIES_OFF: &str = "off";
+/// Header that asks the gateway to say what it does while a turn runs: a
+/// `synaplan_activity` event before and after every call it makes itself.
+pub const HEADER_ACTIVITY: &str = "x-synaplan-activity";
+/// The only value this app sends for [`HEADER_ACTIVITY`].
+pub const ACTIVITY_ON: &str = "on";
 
 /// What every `/v1/messages` call carries for the project it runs in (C15).
 ///
@@ -74,6 +78,10 @@ pub const MEMORIES_OFF: &str = "off";
 /// from other chats does not belong in those answers. A workspace whose
 /// operator turned memories on for the gateway honours the header, and an
 /// older one ignores it.
+///
+/// Every call also asks to be told what the gateway does. A workspace that
+/// knows the header sends an event around each search or page it reads; an
+/// older one ignores the header and the turn shows fewer steps.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TurnContext {
     /// Wire model id (`None` only for computer-level jobs the server owns).
@@ -100,7 +108,10 @@ impl TurnContext {
 
     /// The extra headers this context adds to a request.
     pub fn headers(&self) -> Vec<(&'static str, String)> {
-        let mut out = vec![(HEADER_MEMORIES, MEMORIES_OFF.to_string())];
+        let mut out = vec![
+            (HEADER_MEMORIES, MEMORIES_OFF.to_string()),
+            (HEADER_ACTIVITY, ACTIVITY_ON.to_string()),
+        ];
         if let Some(id) = self.agent_id {
             out.push((HEADER_AGENT_ID, id.to_string()));
         }
@@ -179,17 +190,23 @@ where
         .header("x-api-key", key)
         .header("anthropic-version", "2023-06-01")
         .header("accept", "text/event-stream");
-    let resp = ctx
-        .apply_headers(req)
-        .json(&body)
-        .send()
-        .await
-        .map_err(|_| ChatError::Network)?;
+    // Stop does not wait for a workspace that is slow to answer, or that
+    // never does: the turn ends as it does when Stop comes mid-stream.
+    let sending = ctx.apply_headers(req).json(&body).send();
+    let Some(sent) = http::unless_cancelled(sending, cancel).await else {
+        on_event(ChatEvent::Done);
+        return Ok(());
+    };
+    let resp = sent.map_err(|_| ChatError::Network)?;
 
     let status = resp.status().as_u16();
     if !(200..300).contains(&status) {
-        let text = resp.text().await.unwrap_or_default();
-        return Err(error_from_response(status, &text));
+        // The text of a refusal is waited for with the same patience.
+        let Some(text) = http::unless_cancelled(resp.text(), cancel).await else {
+            on_event(ChatEvent::Done);
+            return Ok(());
+        };
+        return Err(error_from_response(status, &text.unwrap_or_default()));
     }
 
     let used_web = tools.is_some_and(|t| !t.is_empty());
@@ -200,11 +217,9 @@ where
     // correctly (a naive from_utf8_lossy per chunk would corrupt it).
     let mut pending: Vec<u8> = Vec::new();
 
-    while let Some(chunk) = stream.next().await {
-        // User pressed Stop: end the turn cleanly, keeping what streamed so far.
-        if cancel.load(Ordering::Relaxed) {
-            break;
-        }
+    // Stop ends the read at once, also while nothing arrives: the turn ends
+    // cleanly and keeps what streamed so far.
+    while let Some(chunk) = http::next_unless_cancelled(&mut stream, cancel).await {
         let bytes = chunk.map_err(|_| ChatError::Network)?;
         pending.extend_from_slice(&bytes);
         let decoded = take_valid_utf8(&mut pending);
@@ -222,6 +237,7 @@ where
                     return Ok(());
                 }
                 ChatEvent::Truncated => on_event(ChatEvent::Truncated),
+                ChatEvent::Signal(signal) => on_event(ChatEvent::Signal(signal)),
                 ChatEvent::Token(text) => {
                     if !text.is_empty() {
                         saw_text = true;
@@ -388,6 +404,40 @@ pub(crate) fn error_from_response(status: u16, body: &str) -> ChatError {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn stop_ends_a_turn_the_workspace_never_answers() {
+        let (base, _over) = http::silent_server();
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+            flag.store(true, Ordering::Relaxed);
+        });
+        let msgs = vec![ChatMessage {
+            role: "user".into(),
+            content: "hi".into(),
+        }];
+        let mut events = Vec::new();
+
+        let ended = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            stream_chat(
+                &base,
+                "not-a-key",
+                &TurnContext::model("m"),
+                &msgs,
+                64,
+                None,
+                &cancel,
+                |event| events.push(event),
+            ),
+        )
+        .await;
+
+        assert_eq!(ended, Ok(Ok(())), "Stop must not wait for the answer");
+        assert_eq!(events, vec![ChatEvent::Done]);
+    }
+
     #[test]
     fn gateway_disabled_403_is_not_unauthorized() {
         let body = r#"{"type":"error","error":{"type":"permission_error","message":"Messages gateway is disabled on this Synaplan instance."}}"#;
@@ -472,6 +522,7 @@ mod tests {
             ctx.headers(),
             vec![
                 (HEADER_MEMORIES, "off".to_string()),
+                (HEADER_ACTIVITY, "on".to_string()),
                 (HEADER_AGENT_ID, "42".to_string()),
                 (
                     HEADER_RAG_GROUP_KEY,
@@ -487,11 +538,15 @@ mod tests {
     }
 
     #[test]
-    fn every_turn_asks_for_no_memories() {
-        let no_memories = vec![(HEADER_MEMORIES, "off".to_string())];
+    fn every_turn_asks_for_no_memories_and_to_be_told_what_happens() {
+        let no_memories = vec![
+            (HEADER_MEMORIES, "off".to_string()),
+            (HEADER_ACTIVITY, "on".to_string()),
+        ];
         // A plain chat, a job the computer runs by itself, a turn with a model.
         assert_eq!(TurnContext::default().headers(), no_memories);
         assert_eq!(TurnContext::model("m").headers(), no_memories);
+        assert_eq!(HEADER_ACTIVITY, "x-synaplan-activity");
 
         let pinned = TurnContext {
             agent_id: Some(7),
@@ -499,6 +554,7 @@ mod tests {
             ..TurnContext::default()
         };
         assert!(pinned.headers().contains(&no_memories[0]));
+        assert!(pinned.headers().contains(&no_memories[1]));
         assert_eq!(HEADER_MEMORIES, "x-synaplan-memories");
     }
 
