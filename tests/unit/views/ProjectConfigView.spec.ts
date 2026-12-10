@@ -86,6 +86,29 @@ describe('ProjectConfigView', () => {
     expect(folders.text()).toContain('“Homework” knowledge folder')
   })
 
+  it('says what the project is for, and takes a new answer with the rename', async () => {
+    vi.mocked(api.updateProject).mockResolvedValue({ ...homework, purpose: 'study' })
+    const wrapper = await factory()
+    const row = () => wrapper.get('[data-testid="project-config-purpose"]').text()
+    expect(row()).toContain(messages.en.projects.purposes.none)
+
+    await wrapper.get('[data-testid="project-config-rename"]').trigger('click')
+    await flushPromises()
+    const dialog = document.body.querySelector('[role="dialog"]')!
+    const study = dialog.querySelector('[data-testid="project-purpose-study"]') as HTMLInputElement
+    study.checked = true
+    study.dispatchEvent(new Event('change'))
+    dialog.querySelector('form')!.dispatchEvent(new Event('submit'))
+    await flushPromises()
+
+    expect(api.updateProject).toHaveBeenCalledWith('p1', {
+      name: 'Homework',
+      dictationLanguage: 'de',
+      purpose: 'study',
+    })
+    expect(row()).toContain(messages.en.projects.purposes.study)
+  })
+
   it('opens Models and Agents from here', async () => {
     const wrapper = await factory()
     await wrapper.get('[data-testid="project-config-open-models"]').trigger('click')

@@ -315,6 +315,66 @@
       "tableText": "Muéstralo como una tabla.",
       "sources": "Comprobar las fuentes",
       "sourcesText": "Comprueba eso con fuentes de la web y nómbralas."
+    },
+    "starters": {
+      "title": "Ideas para empezar",
+      "change": "Cambiar",
+      "foot": "Un clic pone el texto en el cuadro de mensaje de abajo. Sustituye lo que está entre [corchetes] y envíalo.",
+      "pickLead": "Dilo una vez y un chat vacío ofrecerá ideas para empezar.",
+      "study": {
+        "1": {
+          "title": "Explicar un tema",
+          "text": "Explícame [tema] paso a paso. Empieza por la idea básica, da después un ejemplo y termina con tres preguntas para comprobar si lo he entendido."
+        },
+        "2": {
+          "title": "Resumir un texto",
+          "text": "Resume el siguiente texto en cinco puntos clave e indica qué debería leer con más atención:\n\n[pega aquí el texto]"
+        },
+        "3": {
+          "title": "Encontrar fuentes",
+          "text": "¿Qué fuentes debería leer sobre [tema]? Nombra las más importantes, di para qué sirve cada una y da la dirección cuando la conozcas."
+        },
+        "4": {
+          "title": "Esquema de un trabajo",
+          "text": "Redacta un esquema para un trabajo sobre [tema] de unas [número] páginas: la pregunta, los apartados con una frase cada uno y lo que aún tengo que averiguar."
+        }
+      },
+      "legal": {
+        "1": {
+          "title": "Resumir un documento",
+          "text": "Resume el siguiente documento: quiénes son las partes, a qué se obliga cada una, las fechas y los plazos, y cualquier cosa fuera de lo habitual.\n\n[pega aquí el texto]"
+        },
+        "2": {
+          "title": "Revisar una cláusula",
+          "text": "Lee esta cláusula y explica con palabras sencillas qué significa, qué riesgos tiene para [mi parte] y cómo podría redactarse con más claridad:\n\n[pega aquí la cláusula]"
+        },
+        "3": {
+          "title": "Hacer una cronología",
+          "text": "Ordena por fecha en una tabla los hechos del siguiente texto: qué ocurrió, quién intervino y en qué parte del texto se dice.\n\n[pega aquí el texto]"
+        },
+        "4": {
+          "title": "Redactar una carta",
+          "text": "Redacta una carta a [destinatario] sobre [asunto]. El tono es objetivo y cortés. Expón primero los hechos, después lo que pido y para cuándo."
+        }
+      },
+      "data": {
+        "1": {
+          "title": "Entender un archivo de datos",
+          "text": "Tengo un archivo de datos con estas columnas: [columnas]. Dime qué debería comprobar primero, qué preguntas pueden responder los datos y cuáles no."
+        },
+        "2": {
+          "title": "Planificar un análisis",
+          "text": "Quiero averiguar lo siguiente con mis datos: [pregunta]. Propón los pasos del análisis, el método de cada paso y por qué, y qué podría distorsionar el resultado."
+        },
+        "3": {
+          "title": "Explicar un resultado",
+          "text": "Explica este resultado con palabras sencillas, di qué grado de certeza tiene y qué no debo concluir de él:\n\n[pega aquí el resultado]"
+        },
+        "4": {
+          "title": "Escribir el código",
+          "text": "Escribe código en Python que lea [archivo] y [lo que debe hacer]. Añade un comentario breve a cada paso y di cómo puedo comprobar que el resultado es correcto."
+        }
+      }
     }
   },
   "nav": {
@@ -357,7 +417,16 @@
     "deleteBody": "Los chats y ajustes de este proyecto se eliminan de este equipo.",
     "deleteNotesToo": "Eliminar también la carpeta de notas de este equipo:",
     "deleteSynaplanNote": "Los archivos ya enviados a Synaplan permanecen en esa carpeta de conocimiento. Elimínalos desde Synaplan en la web si quieres que desaparezcan.",
-    "delete": "Eliminar proyecto"
+    "delete": "Eliminar proyecto",
+    "purposeLabel": "¿Para qué es este proyecto?",
+    "purposeHint": "Un chat vacío ofrece ideas para empezar según la respuesta, y «Ayúdame a elegir» en la pantalla de modelos parte de ella. Se puede cambiar en cualquier momento.",
+    "purposeRow": "Se usa para",
+    "purposes": {
+      "study": "Estudiar y escribir",
+      "legal": "Trabajo jurídico",
+      "data": "Análisis de datos",
+      "none": "Otra cosa"
+    }
   },
   "notes": {
     "title": "Notas",

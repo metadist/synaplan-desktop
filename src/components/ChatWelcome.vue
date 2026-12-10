@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
+import ChatStarters from '@/components/ChatStarters.vue'
 
 /** The first thing an empty project chat shows: what a person can do here. */
 defineProps<{
   projectLabel: string
   agentMode: boolean
   researchAvailable?: boolean
+  /** What the project is for; `null` when it does not say. */
+  purpose?: string | null
 }>()
 
 const emit = defineEmits<{
@@ -13,6 +16,10 @@ const emit = defineEmits<{
   addFiles: []
   newNote: []
   research: []
+  /** An idea to start with, for the composer. */
+  starter: [text: string]
+  /** The person said what the project is for; `''` takes it back. */
+  purpose: [purpose: string]
 }>()
 
 const { t } = useI18n()
@@ -70,6 +77,11 @@ const { t } = useI18n()
         <span class="welcome-card-lead muted">{{ t('research.tileLead') }}</span>
       </button>
     </div>
+    <ChatStarters
+      :purpose="purpose"
+      @starter="emit('starter', $event)"
+      @purpose="emit('purpose', $event)"
+    />
     <p class="muted welcome-foot">{{ t('chat.welcomeFoot') }}</p>
   </div>
 </template>

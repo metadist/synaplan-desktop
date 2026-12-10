@@ -23,6 +23,8 @@ const props = defineProps<{
   showWelcome: boolean
   researchAvailable?: boolean
   projectLabel: string
+  /** What the project is for; `null` when it does not say. */
+  purpose?: string | null
   agentMode: boolean
   /** A turn is in flight: the steps of the last answer are live. */
   sending?: boolean
@@ -45,6 +47,10 @@ const emit = defineEmits<{
   failed: [error: unknown]
   /** From the row under the last answer: `null` asks again, a text is sent. */
   next: [text: string | null]
+  /** An idea to start with, for the composer. */
+  starter: [text: string]
+  /** The person said what the project is for; `''` takes it back. */
+  purpose: [purpose: string]
 }>()
 
 const { t } = useI18n()
@@ -139,10 +145,13 @@ defineExpose({ scrollToBottom })
       :project-label="projectLabel"
       :agent-mode="agentMode"
       :research-available="researchAvailable"
+      :purpose="purpose"
       @focus-composer="emit('focusComposer')"
       @add-files="emit('addFiles')"
       @new-note="emit('newNote')"
       @research="emit('research')"
+      @starter="emit('starter', $event)"
+      @purpose="emit('purpose', $event)"
     />
 
     <div v-for="(m, i) in messages" :key="i" class="msg" :class="m.role">

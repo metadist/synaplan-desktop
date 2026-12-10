@@ -617,6 +617,8 @@ export interface Project {
   webSearch: boolean
   /** The thinking level the person set. `null`: the provider decides. */
   thinkingEffort?: string | null
+  /** What the project is for (`study`, `legal`, `data`). `null`: it does not say. */
+  purpose?: string | null
   /** Platform-native paths; display or reveal them, never build on them in JS. */
   projectDir: string
   notesDir: string
@@ -640,6 +642,8 @@ export interface ProjectPatch {
   webSearch?: boolean
   /** A level name sets it; `''` hands the choice back to the provider. */
   thinkingEffort?: string
+  /** One of the purposes sets it; `''` takes it back. */
+  purpose?: string
 }
 
 export function listProjects(): Promise<ProjectsState> {
@@ -658,8 +662,9 @@ export function createProject(
   name: string,
   dictationLanguage: string,
   copyModelsFrom: string | null,
+  purpose: string | null = null,
 ): Promise<Project> {
-  return invoke<Project>('create_project', { name, dictationLanguage, copyModelsFrom })
+  return invoke<Project>('create_project', { name, dictationLanguage, copyModelsFrom, purpose })
 }
 
 export function updateProject(id: string, patch: ProjectPatch): Promise<Project> {

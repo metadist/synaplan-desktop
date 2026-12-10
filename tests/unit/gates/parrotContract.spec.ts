@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { PARROT_MAX_QUESTION, PARROT_QUESTIONS } from '@/composables/useParrot'
 import { messages } from '@/i18n'
 import { EUROPE } from '@/lib/modelFacts'
+import { PURPOSES } from '@/lib/purposes'
 
 /**
  * The model consultant is written twice: its rules in the app
@@ -16,6 +17,14 @@ const RULES = readFileSync(
   join(
     dirname(fileURLToPath(import.meta.url)),
     ...['..', '..', '..', 'src-tauri', 'synaplan-core', 'src', 'consultant.rs'],
+  ),
+  'utf8',
+)
+
+const PROJECTS = readFileSync(
+  join(
+    dirname(fileURLToPath(import.meta.url)),
+    ...['..', '..', '..', 'src-tauri', 'synaplan-core', 'src', 'projects', 'mod.rs'],
   ),
   'utf8',
 )
@@ -76,6 +85,23 @@ describe('the consultant speaks the same words in the app and in the window', ()
     const limit = /pub const MAX_QUESTION_CHARS: usize = (\d+);/.exec(RULES)?.[1]
 
     expect(Number(limit)).toBe(PARROT_MAX_QUESTION)
+  })
+
+  it('what a project is for is the same list on both sides, and an answer to the first question', () => {
+    const list = /pub const PURPOSES: \[&str; (\d+)\] = \[([^\]]*)\]/.exec(PROJECTS)
+    if (!list) {
+      throw new Error('projects/mod.rs has no PURPOSES list')
+    }
+    const words = [...list[2].matchAll(/"([a-z]+)"/g)].map((m) => m[1])
+
+    expect(words).toHaveLength(Number(list[1]))
+    expect(words).toEqual([...PURPOSES])
+    // A purpose answers "work" for the person, so it is one of its choices,
+    // and never the one an unanswered question stands for.
+    const work: readonly string[] = PARROT_QUESTIONS.work
+    for (const purpose of PURPOSES) {
+      expect(work.slice(1)).toContain(purpose)
+    }
   })
 
   it('"Europe" is the same list of countries on both sides', () => {

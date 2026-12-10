@@ -315,6 +315,66 @@
       "tableText": "Bunu tablo olarak göster.",
       "sources": "Kaynakları kontrol et",
       "sourcesText": "Bunu webdeki kaynaklarla karşılaştır ve kaynakları belirt."
+    },
+    "starters": {
+      "title": "Başlangıç için fikirler",
+      "change": "Değiştir",
+      "foot": "Tıklayınca metin aşağıdaki mesaj kutusuna gelir. [Köşeli parantez] içindekileri değiştir, sonra gönder.",
+      "pickLead": "Bir kez söyle, boş bir sohbet başlangıç fikirleri sunsun.",
+      "study": {
+        "1": {
+          "title": "Bir konuyu açıkla",
+          "text": "[konu] konusunu bana adım adım açıkla. Temel fikirle başla, sonra bir örnek ver ve sonunda anladığımı sınayabileceğim üç soru sor."
+        },
+        "2": {
+          "title": "Bir metni özetle",
+          "text": "Aşağıdaki metni beş ana noktada özetle ve neyi daha dikkatli okumam gerektiğini söyle:\n\n[metni buraya yapıştır]"
+        },
+        "3": {
+          "title": "Kaynak bul",
+          "text": "[konu] hakkında hangi kaynakları okumalıyım? En önemlilerini say, her birinin ne işe yaradığını söyle ve bildiğin yerde adresini ver."
+        },
+        "4": {
+          "title": "Bir ödevin taslağı",
+          "text": "[konu] üzerine yaklaşık [sayı] sayfalık bir ödev için taslak hazırla: soru, her biri bir cümleyle bölümler ve hâlâ öğrenmem gerekenler."
+        }
+      },
+      "legal": {
+        "1": {
+          "title": "Bir belgeyi özetle",
+          "text": "Aşağıdaki belgeyi özetle: taraflar kim, her taraf neyi üstleniyor, tarihler ve süreler neler, olağan dışı olan ne.\n\n[metni buraya yapıştır]"
+        },
+        "2": {
+          "title": "Bir maddeyi incele",
+          "text": "Bu maddeyi oku ve sade bir dille ne anlama geldiğini, [benim tarafım] için hangi riskleri taşıdığını ve nasıl daha açık yazılabileceğini anlat:\n\n[maddeyi buraya yapıştır]"
+        },
+        "3": {
+          "title": "Zaman çizelgesi çıkar",
+          "text": "Aşağıdaki metindeki olayları tarihe göre bir tabloya diz: ne oldu, kimler yer aldı ve metin bunu nerede söylüyor.\n\n[metni buraya yapıştır]"
+        },
+        "4": {
+          "title": "Bir mektup taslağı",
+          "text": "[alıcı] için [konu] hakkında bir mektup taslağı yaz. Üslup nesnel ve nazik olsun. Önce olguları, sonra ne istediğimi ve hangi tarihe kadar istediğimi belirt."
+        }
+      },
+      "data": {
+        "1": {
+          "title": "Bir veri dosyasını anla",
+          "text": "Şu sütunları içeren bir veri dosyam var: [sütunlar]. Önce neyi kontrol etmem gerektiğini, verinin hangi soruları yanıtlayabileceğini ve hangilerini yanıtlayamayacağını söyle."
+        },
+        "2": {
+          "title": "Bir analiz planla",
+          "text": "Verimden şunu öğrenmek istiyorum: [soru]. Analizin adımlarını, her adımın yöntemini ve nedenini, sonucu neyin çarpıtabileceğini öner."
+        },
+        "3": {
+          "title": "Bir sonucu açıkla",
+          "text": "Bu sonucu sade bir dille açıkla, ne kadar kesin olduğunu ve ondan hangi sonucu çıkarmamam gerektiğini söyle:\n\n[sonucu buraya yapıştır]"
+        },
+        "4": {
+          "title": "Kodu yaz",
+          "text": "[dosya] dosyasını okuyan ve [ne yapması gerektiği] bir Python kodu yaz. Her adıma kısa bir açıklama ekle ve sonucun doğru olduğunu nasıl sınayabileceğimi söyle."
+        }
+      }
     }
   },
   "nav": {
@@ -357,7 +417,16 @@
     "deleteBody": "Bu projenin sohbetleri ve ayarları bu bilgisayardan kaldırılır.",
     "deleteNotesToo": "Bu bilgisayardaki not klasörünü de sil:",
     "deleteSynaplanNote": "Synaplan’a zaten gönderilen dosyalar o bilgi klasöründe kalır. Kaybolmalarını istiyorsanız web üzerinden Synaplan’dan kaldırın.",
-    "delete": "Projeyi sil"
+    "delete": "Projeyi sil",
+    "purposeLabel": "Bu proje ne için?",
+    "purposeHint": "Boş bir sohbet buna göre başlangıç fikirleri sunar, Modeller ekranındaki “Seçmeme yardım et” de buradan başlar. İstenildiği zaman değiştirilebilir.",
+    "purposeRow": "Ne için",
+    "purposes": {
+      "study": "Ders çalışma ve yazma",
+      "legal": "Hukuki çalışma",
+      "data": "Veri analizi",
+      "none": "Başka bir şey"
+    }
   },
   "notes": {
     "title": "Notlar",

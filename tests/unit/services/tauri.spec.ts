@@ -122,6 +122,14 @@ describe('tauri service wrappers', () => {
       name: 'Kitchen',
       dictationLanguage: 'de',
       copyModelsFrom: 'abc',
+      purpose: null,
+    })
+    await api.createProject('Thesis', 'de', null, 'study')
+    expect(invokeMock).toHaveBeenCalledWith('create_project', {
+      name: 'Thesis',
+      dictationLanguage: 'de',
+      copyModelsFrom: null,
+      purpose: 'study',
     })
     await api.updateProject('abc', { defaultAssistantId: null })
     expect(invokeMock).toHaveBeenCalledWith('update_project', {

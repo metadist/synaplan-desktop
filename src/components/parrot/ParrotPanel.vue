@@ -30,6 +30,8 @@ const parrot = useParrot({
 })
 
 const QUESTIONS: ParrotQuestionKey[] = ['work', 'place', 'priority']
+// An answer is taken on `click` as well as on `change`: a click on the choice
+// that is already set changes nothing, and still is the person's answer.
 
 // The team is worked out when the help is opened, not for every visit of the screen.
 watch(
@@ -84,6 +86,7 @@ watch(
                 :value="value"
                 :checked="parrot.answers.value[q] === value"
                 :data-testid="`parrot-${q}-${value}`"
+                @click="parrot.answer(q, value)"
                 @change="parrot.answer(q, value)"
               />
               {{ t(`models.parrot.${q}.${value}`) }}

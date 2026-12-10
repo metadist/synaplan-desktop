@@ -558,6 +558,20 @@ Not in this part: the purpose and its starters, edit and resend, Continue
 for an answer that was cut off (the app does not yet tell the window why an
 answer ended), and the next step "turn into a document".
 
+### The guided start, as built (second part of W5)
+
+| Rule | As built |
+| ---- | -------- |
+| The purpose | `study`, `legal`, `data`, or none. One optional field of the project file; a file from before it opens as it did. The app keeps a word it knows and drops any other (`normalize_purpose`); an empty one in an update takes it back. It is not sent to the workspace |
+| One list | `PURPOSES` in `projects/mod.rs` and in `src/lib/purposes.ts`, held together by `parrotContract.spec.ts`. Each purpose is also an answer to the consultant's first question, and never the one an unanswered question stands for |
+| Where it is asked | In the dialog of a new project, where nothing is chosen until the person chooses, and in the dialog that renames one. In the empty chat of a project that does not say yet. "Change" in the empty chat asks again and can take the answer back. The project settings name it |
+| A rename | Sends the purpose only when it changed |
+| The ideas | Four for each purpose, in five languages (`chat.starters.<purpose>.<n>`), under the welcome of an empty chat. Each has a title and the text that goes into the composer, and every text holds at least one gap in [brackets] (`purposes.spec.ts`). The card shows the first two lines of that text |
+| An idea in the composer | A click puts the text there and selects its first gap, so the next key replaces it. What the person had typed stays under it, after an empty line. Nothing is sent |
+| Where the ideas are not | A project with a skill turned on shows its task cards in the empty chat, as before, and no ideas |
+| The consultant | "Help me choose" answers its first question with the purpose of the project until the person answers it; a click on that same answer makes it theirs, which is why a choice takes `click` as well as `change`. Another project answers anew. A team on screen, or one still on its way, is worked out again when the answer of the project changes, and the reply to the older answer is dropped. Where no team could be worked out the question follows and nothing is asked by itself |
+| Not built | The first-steps card with ticks. The pills over the chat already count chats, notes and files; a card for research and documents needs counts the window does not have |
+
 ## 8. W6 — the local gateway
 
 - Listener: `127.0.0.1:<port>`, port kept in the config, default chosen by

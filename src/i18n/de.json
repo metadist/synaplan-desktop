@@ -315,6 +315,66 @@
       "tableText": "Zeig das als Tabelle.",
       "sources": "Quellen prüfen",
       "sourcesText": "Prüfe das anhand von Quellen im Web und nenne sie."
+    },
+    "starters": {
+      "title": "Ideen zum Einstieg",
+      "change": "Ändern",
+      "foot": "Ein Klick setzt den Text unten ins Nachrichtenfeld. Was in [Klammern] steht, ersetzen und dann senden.",
+      "pickLead": "Einmal gesagt, und ein leerer Chat bietet Ideen zum Einstieg.",
+      "study": {
+        "1": {
+          "title": "Ein Thema erklären",
+          "text": "Erkläre mir [Thema] Schritt für Schritt. Beginne mit der Grundidee, gib dann ein Beispiel und stelle mir zum Schluss drei Fragen, mit denen ich mein Verständnis prüfen kann."
+        },
+        "2": {
+          "title": "Einen Text zusammenfassen",
+          "text": "Fasse den folgenden Text in fünf Kernpunkten zusammen und nenne, was ich genauer lesen sollte:\n\n[Text hier einfügen]"
+        },
+        "3": {
+          "title": "Quellen finden",
+          "text": "Welche Quellen sollte ich zu [Thema] lesen? Nenne die wichtigsten, sage, wofür jede gut ist, und gib die Adresse an, wo du sie kennst."
+        },
+        "4": {
+          "title": "Eine Arbeit gliedern",
+          "text": "Entwirf eine Gliederung für eine Arbeit über [Thema] mit etwa [Anzahl] Seiten: die Fragestellung, die Abschnitte mit je einem Satz und was ich noch herausfinden muss."
+        }
+      },
+      "legal": {
+        "1": {
+          "title": "Ein Dokument zusammenfassen",
+          "text": "Fasse das folgende Dokument zusammen: wer die Parteien sind, wozu sich jede Seite verpflichtet, welche Termine und Fristen gelten und was ungewöhnlich ist.\n\n[Text hier einfügen]"
+        },
+        "2": {
+          "title": "Eine Klausel prüfen",
+          "text": "Lies diese Klausel und erkläre in einfachen Worten, was sie bedeutet, welche Risiken sie für [meine Seite] birgt und wie sie sich klarer fassen ließe:\n\n[Klausel hier einfügen]"
+        },
+        "3": {
+          "title": "Eine Zeitleiste erstellen",
+          "text": "Ordne die Ereignisse des folgenden Textes nach Datum in einer Tabelle: was geschah, wer beteiligt war und an welcher Stelle der Text es sagt.\n\n[Text hier einfügen]"
+        },
+        "4": {
+          "title": "Ein Schreiben entwerfen",
+          "text": "Entwirf ein Schreiben an [Empfänger] zu [Angelegenheit]. Der Ton ist sachlich und höflich. Nenne zuerst den Sachverhalt, dann mein Anliegen und bis wann ich eine Antwort erwarte."
+        }
+      },
+      "data": {
+        "1": {
+          "title": "Eine Datendatei verstehen",
+          "text": "Ich habe eine Datendatei mit diesen Spalten: [Spalten]. Sage mir, was ich zuerst prüfen sollte, welche Fragen die Daten beantworten können und welche nicht."
+        },
+        "2": {
+          "title": "Eine Auswertung planen",
+          "text": "Ich möchte aus meinen Daten Folgendes herausfinden: [Frage]. Schlage die Schritte der Auswertung vor, die Methode für jeden Schritt mit Begründung und was das Ergebnis verfälschen könnte."
+        },
+        "3": {
+          "title": "Ein Ergebnis erklären",
+          "text": "Erkläre dieses Ergebnis in einfachen Worten, sage, wie sicher es ist und was ich daraus nicht schließen darf:\n\n[Ergebnis hier einfügen]"
+        },
+        "4": {
+          "title": "Den Code schreiben",
+          "text": "Schreibe Python-Code, der [Datei] einliest und [was er tun soll]. Kommentiere jeden Schritt kurz und sage, wie ich prüfen kann, dass das Ergebnis stimmt."
+        }
+      }
     }
   },
   "nav": {
@@ -357,7 +417,16 @@
     "deleteBody": "Chats und Einstellungen dieses Projekts werden von diesem Computer entfernt.",
     "deleteNotesToo": "Auch den Notizordner auf diesem Computer löschen:",
     "deleteSynaplanNote": "Bereits an Synaplan gesendete Dateien bleiben in diesem Wissensordner. Entferne sie im Web aus Synaplan, wenn sie weg sollen.",
-    "delete": "Projekt löschen"
+    "delete": "Projekt löschen",
+    "purposeLabel": "Wofür ist dieses Projekt?",
+    "purposeHint": "Ein leerer Chat bietet dazu Ideen zum Einstieg, und „Hilf mir bei der Auswahl“ bei den Modellen geht davon aus. Das lässt sich jederzeit ändern.",
+    "purposeRow": "Gedacht für",
+    "purposes": {
+      "study": "Studieren und Schreiben",
+      "legal": "Juristische Arbeit",
+      "data": "Datenanalyse",
+      "none": "Etwas anderes"
+    }
   },
   "notes": {
     "title": "Notizen",

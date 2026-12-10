@@ -65,6 +65,12 @@ function focus(): void {
   composerInput.value?.focus()
 }
 
+/** Put the cursor on a part of the text, so the next key replaces it. */
+function select(start: number, end: number): void {
+  composerInput.value?.focus()
+  composerInput.value?.setSelectionRange(start, end)
+}
+
 async function cancelTake(): Promise<void> {
   if (dictationButton.value) {
     await dictationButton.value.cancel()
@@ -105,7 +111,7 @@ function onDictationError(error: unknown): void {
   emit('dictationError', error)
 }
 
-defineExpose({ focus, cancelTake })
+defineExpose({ focus, select, cancelTake })
 </script>
 
 <template>

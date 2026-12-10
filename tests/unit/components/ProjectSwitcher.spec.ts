@@ -133,10 +133,31 @@ describe('ProjectSwitcher', () => {
     await wrapper.find('form').trigger('submit')
     await flushPromises()
 
-    expect(api.createProject).toHaveBeenCalledWith('Kitchen', 'de', 'p1')
+    // Nobody said what the project is for: it holds no purpose.
+    expect(api.createProject).toHaveBeenCalledWith('Kitchen', 'de', 'p1', null)
     expect(api.setActiveProject).toHaveBeenCalledWith('p3')
     expect(ui.view).toBe('chat')
     expect(wrapper.find('[data-testid="project-name"]').exists()).toBe(false)
+  })
+
+  it('creates a project that says what it is for', async () => {
+    const { wrapper } = await factory()
+    const thesis = { ...project('p3', 'Thesis'), purpose: 'study' }
+    vi.mocked(api.createProject).mockResolvedValue(thesis)
+    vi.mocked(api.setActiveProject).mockResolvedValue(state('p3', [personal, work, thesis]))
+
+    await wrapper.find('[data-testid="project-switcher"]').trigger('click')
+    await wrapper.findAll('[role="menuitem"]')[0].trigger('click')
+    // A new project says nothing until the person does.
+    const none = wrapper.find('[data-testid="project-purpose-none"]')
+    expect((none.element as HTMLInputElement).checked).toBe(true)
+    await wrapper.find('[data-testid="project-name"]').setValue('Thesis')
+    await wrapper.find('[data-testid="project-language"]').setValue('en')
+    await wrapper.find('[data-testid="project-purpose-study"]').setValue(true)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(api.createProject).toHaveBeenCalledWith('Thesis', 'en', 'p1', 'study')
   })
 
   it('rename only sends the name and language', async () => {
@@ -148,6 +169,22 @@ describe('ProjectSwitcher', () => {
     await wrapper.find('form').trigger('submit')
     await flushPromises()
     expect(api.updateProject).toHaveBeenCalledWith('p1', { name: 'Me', dictationLanguage: 'en' })
+  })
+
+  it('rename sends what the project is for only when that changed', async () => {
+    const { wrapper } = await factory()
+    vi.mocked(api.updateProject).mockResolvedValue({ ...personal, purpose: 'legal' })
+    await wrapper.find('[data-testid="project-switcher"]').trigger('click')
+    await wrapper.findAll('[role="menuitem"]')[1].trigger('click')
+    await wrapper.find('[data-testid="project-name"]').setValue('Me')
+    await wrapper.find('[data-testid="project-purpose-legal"]').setValue(true)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(api.updateProject).toHaveBeenCalledWith('p1', {
+      name: 'Me',
+      dictationLanguage: 'en',
+      purpose: 'legal',
+    })
   })
 
   it('delete asks about the notes folder and never touches Synaplan files', async () => {

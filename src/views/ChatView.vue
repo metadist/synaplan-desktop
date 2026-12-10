@@ -10,6 +10,7 @@ import { useUiStore } from '@/stores/ui'
 import { useErrorText } from '@/composables/useErrorText'
 import { useProjectName } from '@/composables/useProjectName'
 import { turnNeedsFileTools } from '@/lib/turnRouting'
+import { firstGap, withStarter } from '@/lib/purposes'
 import { useChatActivity, type RetryAttempt, type UiMessage } from '@/composables/useChatActivity'
 import { useChatSession } from '@/composables/useChatSession'
 import { createTurnClock, useStreamTurn } from '@/composables/useStreamTurn'
@@ -45,7 +46,11 @@ const activity = ref<ActivityPhase | null>(null)
 const clock = createTurnClock()
 const threadAssistantId = ref<number | null>(null)
 const threadRef = ref<{ scrollToBottom: (force?: boolean) => Promise<void> } | null>(null)
-const composerRef = ref<{ focus: () => void; cancelTake: () => Promise<void> } | null>(null)
+const composerRef = ref<{
+  focus: () => void
+  select: (start: number, end: number) => void
+  cancelTake: () => Promise<void>
+} | null>(null)
 const composerDrafts = new Map<string, string>()
 /** True when Agents handed us a starter — send as a skill turn even if tiles are still loading. */
 const pendingAgent = ref(false)
@@ -343,6 +348,26 @@ async function onSetDictationLanguage(code: string): Promise<void> {
   }
 }
 
+/** An idea from the welcome fills the composer; its first gap is selected, ready to be typed over. */
+function onStarter(text: string): void {
+  input.value = withStarter(input.value, text)
+  const gap = firstGap(input.value)
+  void nextTick(() => (gap ? composerRef.value?.select(gap.start, gap.end) : focusComposer()))
+}
+
+/** What the project is for, said in the empty chat. */
+async function onSetPurpose(purpose: string): Promise<void> {
+  const project = projects.active
+  if (!project) {
+    return
+  }
+  try {
+    await projects.update(project.id, { purpose })
+  } catch (failure) {
+    error.value = errorText(failure)
+  }
+}
+
 function onDictationError(failure: unknown): void {
   error.value = errorText(failure)
 }
@@ -418,6 +443,7 @@ function onDictationError(failure: unknown): void {
           :project-skills="projectSkills"
           :show-welcome="showWelcome"
           :project-label="projectName(projects.active)"
+          :purpose="projects.active?.purpose ?? null"
           :agent-mode="agentMode"
           :sending="sending"
           :web-on="webSearchOn"
@@ -434,6 +460,8 @@ function onDictationError(failure: unknown): void {
           @failed="onCommandFailed"
           @next="followUps.take"
           @research="researchOn = true"
+          @starter="onStarter"
+          @purpose="onSetPurpose"
         />
 
         <ResearchHost

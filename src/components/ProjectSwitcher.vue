@@ -6,6 +6,7 @@ import { useProjectsStore } from '@/stores/projects'
 import { useUiStore } from '@/stores/ui'
 import { useErrorText } from '@/composables/useErrorText'
 import { useProjectName } from '@/composables/useProjectName'
+import { purposePatch } from '@/lib/purposes'
 import ProjectFormDialog from '@/components/ProjectFormDialog.vue'
 import ProjectDeleteDialog from '@/components/ProjectDeleteDialog.vue'
 
@@ -99,17 +100,24 @@ async function submitForm(payload: {
   name: string
   dictationLanguage: string
   copyModelsFrom: string | null
+  purpose: string
 }): Promise<void> {
   busy.value = true
   error.value = ''
   try {
     if (dialog.value === 'create') {
-      await projects.create(payload.name, payload.dictationLanguage, payload.copyModelsFrom)
+      await projects.create(
+        payload.name,
+        payload.dictationLanguage,
+        payload.copyModelsFrom,
+        payload.purpose || null,
+      )
       ui.setView('chat')
     } else if (active.value) {
       await projects.update(active.value.id, {
         name: payload.name,
         dictationLanguage: payload.dictationLanguage,
+        ...purposePatch(active.value.purpose, payload.purpose),
       })
     }
     dialog.value = null

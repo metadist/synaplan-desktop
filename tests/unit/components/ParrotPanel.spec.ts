@@ -444,6 +444,163 @@ describe('ParrotPanel', () => {
     expect(wrapper.find('[data-testid="parrot-undo"]').exists()).toBe(false)
   })
 
+  describe('the first question and what the project is for', () => {
+    const forLaw: Project = { ...project('p1', { chat: DALLAS }), purpose: 'legal' }
+    const forData: Project = { ...project('p2', { chat: DALLAS }), purpose: 'data' }
+    const answers = (work: string) => ({ work, place: 'anywhere', priority: 'best' })
+    const checked = (wrapper: Awaited<ReturnType<typeof factory>>['wrapper'], work: string) =>
+      (wrapper.get(`[data-testid="parrot-work-${work}"]`).element as HTMLInputElement).checked
+
+    it('starts from what the project is for', async () => {
+      const { wrapper } = await factory(true, [forLaw])
+      expect(api.parrotAdvise).toHaveBeenCalledTimes(1)
+      expect(api.parrotAdvise).toHaveBeenLastCalledWith(answers('legal'))
+      expect(checked(wrapper, 'legal')).toBe(true)
+    })
+
+    it('stands for everyday questions in a project that does not say', async () => {
+      const { wrapper } = await factory()
+      expect(api.parrotAdvise).toHaveBeenLastCalledWith(answers('everyday'))
+      expect(checked(wrapper, 'everyday')).toBe(true)
+    })
+
+    it('follows a new answer of the project while the person has given none', async () => {
+      const { wrapper, store } = await factory(true, [forLaw])
+      store.projects = [{ ...forLaw, purpose: 'data' }]
+      await flushPromises()
+      expect(api.parrotAdvise).toHaveBeenCalledTimes(2)
+      expect(api.parrotAdvise).toHaveBeenLastCalledWith(answers('data'))
+      expect(checked(wrapper, 'data')).toBe(true)
+
+      // Taken back, the question stands for its first choice again.
+      store.projects = [{ ...forLaw, purpose: null }]
+      await flushPromises()
+      expect(api.parrotAdvise).toHaveBeenLastCalledWith(answers('everyday'))
+    })
+
+    it('keeps the answer the person gave, whatever the project says afterwards', async () => {
+      const { wrapper, store } = await factory(true, [forLaw])
+      await wrapper.get('[data-testid="parrot-work-study"]').setValue(true)
+      await flushPromises()
+      expect(api.parrotAdvise).toHaveBeenLastCalledWith(answers('study'))
+
+      store.projects = [{ ...forLaw, purpose: 'data' }]
+      await flushPromises()
+      expect(api.parrotAdvise).toHaveBeenCalledTimes(2)
+      expect(checked(wrapper, 'study')).toBe(true)
+    })
+
+    it("makes the answer of the project the person's own with a click on it", async () => {
+      const { wrapper, store } = await factory(true, [forLaw])
+      // The choice is set already, so the click changes nothing and no
+      // `change` follows it.
+      const changed = vi.fn()
+      const legal = wrapper.get('[data-testid="parrot-work-legal"]')
+      legal.element.addEventListener('change', changed)
+      await legal.trigger('click')
+      await flushPromises()
+      expect(changed).not.toHaveBeenCalled()
+      // The same answer: nothing is worked out again.
+      expect(api.parrotAdvise).toHaveBeenCalledTimes(1)
+
+      store.projects = [{ ...forLaw, purpose: 'data' }]
+      await flushPromises()
+      expect(api.parrotAdvise).toHaveBeenCalledTimes(1)
+      expect(checked(wrapper, 'legal')).toBe(true)
+    })
+
+    it('works a team out once for a click on another answer', async () => {
+      const { wrapper } = await factory(true, [forLaw])
+      // A click on a choice that is not set is followed by its `change`. The
+      // test page is not part of a document, so the second one is sent here.
+      const study = wrapper.get('[data-testid="parrot-work-study"]')
+      await study.trigger('click')
+      await study.trigger('change')
+      await flushPromises()
+      expect(api.parrotAdvise).toHaveBeenCalledTimes(2)
+      expect(api.parrotAdvise).toHaveBeenLastCalledWith(answers('study'))
+      expect(checked(wrapper, 'study')).toBe(true)
+    })
+
+    it('drops a team still on its way when another project is for something else', async () => {
+      const forLawTeam = deferred<ParrotAdvice>()
+      const forDataTeam = deferred<ParrotAdvice>()
+      vi.mocked(api.parrotAdvise).mockReturnValueOnce(forLawTeam.promise)
+      vi.mocked(api.parrotAdvise).mockReturnValueOnce(forDataTeam.promise)
+      const { wrapper, store } = await factory(true, [forLaw, forData])
+      expect(api.parrotAdvise).toHaveBeenCalledTimes(1)
+      expect(api.parrotAdvise).toHaveBeenLastCalledWith(answers('legal'))
+
+      // The other project is opened before the first team has arrived.
+      store.activeId = 'p2'
+      await flushPromises()
+      expect(api.parrotAdvise).toHaveBeenCalledTimes(2)
+      expect(api.parrotAdvise).toHaveBeenLastCalledWith(answers('data'))
+      expect(checked(wrapper, 'data')).toBe(true)
+
+      // The team for "legal" arrives late and is not shown.
+      forLawTeam.resolve(team())
+      await flushPromises()
+      expect(wrapper.find('[data-testid="parrot-pick-chat"]').exists()).toBe(false)
+
+      forDataTeam.resolve(anywhere)
+      await flushPromises()
+      expect(wrapper.get('[data-testid="parrot-pick-chat"]').text()).toContain('Dallas')
+      expect(api.parrotAdvise).toHaveBeenCalledTimes(2)
+    })
+
+    it('drops a team still on its way when this project says something else', async () => {
+      const forLawTeam = deferred<ParrotAdvice>()
+      vi.mocked(api.parrotAdvise).mockReturnValueOnce(forLawTeam.promise)
+      const { wrapper, store } = await factory(true, [forLaw])
+
+      store.projects = [{ ...forLaw, purpose: 'data' }]
+      await flushPromises()
+      expect(api.parrotAdvise).toHaveBeenCalledTimes(2)
+      expect(api.parrotAdvise).toHaveBeenLastCalledWith(answers('data'))
+
+      forLawTeam.resolve(anywhere)
+      await flushPromises()
+      // The second reply is the team of the beforeEach, with Berlin for Chat.
+      expect(wrapper.get('[data-testid="parrot-pick-chat"]').text()).toContain('Berlin')
+      expect(checked(wrapper, 'data')).toBe(true)
+    })
+
+    it('lets the first question follow the project while a team could not be worked out', async () => {
+      vi.mocked(api.parrotAdvise).mockRejectedValueOnce({ code: 'network', message: 'offline' })
+      const { wrapper, store } = await factory(true, [forLaw, forData])
+      expect(api.parrotAdvise).toHaveBeenCalledTimes(1)
+
+      store.activeId = 'p2'
+      await flushPromises()
+      // Nothing is asked by itself; "try again" asks for the project on screen.
+      expect(api.parrotAdvise).toHaveBeenCalledTimes(1)
+      expect(checked(wrapper, 'data')).toBe(true)
+    })
+
+    it('answers for another project anew, also after an answer for the one before', async () => {
+      const { wrapper, store } = await factory(true, [forLaw, forData, project('p3')])
+      await wrapper.get('[data-testid="parrot-work-study"]').setValue(true)
+      await flushPromises()
+
+      store.activeId = 'p2'
+      await flushPromises()
+      expect(api.parrotAdvise).toHaveBeenLastCalledWith(answers('data'))
+      expect(checked(wrapper, 'data')).toBe(true)
+
+      store.activeId = 'p3'
+      await flushPromises()
+      expect(api.parrotAdvise).toHaveBeenLastCalledWith(answers('everyday'))
+    })
+
+    it('asks nothing for a closed help when the project changes', async () => {
+      const { store } = await factory(false, [forLaw, forData])
+      store.activeId = 'p2'
+      await flushPromises()
+      expect(api.parrotAdvise).not.toHaveBeenCalled()
+    })
+  })
+
   it('sends a typed question with the answers and the language, and shows who answered', async () => {
     vi.mocked(api.parrotAsk).mockResolvedValue(
       team({

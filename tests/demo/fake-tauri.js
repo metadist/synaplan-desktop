@@ -38,8 +38,13 @@
   const join = (...parts) => parts.join(sep)
   const baseName = (path) => path.split(/[\\/]/).pop() || path
 
+  /** What a project may be for (`PURPOSES` in `projects/mod.rs`); anything else is none. */
+  const PURPOSES = ['study', 'legal', 'data']
+  const purposeOf = (raw) => (PURPOSES.includes(raw) ? raw : null)
+
   // ---- state ---------------------------------------------------------------
-  const projects = [scenario.personal, scenario.project].map((p) => ({
+  /** A project of the scenario as the app would hand it over, with every field the window reads. */
+  const held = (p) => ({
     ...p,
     kind: p.kind || 'project',
     createdAt: p.createdAt || nowIso(),
@@ -52,7 +57,9 @@
     knowledgeFolder: `DESKTOP:${p.id}`,
     webSearch: p.webSearch === true,
     thinkingEffort: p.thinkingEffort || null,
-  }))
+    purpose: purposeOf(p.purpose),
+  })
+  const projects = [scenario.personal, scenario.project].map(held)
   let activeId = scenario.project.id
   const personalId = scenario.personal.id
 
@@ -474,15 +481,23 @@
         // An empty text hands the choice back to the provider.
         project.thinkingEffort = patch.thinkingEffort || null
       }
+      if ('purpose' in patch) {
+        // The app keeps the three purposes it knows; anything else is none.
+        project.purpose = purposeOf(patch.purpose)
+      }
       return project
     },
-    create_project: ({ name }) => {
+    create_project: ({ name, dictationLanguage, purpose }) => {
       const id = `demo-${nextId++}`
+      const template = held(scenario.project)
       const project = {
-        ...scenario.project,
+        ...template,
         id,
         slug: id,
         name,
+        dictationLanguage: dictationLanguage || template.dictationLanguage,
+        models: { ...template.models },
+        purpose: purposeOf(purpose),
         enabledSkills: [],
         knowledgeFolder: `DESKTOP:${id}`,
         createdAt: nowIso(),
