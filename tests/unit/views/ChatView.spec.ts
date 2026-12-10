@@ -2269,6 +2269,73 @@ describe('ChatView', () => {
       expect(composerText(wrapper)).toBe('half a thought')
     })
 
+    it('changes the last message from the composer, in place of it and its answer', async () => {
+      const wrapper = await factory(plain, [plain])
+      await flushPromises()
+      await exchange(wrapper, 'What is oak?', 'A hard wood.')
+      await exchange(wrapper, 'And beach?', 'Sand by the sea.')
+      await wrapper.find('textarea').setValue('half a thought')
+      const editing = '[data-testid="composer-editing"]'
+
+      await wrapper.get('[data-testid="chat-edit-last"]').trigger('click')
+      await flushPromises()
+      // The message stands in the composer, and nothing has been sent or removed.
+      expect(composerText(wrapper)).toBe('And beach?')
+      expect(wrapper.find(editing).exists()).toBe(true)
+      expect(wrapper.find('[data-testid="chat-next"]').exists()).toBe(false)
+      expect(wrapper.text()).toContain('Sand by the sea.')
+      expect(api.sendChat).toHaveBeenCalledTimes(2)
+
+      // Escape lets it be: the half-written message is back.
+      await wrapper.find('textarea').trigger('keydown', { key: 'Escape' })
+      await flushPromises()
+      expect(wrapper.find(editing).exists()).toBe(false)
+      expect(composerText(wrapper)).toBe('half a thought')
+      expect(wrapper.find('[data-testid="chat-next"]').exists()).toBe(true)
+
+      // Changed and sent, it takes the place of the old message and its answer.
+      await wrapper.get('[data-testid="chat-edit-last"]').trigger('click')
+      await flushPromises()
+      await wrapper.find('textarea').setValue('And beech?')
+      await wrapper.find('button.btn-primary').trigger('click')
+      await flushPromises()
+      expect(api.sendChat).toHaveBeenCalledTimes(3)
+      expect(lastWire()).toEqual([
+        { role: 'user', content: 'What is oak?' },
+        { role: 'assistant', content: 'A hard wood.' },
+        { role: 'user', content: 'And beech?' },
+      ])
+      expect(wrapper.text()).not.toContain('Sand by the sea.')
+      expect(wrapper.text()).not.toContain('And beach?')
+      expect(wrapper.find(editing).exists()).toBe(false)
+      expect(composerText(wrapper)).toBe('half a thought')
+
+      await answerWith('Also a hard wood.')
+      expect(wrapper.findAll('.msg.user')).toHaveLength(2)
+      expect(wrapper.text()).toContain('Also a hard wood.')
+    })
+
+    it('ends a change with a new chat, and starts that chat with an empty composer', async () => {
+      const wrapper = await factory(plain, [plain])
+      await flushPromises()
+      await exchange(wrapper, 'What is oak?', 'A hard wood.')
+      await wrapper.find('textarea').setValue('half a thought')
+      await wrapper.get('[data-testid="chat-edit-last"]').trigger('click')
+      await flushPromises()
+      expect(composerText(wrapper)).toBe('What is oak?')
+
+      await wrapper.get('[data-testid="chat-new-thread"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('[data-testid="composer-editing"]').exists()).toBe(false)
+      expect(composerText(wrapper)).toBe('')
+
+      // What is sent there is the first message of the new chat.
+      await wrapper.find('textarea').setValue('What is beech?')
+      await wrapper.find('button.btn-primary').trigger('click')
+      await flushPromises()
+      expect(lastWire()).toEqual([{ role: 'user', content: 'What is beech?' }])
+    })
+
     it('offers to check the sources only in a project that searches the web', async () => {
       const web = { ...plain, webSearch: true }
       const wrapper = await factory(web, [web])

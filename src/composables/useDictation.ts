@@ -227,6 +227,11 @@ export function useDictation(projectId: Ref<string>, options: DictationOptions) 
   let pausedMs = 0
   let take: Float32Array[] = []
   let sending: Promise<void> = Promise.resolve()
+  /**
+   * Counts the takes that were given up. A take that is still finishing when
+   * this moves has no say any more: the state belongs to whatever came next.
+   */
+  let givenUp = 0
 
   function resetChunk(): void {
     chunk = []
@@ -326,6 +331,7 @@ export function useDictation(projectId: Ref<string>, options: DictationOptions) 
   }
 
   async function cleanup(): Promise<void> {
+    givenUp += 1
     stopPolling()
     if (capture) {
       try {
@@ -344,19 +350,26 @@ export function useDictation(projectId: Ref<string>, options: DictationOptions) 
     state.value = 'idle'
   }
 
-  async function correctTake(pcm: Float32Array): Promise<string> {
+  async function correctTake(
+    pcm: Float32Array,
+    project: string,
+    isOver: () => boolean,
+  ): Promise<string> {
     const windows = correctionWindows(pcm).filter((w) => rms(w) >= SILENCE_RMS)
     if (windows.length === 0) {
       return ''
     }
-    const session = await api.dictationStart(takeProjectId, options.prompt())
+    const session = await api.dictationStart(project, options.prompt())
     const id = session.sessionId
     try {
       for (const window of windows) {
+        if (isOver()) {
+          return ''
+        }
         await api.dictationChunk(id, floatToPcm16(window), true)
         try {
           const text = await api.dictationPoll(id)
-          if (state.value === 'finishing') {
+          if (state.value === 'finishing' && !isOver()) {
             interim.value = text
           }
         } catch {
@@ -369,11 +382,22 @@ export function useDictation(projectId: Ref<string>, options: DictationOptions) 
     }
   }
 
-  /** Stop the take and return the final text (correction pass preferred). */
-  async function stop(): Promise<string> {
+  /**
+   * Stop the take and return the final text (correction pass preferred).
+   * `null` for a take that was given up while it was finishing: it has
+   * nothing to hand over, and it leaves a take that began meanwhile alone.
+   */
+  async function stop(): Promise<string | null> {
     if (state.value !== 'recording' || !capture) {
       return ''
     }
+    const mine = givenUp
+    const isOver = (): boolean => givenUp !== mine
+    // Held here: `capture` and `takeProjectId` may be the next take's by the
+    // time this one has finished.
+    const recorder = capture
+    const project = takeProjectId
+    capture = null
     state.value = 'finishing'
     stopPolling()
     // Whatever is still buffered closes the last live phrase.
@@ -382,12 +406,16 @@ export function useDictation(projectId: Ref<string>, options: DictationOptions) 
     take = []
     let blob: { bytes: Uint8Array; mime: string } = { bytes: new Uint8Array(), mime: '' }
     try {
-      blob = await capture.stop()
+      blob = await recorder.stop()
     } catch (e) {
-      error.value = e
+      if (!isOver()) {
+        error.value = e
+      }
     }
-    capture = null
     await sending
+    if (isOver()) {
+      return null
+    }
 
     const id = sessionId
     sessionId = ''
@@ -395,29 +423,36 @@ export function useDictation(projectId: Ref<string>, options: DictationOptions) 
     try {
       live = id ? await api.dictationCommit(id) : ''
     } catch (e) {
-      error.value = e
+      if (!isOver()) {
+        error.value = e
+      }
     }
     if (id) {
       void api.dictationClose(id).catch(() => undefined)
     }
+    if (isOver()) {
+      return null
+    }
 
     let corrected = ''
     try {
-      corrected = await correctTake(whole)
+      corrected = await correctTake(whole, project, isOver)
     } catch (e) {
-      error.value = e
-    }
-    if (corrected === '' && blob.bytes.length > 0) {
-      try {
-        corrected = await api.dictationTranscribe(
-          takeProjectId,
-          options.prompt(),
-          blob.bytes,
-          blob.mime,
-        )
-      } catch (e) {
+      if (!isOver()) {
         error.value = e
       }
+    }
+    if (corrected === '' && blob.bytes.length > 0 && !isOver()) {
+      try {
+        corrected = await api.dictationTranscribe(project, options.prompt(), blob.bytes, blob.mime)
+      } catch (e) {
+        if (!isOver()) {
+          error.value = e
+        }
+      }
+    }
+    if (isOver()) {
+      return null
     }
     const text = pickFinalText(corrected, live || interim.value)
     interim.value = ''

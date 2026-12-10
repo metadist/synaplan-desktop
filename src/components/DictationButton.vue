@@ -80,7 +80,10 @@ async function toggle(): Promise<void> {
   }
   if (recording.value) {
     const text = await dictation.stop()
-    emit('done', text)
+    // A take that was given up while it was finishing hands nothing over.
+    if (text !== null) {
+      emit('done', text)
+    }
     return
   }
   if (await dictation.start()) {

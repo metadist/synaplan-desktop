@@ -319,6 +319,12 @@
       "sources": "Quellen prüfen",
       "sourcesText": "Prüfe das anhand von Quellen im Web und nenne sie."
     },
+    "edit": {
+      "action": "Bearbeiten",
+      "hint": "Diese Nachricht ändern und noch einmal senden",
+      "note": "Wird geändert",
+      "bar": "Die letzte Nachricht wird geändert. Beim Senden ersetzt sie die alte Nachricht und deren Antwort."
+    },
     "starters": {
       "title": "Ideen zum Einstieg",
       "change": "Ändern",

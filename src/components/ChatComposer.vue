@@ -23,11 +23,15 @@ const props = defineProps<{
   thinkingLevels?: string[]
   thinkingLevel?: string
   thinkingStandard?: string
+  /** The last message stands here to be changed: sending replaces it and its answer. */
+  editing?: boolean
 }>()
 
 const emit = defineEmits<{
   'update:modelValue': [value: string]
   send: []
+  /** The message being changed stays as it was. */
+  cancelEdit: []
   stop: []
   addFiles: []
   note: []
@@ -43,6 +47,8 @@ const composerInput = ref<HTMLTextAreaElement | null>(null)
 const dictationButton = ref<{ cancel: () => Promise<void> } | null>(null)
 const dictating = ref(false)
 let takeBase = ''
+/** The take that runs may write into the box. One that was dropped writes nothing, however late. */
+let takeLive = false
 
 const draft = computed({
   get: () => props.modelValue,
@@ -56,6 +62,7 @@ watch(
   () => props.hasVoiceModel,
   (on) => {
     if (!on) {
+      takeLive = false
       dictating.value = false
     }
   },
@@ -71,7 +78,9 @@ function select(start: number, end: number): void {
   composerInput.value?.setSelectionRange(start, end)
 }
 
+/** Drops the take that runs. From this call on it writes nothing more into the box. */
 async function cancelTake(): Promise<void> {
+  takeLive = false
   if (dictationButton.value) {
     await dictationButton.value.cancel()
   }
@@ -79,6 +88,12 @@ async function cancelTake(): Promise<void> {
 }
 
 function onKeydown(event: KeyboardEvent): void {
+  // Escape lets a message that is being changed be. One that closes an IME candidate does not.
+  if (event.key === 'Escape' && props.editing && !event.isComposing) {
+    event.preventDefault()
+    emit('cancelEdit')
+    return
+  }
   // Enter that confirms an IME candidate is not a send.
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing) {
     return
@@ -92,20 +107,27 @@ function onKeydown(event: KeyboardEvent): void {
 
 function onDictationStart(): void {
   dictating.value = true
+  takeLive = true
   takeBase = props.modelValue
 }
 
 function writeTake(text: string): void {
+  if (!takeLive) {
+    return
+  }
   const glue = takeBase !== '' && !/\s$/.test(takeBase) ? ' ' : ''
   emit('update:modelValue', text ? takeBase + glue + text : takeBase)
 }
 
 function onDictationDone(text: string): void {
   writeTake(text)
+  takeLive = false
   dictating.value = false
   void nextTick(() => composerInput.value?.focus())
 }
 
+// An error is no end: a take that could not be corrected still hands over
+// what it heard. Only a take that was dropped, or is done, writes no more.
 function onDictationError(error: unknown): void {
   dictating.value = false
   emit('dictationError', error)
@@ -170,6 +192,17 @@ defineExpose({ focus, select, cancelTake })
         :disabled="sending || !projectId"
         @change="emit('setThinking', $event)"
       />
+    </div>
+    <div v-if="editing" class="composer-edit" data-testid="composer-editing">
+      <span role="status">✎ {{ t('chat.edit.bar') }}</span>
+      <button
+        class="btn-link"
+        type="button"
+        data-testid="composer-edit-cancel"
+        @click="emit('cancelEdit')"
+      >
+        {{ t('common.cancel') }}
+      </button>
     </div>
     <div class="composer-row">
       <textarea
@@ -241,6 +274,24 @@ defineExpose({ focus, select, cancelTake })
   flex-wrap: wrap;
   gap: 0.5rem;
   align-items: flex-end;
+}
+
+/* Says what a send does while the last message is being changed. */
+.composer-edit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  padding: 0.35rem 0.65rem;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--txt);
+  font-size: 0.8rem;
+}
+
+.composer-edit .btn-link {
+  flex-shrink: 0;
+  font-weight: 550;
 }
 
 .tool-btn {

@@ -1,4 +1,4 @@
-import { ref, type Ref } from 'vue'
+import { computed, ref, shallowRef, watch, type Ref } from 'vue'
 import type { UiMessage } from '@/composables/useChatActivity'
 
 /** A message on its way out. */
@@ -11,6 +11,18 @@ interface Outgoing {
   aside: boolean
   /** The answer it asks for again. That exchange leaves in the moment this one goes out. */
   again: UiMessage | null
+  /**
+   * Set for a message the person changed in the composer, which takes the
+   * place of `again` and its question: what they had typed there before. The
+   * composer gets it back once the changed message is out.
+   */
+  typedBefore: string | null
+}
+
+/** The message that is being changed: the answer it belongs to, and the composer as it was. */
+interface Changing {
+  answer: UiMessage
+  typedBefore: string
 }
 
 /**
@@ -20,6 +32,11 @@ interface Outgoing {
  * only into the chat it was written in, a message that does not come from
  * the composer never changes what is typed there, and what the person types
  * while a message is on its way stays theirs.
+ *
+ * The last message can be changed: it goes back into the composer, and sent
+ * from there it takes the place of itself and its answer. What was typed
+ * before comes back when the changed message is out, or when the person lets
+ * it be.
  */
 export function useSendGate(deps: {
   projectId: Readonly<Ref<string>>
@@ -38,6 +55,12 @@ export function useSendGate(deps: {
   dispatch: (text: string, useAgent: boolean, allowExec: boolean) => Promise<void>
   keepConsent: () => Promise<void>
   focusComposer: () => void
+  /**
+   * Ends a dictation that writes into the composer. A take keeps the text it
+   * began in and writes it back with every word it hears, so it is dropped
+   * before the composer is given another text.
+   */
+  dropTake: () => void
 }) {
   const showConsent = ref(false)
   /**
@@ -47,15 +70,35 @@ export function useSendGate(deps: {
   const routing = ref(false)
   /** The message the question about programs is about. */
   let waiting: Outgoing | null = null
+  /** Set while the last message stands in the composer to be changed. */
+  const changing = shallowRef<Changing | null>(null)
+  const editing = computed(() => changing.value !== null)
 
-  function outgoing(raw: string, aside: boolean, again: UiMessage | null): Outgoing | null {
+  /** A turn runs, a message is on its way, or the person is being asked. */
+  function isBusy(): boolean {
+    return deps.sending.value || routing.value || showConsent.value
+  }
+
+  function outgoing(
+    raw: string,
+    aside: boolean,
+    again: UiMessage | null,
+    typedBefore: string | null = null,
+  ): Outgoing | null {
     const text = raw.trim()
     const project = deps.projectId.value
-    const busy = deps.sending.value || routing.value || showConsent.value
-    if (!text || busy || !deps.hasChatModel.value || !project) {
+    if (!text || isBusy() || !deps.hasChatModel.value || !project) {
       return null
     }
-    return { text, project, chat: deps.messages.value, aside, again }
+    return { text, project, chat: deps.messages.value, aside, again, typedBefore }
+  }
+
+  /** The last answer of the chat on screen, when a message of the person stands before it. */
+  function lastExchange(): { question: UiMessage; answer: UiMessage } | null {
+    const list = deps.messages.value
+    const answer = list[list.length - 1]
+    const question = list[list.length - 2]
+    return answer?.role === 'assistant' && question?.role === 'user' ? { question, answer } : null
   }
 
   /**
@@ -76,6 +119,10 @@ export function useSendGate(deps: {
   function goOut(out: Outgoing, useAgent: boolean, allowExec: boolean): Promise<void> {
     const typed = deps.input.value
     const list = out.chat
+    if (out.typedBefore !== null) {
+      // The changed message is out: there is nothing left to change.
+      changing.value = null
+    }
     // Asked again, the question takes the place of its old answer. The two
     // leave here, where the turn starts, so nothing has to be put back when a
     // message does not go out after all.
@@ -92,6 +139,9 @@ export function useSendGate(deps: {
     // answer, or the person wrote on while it was read or the yes was kept.
     if (out.aside || typed.trim() !== out.text) {
       deps.input.value = typed
+    } else if (out.typedBefore !== null) {
+      // A changed message: what was typed before the change comes back.
+      deps.input.value = out.typedBefore
     }
     return turn
   }
@@ -138,10 +188,65 @@ export function useSendGate(deps: {
     showConsent.value = true
   }
 
-  /** What is in the composer. */
+  /** What is in the composer: a new message, or the last one as the person changed it. */
   function send(): Promise<void> {
-    return pass(outgoing(deps.input.value, false, null))
+    const was = changing.value
+    // The answer it replaces is still the last one of the chat on screen.
+    const replaces = was !== null && lastExchange()?.answer === was.answer ? was : null
+    return pass(
+      outgoing(deps.input.value, false, replaces?.answer ?? null, replaces?.typedBefore ?? null),
+    )
   }
+
+  /**
+   * The last message goes back into the composer. Sent from there it takes
+   * the place of itself and its answer; until then the chat stays as it is.
+   */
+  function edit(): void {
+    const last = lastExchange()
+    if (!last || isBusy() || changing.value) {
+      return
+    }
+    // What a take has written so far is part of what was typed, and is kept.
+    deps.dropTake()
+    changing.value = { answer: last.answer, typedBefore: deps.input.value }
+    deps.input.value = last.question.content
+    deps.focusComposer()
+  }
+
+  /** The message stays as it was, and the composer holds again what was typed before. */
+  function leaveEdit(): void {
+    const was = changing.value
+    if (!was) {
+      return
+    }
+    deps.dropTake()
+    changing.value = null
+    deps.input.value = was.typedBefore
+  }
+
+  /** Escape or "Cancel". A changed message that is already on its way is not called back. */
+  function cancelEdit(): void {
+    if (!changing.value || routing.value || showConsent.value) {
+      return
+    }
+    leaveEdit()
+    deps.focusComposer()
+  }
+
+  // The message being changed belongs to the last answer of one chat. Another
+  // chat on screen, or another last message in this one, ends the change.
+  watch(
+    () => {
+      const list = deps.messages.value
+      return list[list.length - 1]
+    },
+    (last) => {
+      if (changing.value && last !== changing.value.answer) {
+        leaveEdit()
+      }
+    },
+  )
 
   /** A text from the row under an answer; `again` is the answer it asks for again. */
   function sendAside(text: string, again: UiMessage | null): Promise<void> {
@@ -178,17 +283,38 @@ export function useSendGate(deps: {
     await goOut(out, true, allow)
   }
 
-  /** Escape or a click beside the card: nothing is sent and the composer keeps its text. */
+  /**
+   * Escape or a click beside the card: nothing is sent and the composer keeps
+   * its text. A message that was being changed still is.
+   */
   function dismissConsent(): void {
-    drop()
+    showConsent.value = false
+    waiting = null
     deps.focusComposer()
   }
 
-  /** The project changed: a question still open belongs to the one before. */
+  /**
+   * The project changed: a question still open belongs to the one before, and
+   * so does a message that was being changed. The composer holds again what
+   * was typed in that project.
+   */
   function drop(): void {
     showConsent.value = false
     waiting = null
+    leaveEdit()
   }
 
-  return { showConsent, routing, send, sendAside, confirmConsent, dismissConsent, drop }
+  return {
+    showConsent,
+    routing,
+    editing,
+    send,
+    sendAside,
+    edit,
+    leaveEdit,
+    cancelEdit,
+    confirmConsent,
+    dismissConsent,
+    drop,
+  }
 }

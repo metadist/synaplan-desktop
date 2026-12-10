@@ -12,7 +12,7 @@ dated entry, not a chat message.
 | W2 | in review | [#62](https://github.com/metadist/synaplan-desktop/pull/62) | Model facts, picker, thinking level, measured speed |
 | W3 | in review | [#63](https://github.com/metadist/synaplan-desktop/pull/63) | The parrot |
 | W4 | in review | [#64](https://github.com/metadist/synaplan-desktop/pull/64) | Website of several pages, opened in the browser |
-| W5 | in review, three parts | [#65](https://github.com/metadist/synaplan-desktop/pull/65), [#66](https://github.com/metadist/synaplan-desktop/pull/66), [#67](https://github.com/metadist/synaplan-desktop/pull/67) | #65: a more comfortable chat (links and sources, calm scrolling, ask again, next steps). #66: the guided start (what a project is for, ideas to start with). #67: Continue for an answer that was cut off |
+| W5 | in review, four parts | [#65](https://github.com/metadist/synaplan-desktop/pull/65), [#66](https://github.com/metadist/synaplan-desktop/pull/66), [#67](https://github.com/metadist/synaplan-desktop/pull/67), [#68](https://github.com/metadist/synaplan-desktop/pull/68) | #65: a more comfortable chat (links and sources, calm scrolling, ask again, next steps). #66: the guided start (what a project is for, ideas to start with). #67: Continue for an answer that was cut off. #68: Edit on the last message |
 | W6 | not started, two decisions open | — | Local gateway for Claude Code. See "W6: why it has not started" |
 
 ---
@@ -1207,3 +1207,108 @@ Two things stand before that, and both are the owner's to decide.
    not something to write for a port that forwards with the desktop key.
 
 With both answered, W6 starts with the spike as planned.
+
+## 2026-12-09 — W5, fourth part: Edit, built and walked
+
+Branch `feat/edit-last-message`, on top of `feat/continue-answer` (#67).
+
+A message with a slip in it had to be typed again, and the wrong answer
+stayed in the chat and went back to the model with every later question.
+"Ask again" could only repeat the same words.
+
+Now the last message of the person has "Edit". The message goes into the
+composer; a bar over it says that a send replaces the message and its
+answer, and offers "Cancel". Changed and sent, it takes the place of both.
+What the person had typed in the composer before is kept all the while and
+comes back afterwards, or on Cancel and Escape.
+
+The step the third part left out for want of a state of its own has that
+state in one place: `useSendGate` already knew a message that takes the
+place of an exchange ("Ask again"), and now also holds which answer is
+being changed and what the composer held before. It ends by itself with
+another chat, another project, or another last message.
+
+Walked in Chromium against the dev server with the stand-in:
+
+1. Two exchanges, "half a thought" typed: "Edit" stands under the last
+   message of the person and under no other. It shows when the pointer is
+   over the message.
+2. Edit: "And beach?" is in the composer with the focus, the bar is there,
+   the message and "Sand by the sea." are marked, the row under the answer
+   is gone, and no turn has started.
+3. Escape: the bar is gone, "half a thought" is back, the chat untouched.
+4. By keyboard: Shift+Tab from the composer reaches "Edit", it shows with
+   the focus, Enter starts the change.
+5. Typed over with "And beech?" and sent: the old message and its answer
+   are gone, the new answer arrives, "half a thought" is back.
+6. "Cancel" in the bar gives the draft back. A new chat while a message is
+   being changed ends the change and starts with an empty composer, and
+   its first message is a new one.
+7. German: "Bearbeiten", "Wird geändert" and the bar in German.
+
+No error on the console.
+
+In passing: "Copy" and "Keep" under an answer were invisible to a person
+who reached them by Tab, because they showed only under the pointer. They
+now show with the focus as well, like the new button.
+
+Limits, said plainly:
+
+- Only the last message. An earlier one would take every later exchange
+  with it.
+- A file a turn wrote stays on disk when its answer leaves the chat, as
+  with "Ask again".
+- A draft typed while a changed message is still read replaces the older
+  draft from before the change.
+- Still not built from the plan of W5: "turn into a document" and the
+  first-steps card.
+- Walked in Chromium only.
+
+Commands at the head of this step: `npx vitest run` 640 tests in 64 files;
+`npm run lint`; `npm run type-check`; `npm run build`. No Rust file
+changed.
+
+### W5, fourth part, after its review
+
+The review of #68 found one thing, and it was real: a dictation and a
+change did not know of each other.
+
+- **A take wrote the old text back.** A take remembers the text it began
+  in and writes that text, plus what it hears, with every word. Edit
+  while a take ran put the message into the composer, and the next word
+  wrote the draft over it. Escape or "Cancel" inside a change gave the
+  draft back, and the next word wrote the message over it. Now the take
+  is ended before the composer is given another text, in the one place
+  that does so (`useSendGate`, `dropTake`). The composer lets a take that
+  was ended write nothing more.
+- **Its last words came late.** A take that was ended while it was
+  finishing still handed its text over, and it set the microphone back to
+  idle although the next take was already recording. `useDictation.stop`
+  now answers `null` for such a take and touches nothing that belongs to
+  the next one; the button hands nothing over for it. This was there
+  before Edit: a change of project in that moment did the same.
+- **The bar of a change** announced its "Cancel" button with its
+  sentence. The sentence alone is the status now.
+- **An error is no end of a take.** The first form of the fix let a take
+  write nothing more once it had reported an error. A take whose
+  correction fails still transcribes its recording and hands that text
+  over, and it was thrown away. Only a take that was dropped, or is done,
+  writes no more.
+
+Walked in Chromium with its fake microphone, against the dev server; the
+stand-in knows no dictation, so the walk plays one on top of it:
+
+1. A take writes what it hears behind what is typed.
+2. Edit while the take runs: the microphone is free, the message stands
+   in the composer, and words that come late write nothing.
+3. A take inside the change, then Escape: what was typed is back, the
+   words of the first take included, and stays.
+4. "Cancel" while a take is finishing: its last words arrive afterwards
+   and write nothing. The chat still holds one message.
+5. The next take records and hands its text over.
+
+The same walk against the code before the fix stops at step 2.
+
+Still open, said plainly: a take that is given up while it is only
+starting comes up after all, as a take of the text the composer holds by
+then. It writes no old text back.

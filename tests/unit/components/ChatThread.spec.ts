@@ -156,7 +156,12 @@ describe('ChatThread comforts', () => {
     },
   ]
 
-  function thread(props: { messages: UiMessage[]; sending?: boolean; webOn?: boolean }) {
+  function thread(props: {
+    messages: UiMessage[]
+    sending?: boolean
+    webOn?: boolean
+    editing?: boolean
+  }) {
     const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages })
     return mount(ChatThread, {
       props: { ...base, ...props },
@@ -210,6 +215,57 @@ describe('ChatThread comforts', () => {
     for (const list of lists) {
       expect(thread({ messages: list }).find('[data-testid="chat-next"]').exists()).toBe(false)
     }
+  })
+
+  it('lets the last message of the person be changed, and no other', async () => {
+    const wrapper = thread({
+      messages: [
+        ...exchange,
+        { role: 'user', content: 'And beech?' },
+        { role: 'assistant', content: 'Softer.' },
+      ],
+    })
+    const users = wrapper.findAll('.msg.user')
+    expect(users[0].find('[data-testid="chat-edit-last"]').exists()).toBe(false)
+    const edit = users[1].get('[data-testid="chat-edit-last"]')
+    expect(edit.text()).toBe('✎ Edit')
+    expect(edit.attributes('title')).toBe('Change this message and send it again')
+
+    await edit.trigger('click')
+    expect(wrapper.emitted('edit')).toHaveLength(1)
+  })
+
+  it('offers no change without an answer, or while a turn runs', () => {
+    const lists: Array<{ messages: UiMessage[]; sending?: boolean }> = [
+      { messages: [{ role: 'assistant', content: 'Hello.' }] },
+      { messages: [exchange[0]] },
+      { messages: [] },
+      { messages: exchange, sending: true },
+    ]
+    for (const props of lists) {
+      expect(thread(props).find('[data-testid="chat-edit-last"]').exists()).toBe(false)
+    }
+    // A turn that failed or was stopped left an answer: its message can be changed.
+    const stopped = thread({
+      messages: [exchange[0], { role: 'assistant', content: '', outcome: 'stopped' }],
+    })
+    expect(stopped.find('[data-testid="chat-edit-last"]').exists()).toBe(true)
+  })
+
+  it('marks what leaves while the message is being changed, and holds the next steps back', () => {
+    const wrapper = thread({
+      messages: [
+        ...exchange,
+        { role: 'user', content: 'And beech?' },
+        { role: 'assistant', content: 'Softer.' },
+      ],
+      editing: true,
+    })
+    const marked = wrapper.findAll('.msg').map((msg) => msg.classes('changing'))
+    expect(marked).toEqual([false, false, true, true])
+    expect(wrapper.get('[data-testid="chat-edit-note"]').text()).toBe('Being changed')
+    expect(wrapper.find('[data-testid="chat-edit-last"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="chat-next"]').exists()).toBe(false)
   })
 
   it('offers only to ask again after a turn that was stopped', () => {
