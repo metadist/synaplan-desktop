@@ -11,7 +11,7 @@ import { useErrorText } from '@/composables/useErrorText'
 import { useProjectName } from '@/composables/useProjectName'
 import { turnNeedsFileTools } from '@/lib/turnRouting'
 import { firstGap, withStarter } from '@/lib/purposes'
-import type { ResearchDraft } from '@/lib/researchRun'
+import { useResearchComposer } from '@/composables/useResearchComposer'
 import { useChatActivity, type RetryAttempt, type UiMessage } from '@/composables/useChatActivity'
 import { useChatSession } from '@/composables/useChatSession'
 import { createTurnClock, useStreamTurn } from '@/composables/useStreamTurn'
@@ -56,16 +56,6 @@ const composerDrafts = new Map<string, string>()
 /** True when Agents handed us a starter — send as a skill turn even if tiles are still loading. */
 const pendingAgent = ref(false)
 const researchAvailable = ref(false)
-const researchOn = ref(false)
-const researchCompose = ref<ResearchDraft | null>(null)
-const researchRef = ref<{
-  start: (request: {
-    question: string
-    depth: string
-    web: boolean
-    files: boolean
-  }) => Promise<boolean>
-} | null>(null)
 
 /** The history column is a 60px rail when folded; the pill and the rail's own button flip it. */
 const historyOpen = computed(() => !ui.historyCollapsed)
@@ -105,28 +95,8 @@ function focusComposer(): void {
   composerRef.value?.focus()
 }
 
-function openResearch(): void {
-  researchOn.value = true
-  void nextTick(() => focusComposer())
-}
-
-function toggleResearch(): void {
-  researchOn.value = !researchOn.value
-  if (researchOn.value) {
-    void nextTick(() => focusComposer())
-  }
-}
-
-async function beginResearch(choice: {
-  depth: string
-  web: boolean
-  files: boolean
-}): Promise<void> {
-  const started = await researchRef.value?.start({ question: input.value, ...choice })
-  if (started) {
-    input.value = ''
-  }
-}
+const { researchOn, researchCompose, researchRef, openResearch, toggleResearch, beginResearch } =
+  useResearchComposer({ input, focusComposer })
 
 async function scrollToBottom(force = false): Promise<void> {
   await threadRef.value?.scrollToBottom(force)
