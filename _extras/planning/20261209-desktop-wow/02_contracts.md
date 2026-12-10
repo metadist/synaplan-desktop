@@ -434,6 +434,28 @@ said under the seal ("The line of a page with script").
    goes back to the model. A page on the list carries the line that runs
    its script, and the card says that the site holds script.
 
+   **Text hides nothing from the reader.** What stands in a `<textarea>`, a
+   `<title>`, a `<style>`, a `<noscript>`, an `<iframe>`, an `<xmp>` or a
+   `<script>` is text to a browser in a page and markup in a drawing, and a
+   `CDATA` stretch is the other way round. The reader of the check does not
+   know which place it is in, so it reads both ways. All of a page is read
+   as markup, so a tag written into a text area is named, though a browser
+   takes it for text. And whatever opens inside such text is followed no
+   further than the end of that text, where a browser ends it (`</title`
+   and then a space, a `/` or a `>`): a comment, a tag with its quotes and
+   the text of a script all stop there, and the reader goes on behind it.
+   So `<textarea><!--</textarea><script>…` and
+   `<title><a title="</title><script>…` name their script, as does script
+   inside a drawing's `<style>`. The same holds for a declaration (`<!…`,
+   `<?…`, a doctype), which ends at its first `>` inside a quote too, and
+   for an end tag, which is read like a tag: `<!x <a title="> <script>…`
+   and `</a x <!-- > <script>…` name their script. A tag name is all that
+   stands before a space, a `/` or a `>`, so `<a"title="x><script>…` opens
+   no quote. All three browsers run each of these. The reader names more
+   than a browser follows and never less, and it reads a page once: the
+   end of each kind of text is looked for one time, however many tags open
+   it.
+
    **A module goes back to the model.** `<script type="module">` puts the
    file on `modules`. A browser fetches a module the way a page fetches from
    a server, and a folder is none: opened from `file://`, a module file runs

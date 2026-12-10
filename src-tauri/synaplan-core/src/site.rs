@@ -366,7 +366,7 @@ struct Tag {
     /// Where the tag stands in the text, from `<` to after `>`.
     start: usize,
     end: usize,
-    /// The text of a `script` or `style` element.
+    /// The text of a `style` element, on the tag that opens it.
     raw: Option<String>,
 }
 
@@ -458,18 +458,22 @@ fn decode_entities(value: &str) -> String {
     out
 }
 
-/// Read the tag that opens at `start`. `None` when no tag opens there.
+/// Read the tag that opens at `start`. `None` when no tag opens there: a
+/// tag opens with a letter.
+///
+/// The name is all that stands before a space, a `/` or a `>`, as a browser
+/// reads it: `<a"title="x>` is one tag that ends at that `>`, under a name no
+/// element has, and it opens no quote.
 fn open_tag(doc: &str, start: usize) -> Option<Tag> {
     let bytes = doc.as_bytes();
     let mut at = start + 1;
     let name_start = at;
-    while at < bytes.len()
-        && (bytes[at].is_ascii_alphanumeric() || matches!(bytes[at], b':' | b'-' | b'_'))
+    if !bytes.get(at).is_some_and(u8::is_ascii_alphabetic) {
+        return None;
+    }
+    while at < bytes.len() && !bytes[at].is_ascii_whitespace() && !matches!(bytes[at], b'/' | b'>')
     {
         at += 1;
-    }
-    if at == name_start || !bytes[name_start].is_ascii_alphabetic() {
-        return None;
     }
     let name = doc[name_start..at].to_ascii_lowercase();
     let mut attrs = Vec::new();
@@ -546,38 +550,165 @@ fn comment_end(doc: &str, body: usize) -> usize {
         return body + 2;
     }
     let plain = rest.find("-->").map(|at| at + 3);
-    let bang = rest.find("--!>").map(|at| at + 4);
-    match (plain, bang) {
-        (Some(a), Some(b)) => body + a.min(b),
-        (Some(end), None) | (None, Some(end)) => body + end,
-        (None, None) => doc.len(),
+    // `--!>` counts where it stands before that end, and is looked for there.
+    let before = &rest[..plain.unwrap_or(rest.len())];
+    let end = before.find("--!>").map(|at| at + 4).or(plain);
+    end.map_or(doc.len(), |end| body + end)
+}
+
+/// Elements whose content a browser reads as text in a plain page: a `<!--`
+/// or a `<style>` written into one opens nothing there, and a quote that
+/// opens in one is no quote. In a drawing the same names are ordinary
+/// elements, and what they hold is markup.
+const TEXT_HOLDERS: &[&str] = &[
+    "script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript",
+];
+
+/// What opens a stretch of text in a drawing, and what closes it. In a plain
+/// page the same letters are a declaration, see `DECLARATION`.
+const CDATA: &str = "<![CDATA[";
+const CDATA_END: &str = "]]>";
+
+/// The kind of stretch that `<!…`, `<?…` and `</` before anything but a
+/// letter open: a doctype, or what a browser takes for a comment. It ends at
+/// the first `>`, inside a quote too.
+const DECLARATION: &str = ">";
+
+/// The kind of stretch an end tag is, from its name to its `>`. It is read
+/// like a tag, quotes and all, and a browser takes nothing in it for markup.
+const END_TAG: &str = "</";
+
+/// Whether a declaration opens at the `<` that `rest` starts with.
+fn opens_declaration(rest: &str) -> bool {
+    let bytes = rest.as_bytes();
+    match bytes.get(1) {
+        Some(b'!' | b'?') => true,
+        Some(b'/') => !bytes.get(2).is_some_and(u8::is_ascii_alphabetic),
+        _ => false,
+    }
+}
+
+/// Where the end tag of `name` (lower case) starts at or behind `from`, the
+/// way a browser reads one: `</name`, and then a space, a `/` or a `>`.
+/// `</names>` ends nothing. The end of the document when there is none.
+fn end_tag(doc: &str, from: usize, name: &str) -> usize {
+    let close = format!("</{name}");
+    let mut at = from;
+    while let Some(off) = find_ci(&doc[at..], &close) {
+        let found = at + off;
+        match doc.as_bytes().get(found + close.len()) {
+            Some(next) if !(next.is_ascii_whitespace() || matches!(next, b'/' | b'>')) => {
+                at = found + close.len();
+            }
+            _ => return found,
+        }
+    }
+    doc.len()
+}
+
+/// Where the stretches of text end that are open while a document is read:
+/// one place for each kind, kept until the reader is past it, so no stretch
+/// of the document is searched twice for the same end.
+#[derive(Default)]
+struct Ends(Vec<(&'static str, usize)>);
+
+impl Ends {
+    /// The end of the stretch of this `kind` that starts at `from`, found by
+    /// `find` where it is not known yet, and whether the stretch starts
+    /// here. Where one of that kind is open already, this is part of it.
+    fn of(
+        &mut self,
+        kind: &'static str,
+        from: usize,
+        find: impl FnOnce(usize) -> usize,
+    ) -> (usize, bool) {
+        if let Some(entry) = self.0.iter_mut().find(|(known, _)| *known == kind) {
+            if entry.1 >= from {
+                return (entry.1, false);
+            }
+            entry.1 = find(from);
+            return (entry.1, true);
+        }
+        let end = find(from);
+        self.0.push((kind, end));
+        (end, true)
+    }
+
+    /// The first end behind `start`, or `len`, the end of the document.
+    fn next(&self, start: usize, len: usize) -> usize {
+        self.0
+            .iter()
+            .map(|(_, end)| *end)
+            .filter(|end| *end > start)
+            .min()
+            .unwrap_or(len)
     }
 }
 
 /// Every opening tag of a document, in order. Comments are skipped, and so is
-/// the text of a `script` or `style` element, which the tag carries as `raw`.
+/// the text of a `script` element. A `style` tag carries the text of its
+/// element as `raw`.
+///
+/// What an element holds is text to a browser in one place and markup in
+/// another: a `<!--` inside a `<textarea>` opens no comment, and a `<style>`
+/// inside a drawing holds elements, script among them. This reader does not
+/// know which place it is in, so it reads both ways. All of the document is
+/// read as markup, so a tag written into a text area is named, though a
+/// browser takes it for text. And what opens inside an element that may hold
+/// text (`TEXT_HOLDERS`), inside a `CDATA` stretch, a declaration or an end
+/// tag, is followed no further than the end of that stretch: a comment, a
+/// tag with its quotes, and the text of a script all stop there, and the
+/// reader goes on behind it. So nothing written into text hides what follows
+/// it. That is more than a browser follows, and never less.
 fn tags(doc: &str) -> Vec<Tag> {
     let mut out = Vec::new();
+    let mut ends = Ends::default();
     let mut at = 0;
     while let Some(off) = doc[at..].find('<') {
         let start = at + off;
-        if doc[start..].starts_with("<!--") {
-            at = comment_end(doc, start + 4);
+        // Nothing that opens here is followed past the end of this part.
+        let part = &doc[..ends.next(start, doc.len())];
+        let rest = &part[start..];
+        if rest.starts_with("<!--") {
+            at = comment_end(part, start + 4);
             continue;
         }
-        let Some(mut tag) = open_tag(doc, start) else {
+        // What these open is read as markup too, to where each of them ends.
+        if rest.starts_with(CDATA) {
+            ends.of(CDATA_END, start + CDATA.len(), |from| {
+                doc[from..]
+                    .find(CDATA_END)
+                    .map_or(doc.len(), |off| from + off)
+            });
+        }
+        if opens_declaration(rest) {
+            ends.of(DECLARATION, start + 2, |from| {
+                doc[from..].find('>').map_or(doc.len(), |off| from + off)
+            });
+        } else if rest.starts_with("</") {
+            // Read from its `/` as a tag is from its `<`: the same letters end it.
+            ends.of(END_TAG, start + 2, |from| {
+                open_tag(part, start + 1).map_or(from, |tag| tag.end)
+            });
+        }
+        let Some(mut tag) = open_tag(part, start) else {
             at = start + 1;
             continue;
         };
         at = tag.end;
-        let closes_itself = doc[tag.start..tag.end].ends_with("/>");
-        if (tag.name == "script" || tag.name == "style") && !closes_itself {
-            let close = format!("</{}", tag.name);
-            let stop = find_ci(&doc[at..], &close)
-                .map(|end| at + end)
-                .unwrap_or(doc.len());
-            tag.raw = Some(doc[at..stop].to_string());
-            at = stop;
+        let holder = TEXT_HOLDERS.iter().copied().find(|name| *name == tag.name);
+        if let Some(name) = holder {
+            let (stop, opens) = ends.of(name, at, |from| end_tag(doc, from, name));
+            // `<style/>` and `<script/>` are empty elements in a drawing: no
+            // text is taken from behind them, and what follows them is read.
+            let closes_itself = doc[tag.start..tag.end].ends_with("/>");
+            if name == "style" && opens && !closes_itself {
+                tag.raw = Some(doc[at..stop].to_string());
+            }
+            // What script says is not read.
+            if name == "script" && !closes_itself {
+                at = stop.min(part.len());
+            }
         }
         out.push(tag);
     }
@@ -1897,6 +2028,71 @@ tps://split.example/x.png">
     }
 
     #[test]
+    fn nothing_written_into_text_hides_what_follows_it() {
+        // A browser takes the `<style>` for text of the text area, and loads
+        // the picture behind it.
+        let report =
+            with_page("<textarea><style></textarea><img src=\"https://cdn.example/a.png\">");
+        assert_eq!(found(&report), ["<img src>: https://cdn.example/a.png"]);
+        // It runs the script behind a title that holds such text.
+        let report = with_page("<title><style></title><script type=\"module\">go()</script>");
+        assert_eq!(report.script, ["about.html"]);
+        assert_eq!(report.modules, ["about.html"]);
+        // A comment that opens in a text area ends with the text area.
+        let report = with_page("<textarea><!--</textarea><a href=\"missing.html\">gone</a>");
+        assert_eq!(targets(&report), ["missing.html"]);
+        // In a drawing a style sheet holds elements: the script in it runs.
+        let report = with_page("<svg><style><script>go()</script></style></svg>");
+        assert_eq!(report.script, ["about.html"]);
+        // A quote that opens in a text area is no quote, and closes nothing
+        // behind it.
+        let report =
+            with_page("<textarea><a title=\"</textarea><img src=\"https://cdn.example/a.png\">\">");
+        assert_eq!(found(&report), ["<img src>: https://cdn.example/a.png"]);
+        // A declaration ends at its first `>`, inside a quote too.
+        let report = with_page("<!x <a title=\"> <img src=\"https://cdn.example/a.png\"> \">");
+        assert_eq!(found(&report), ["<img src>: https://cdn.example/a.png"]);
+        // Script text ends at `</script>`, not at a word that starts like it.
+        let report = with_page(
+            "<script>var a = \"</scripts>\"; var b = '<img src=\"https://cdn.example/a.png\">'</script>",
+        );
+        assert_eq!(report.script, ["about.html"]);
+        assert!(report.remote.is_empty());
+    }
+
+    #[test]
+    fn text_that_never_ends_is_read_in_one_pass() {
+        // Tags that open text and close none of it. The end of a kind of text
+        // is looked for once, one sheet is taken and not one for each tag,
+        // and no tag carries more than the page holds behind it: a page of a
+        // megabyte must not cost a megabyte for each of its tags.
+        let many = 50_000;
+        let read = tags(&"<style>".repeat(many));
+        assert_eq!(read.len(), many);
+        assert_eq!(read.iter().filter(|tag| tag.raw.is_some()).count(), 1);
+        for unit in [
+            "<textarea><a x=</textarea/",
+            "<title><!--",
+            "<script/>",
+            "<![CDATA[<b ",
+            "<!-- a -->",
+            "<!x ",
+            "</a x=",
+            "<a\"",
+        ] {
+            let page = unit.repeat(many);
+            let read = tags(&page);
+            assert!(read.len() <= 2 * many, "{unit}");
+            let carried: usize = read
+                .iter()
+                .flat_map(|tag| &tag.attrs)
+                .map(|(name, value)| name.len() + value.len())
+                .sum();
+            assert!(carried <= page.len(), "{unit}");
+        }
+    }
+
+    #[test]
     fn script_written_as_a_module_goes_back_to_the_model_and_keeps_no_site_shut() {
         let dir = good_site();
         fs::write(dir.path().join("app.js"), "export const oak = 1\n").unwrap();
@@ -2253,6 +2449,41 @@ tps://split.example/x.png">
             "<script type=\"text/javascript1.5\">go()</script>",
             "<script type=\" Text/LiveScript \">go()</script>",
             "<script language=\"JavaScript1.2\">go()</script>",
+            // Script behind text that looks like a tag: a browser opens no
+            // style sheet and no comment inside these, and runs what follows.
+            "<textarea><style></textarea><script>go()</script>",
+            "<title><style></title><script>go()</script>",
+            "<textarea><!--</textarea><script>go()</script>",
+            "<noscript><style></noscript><script>go()</script>",
+            "<textarea><style></textarea><svg onload=\"go()\"></svg>",
+            // In a drawing a style sheet holds elements, and a browser runs
+            // the script among them.
+            "<svg><style><script>go()</script></style></svg>",
+            // Text inside text, and text that ends behind the element it
+            // opened in: each comment ends with the text area all the same.
+            "<svg><title><textarea><!--</textarea><script>go()</script></title></svg>",
+            "<svg><title><textarea></title><!--</textarea><script>go()</script></svg>",
+            // A quote that opens in a text area is no quote.
+            "<textarea><a title=\"</textarea><script>go()</script>\">",
+            // `</titles>` ends no title, and `</textarea/` ends a text area.
+            "<title>a</titles><!--</title><script>go()</script>",
+            "<textarea><!--</textarea/><script>go()</script>",
+            // A text area is none the less one for the `/` in its tag.
+            "<textarea/><!--</textarea><script>go()</script>",
+            // Text of a drawing, where a `<!--` opens no comment.
+            "<svg><![CDATA[<!--]]><script>go()</script></svg>",
+            // A declaration ends at its first `>`, whatever opened in it: a
+            // quote, or a comment. In a page `<![CDATA[` is one too.
+            "<!x <a title=\"> <script>go()</script> \">",
+            "<?x <!-- > <script>go()</script> -->",
+            "</ <!-- > <script>go()</script> -->",
+            "<![CDATA[ <!-- ]]> <script>go()</script> -->",
+            // An end tag is read like a tag: no comment opens in it.
+            "</a title=\"x\" <!-- > <script>go()</script> -->",
+            // A name runs to a space, a `/` or a `>`, and opens no quote.
+            "<a\"title=\"x><script>go()</script>\">",
+            // Under a name no element has, what stands inside is markup.
+            "<script\"x><img src=\"a.png\" onerror=\"go()\"></script>",
         ] {
             let html = format!("<!doctype html><html><body>{body}</body></html>");
             let sealed = seal_page(&html);
@@ -2271,6 +2502,13 @@ tps://split.example/x.png">
             "<p>onclick and javascript: are words here</p>",
             "<script type=\"text/javascript; charset=utf-8\">go()</script>",
             "<script type=\"text/vbscript\">go()</script>",
+            "<style>p > a { color: red }</style><textarea>1 < 2, a<3</textarea>",
+            // Script that a browser does not run either: in a comment of the
+            // page, and in a comment that opens and ends inside a text area.
+            "<!--</textarea><script>go()</script>-->",
+            "<textarea><!--<script>go()</script>--></textarea>",
+            // A name no element has is no script, and its text is not run.
+            "<script\"x>go()</script>",
         ] {
             let html = format!("<!doctype html><html><body>{body}</body></html>");
             let sealed = seal_page(&html);
