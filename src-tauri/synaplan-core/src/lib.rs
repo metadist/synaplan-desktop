@@ -21,6 +21,7 @@
 //! - [`catalog`] — the workspace model catalog behind "This project's models".
 //! - [`generation`] / [`media`] / [`artifacts`] — create files in chat and keep them.
 //! - [`debuglog`] — the opt-in, redacting "what did the app do" log file.
+//! - [`site`] — a website a turn wrote: its folder, the check of its files, the seal.
 
 pub mod agent;
 pub mod agent_tools;
@@ -47,6 +48,8 @@ pub mod platform;
 pub mod poll;
 pub mod projects;
 pub mod research;
+pub mod site;
+pub mod site_request;
 pub mod skills;
 pub mod speed;
 pub mod sse;

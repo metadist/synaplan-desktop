@@ -337,6 +337,87 @@ export function sendAgentChat(
   })
 }
 
+/** One page of a website a turn built. `file` is relative to the site's folder. */
+export interface SitePage {
+  file: string
+  title: string
+}
+
+/** A link in `page` to a file the site does not hold. */
+export interface SiteBrokenLink {
+  page: string
+  target: string
+}
+
+/** Something in `file` that would load from outside the site's folder. */
+export interface SiteRemoteUse {
+  file: string
+  found: string
+}
+
+/** A website in a project's out folder, as the app read it from disk. */
+export interface SiteView {
+  folder: string
+  /** The app's one rule for opening a site. The window never works it out itself. */
+  mayOpen: boolean
+  /** The path of the first page, when the site has one. */
+  index: string | null
+  title: string
+  pages: SitePage[]
+  broken: SiteBrokenLink[]
+  remote: SiteRemoteUse[]
+  /**
+   * The files that hold script. A site opens with script turned off, so it
+   * does nothing: this is said on the card, and it keeps no site shut.
+   */
+  script: string[]
+  /** Every page carries the app's lock against loading from outside. */
+  sealed: boolean
+}
+
+/**
+ * Run one turn that builds a website, or changes the one this chat built
+ * (`site`: the path of its card). Emits what a skill turn emits and, when
+ * pages were written, `turn://site` before the end.
+ */
+export function sendSiteChat(
+  projectId: string,
+  messages: ChatMessage[],
+  assistantId: number | null = null,
+  site: string | null = null,
+): Promise<void> {
+  return invoke<void>('send_site_chat', {
+    projectId,
+    messages,
+    assistantId,
+    localDay: localDay(),
+    site,
+  })
+}
+
+/** The site a path belongs to, as it is on disk now. Nothing is changed. */
+export function readSite(path: string): Promise<SiteView> {
+  return invoke<SiteView>('read_site', { path })
+}
+
+/** The first page with the site's own style sheets written in, for the small preview. */
+export function readSitePreview(path: string): Promise<string> {
+  return invoke<string>('read_site_preview', { path })
+}
+
+/**
+ * Open a site in the browser. The app locks and reads the files once more;
+ * the answer says whether it opened (`mayOpen`) and what is in the way.
+ */
+export function openSite(path: string): Promise<SiteView> {
+  return invoke<SiteView>('open_site', { path })
+}
+
+/** The website of the running turn, checked, before the turn ends. */
+export function onTurnSite(cb: (view: SiteView) => void): Promise<UnlistenFn> {
+  return listen<SiteView>('turn://site', (event) => cb(event.payload))
+}
+
 /**
  * One step of the running turn, plain chat or skill turn: the question went
  * out, the model thinks, Synaplan searches, a file is written. The window
@@ -400,6 +481,8 @@ export interface UiPrefs {
   historyCollapsed: boolean
   /** Closing the window hides it and leaves jobs running. */
   closeHides?: boolean
+  /** A finished website is not opened in the browser; its card opens it. */
+  sitesStayClosed?: boolean
 }
 
 export function getUiPrefs(): Promise<UiPrefs> {
@@ -878,6 +961,12 @@ export function deleteProjectFile(projectId: string, fileId: number): Promise<vo
 }
 
 export type GenerationKind = 'image' | 'audio' | 'video' | 'document'
+/**
+ * What a message asks the project to make: a file of one kind, a website
+ * (`site`), or a change to the website it speaks of as being there
+ * (`site_change`: "make the website blue").
+ */
+export type RequestKind = GenerationKind | 'site' | 'site_change'
 
 export interface ChatArtifact {
   path: string
@@ -900,9 +989,9 @@ export function localFileUrl(path: string): string {
   }
 }
 
-export async function classifyGeneration(text: string): Promise<GenerationKind | null> {
+export async function classifyGeneration(text: string): Promise<RequestKind | null> {
   try {
-    return await invoke<GenerationKind | null>('classify_generation', { text })
+    return await invoke<RequestKind | null>('classify_generation', { text })
   } catch {
     // Stale desktop binary: still route create-requests instead of chatting.
     return classifyGenerationLocal(text)

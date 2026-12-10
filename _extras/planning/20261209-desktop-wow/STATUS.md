@@ -10,8 +10,8 @@ dated entry, not a chat message.
 | SV2 | in review | [synaplan#3629](https://github.com/metadist/synaplan/pull/3629) | Opt-in activity events (synaplan) |
 | W1 | in review | [#60](https://github.com/metadist/synaplan-desktop/pull/60) | Steps of a turn and the receipt |
 | W2 | in review | [#62](https://github.com/metadist/synaplan-desktop/pull/62) | Model facts, picker, thinking level, measured speed |
-| W3 | planned | — | The parrot |
-| W4 | planned | — | Website of several pages, opened in the browser |
+| W3 | in review | [#63](https://github.com/metadist/synaplan-desktop/pull/63) | The parrot |
+| W4 | in review | [#64](https://github.com/metadist/synaplan-desktop/pull/64) | Website of several pages, opened in the browser |
 | W5 | planned | — | Guided start and a more comfortable chat |
 | W6 | planned | — | Local gateway for Claude Code |
 
@@ -463,4 +463,376 @@ whatever the answers are, and a project turn does not.
 
 Commands at the head of this step: `npx vitest run` 436 tests in 52 files;
 `cargo test -p synaplan-core` 368 tests; `cargo clippy --workspace
+--all-targets -- -D warnings`; `make guard-no-shell`.
+
+## 2026-12-09 — W4 built and walked
+
+"Create a website, that looks like Tiffany.com but sells furniture" now
+ends in a site of several pages that opens in the browser by itself. `02`
+§6 says what a site turn is, what the check reads and what the window gets.
+
+How it runs. The message is taken as a request for a website by a rule of
+words in five languages (`site_request.rs`), or by `/site`. The turn has
+the file tools and no program, so it asks for no consent. The pages go to
+`out/sites/<name>/` in the project. When the model stops, the app writes
+its policy line into every page and reads the folder: a missing first
+page, a link that leads nowhere and anything that would load from outside
+go back to the model, at most twice. The answer then carries one card for
+the whole site, and the app opens the first page in the browser when its
+one rule holds (`SiteReport::may_open`).
+
+The policy line was tried with a control in three browsers
+(Chromium, Firefox, WebKit, each opening a page from `file://` that asks a
+counting server for a style sheet, a picture and a `fetch`): without the
+line the server counts three requests, with it none, and the page's own
+style sheet and pictures still load. The policy in that control is the
+text of `site::POLICY`.
+
+Walked in Chromium against the dev server with the demo stand-in
+(`tests/demo/fake-tauri.js`):
+
+1. The sentence above in a new chat. The steps name each page as it is
+   written, then "Checking the website". The answer carries one card: the
+   title of the site, "3 pages", the pages by title and file, a drawing of
+   the first page, and "Checked: every link leads to a page of this site,
+   and nothing loads from outside its folder." The app opened the site
+   once. No card for a single file.
+2. "Add a page about our workshops" in the same chat. The turn went to the
+   same site, named by its card. The card shows four pages, and the site
+   opened again.
+3. "Which fonts did you use?" in the same chat. The answer came from the
+   same turn kind, nothing was written: no new card, no browser.
+4. "Open in browser" on the card opens through the app; "Show in folder"
+   shows the first page in the file manager.
+5. Settings, "Open a finished website in the browser" off. A new chat
+   built a new site, nothing opened by itself, and the card's button
+   opened it.
+6. A site with a remote font and a link to a page that is not there. The
+   card names both, file by file, under "The app does not open this site
+   yet", the button is off, and nothing opened.
+7. German: the card and the setting are worded in German.
+
+No error on the console in any of them.
+
+After the walk, a look at the check as a reviewer would read it found a way
+around it. A page could link to a file that is on disk and that the check
+never read: a hidden file, one in a folder deeper than the app reads, or a
+page under another extension (`.xhtml`, a name without one). A link now
+leads only to a file the check reads or to one that loads nothing (a
+picture, a font, sound, video, plain text). Anything else counts as a link
+that leads nowhere, and the card says "not there or cannot be checked". An
+`.xml` file is read like a drawing, and the style sheet an XML file asks
+for (`<?xml-stylesheet href>`) is read as something it loads. The walk was
+run again after that change, with the same result.
+
+Limits, said plainly:
+
+- The rule that takes a message as a request for a website is a rule of
+  words. "Make my website faster" in a new chat builds a site. A chat that
+  built a site takes its next messages as changes of that site.
+- A drawing (`.svg`) or an `.xml` file has no place for the policy line.
+  It is held by the scan alone.
+- Not walked: a chat opened again after the app was closed. The card reads
+  its site from the folder each time it is drawn (`SiteCard.spec.ts`).
+- The model cannot remove a file. A file that keeps a site shut and that
+  it cannot write again in a better way stays until the person removes it.
+- Not run against a real model: the workspace of the test account answers
+  that its gateway is off. The turn is held by tests against a scripted
+  workspace (`agent.rs`: the fix list goes back, at most twice, and a turn
+  without the hook runs as before) and by the walk above.
+
+Commands at the head of this step: `npx vitest run` 461 tests in 53 files;
+`npm run lint`; `npm run type-check`; `cargo test -p synaplan-core` 399
+tests; `cargo test -p synaplan-desktop` 7 tests; `cargo clippy --workspace
+--all-targets -- -D warnings`; `make guard-no-shell`.
+
+## 2026-12-09 — W4 after its review
+
+Six findings on #64, all taken. Three of them were ways around the gate,
+so the gate changed, not only its edges. `02` §6 says the rules as they
+are now.
+
+**A site runs no script.** The policy let a page's own script run and the
+scan looked into it for addresses. No reading of script can tell where it
+sends the browser: `location.replace('https:' + '/' + '/…')` passed. The
+policy now says `script-src 'none'`. The scan no longer reads what script
+says; it names the files that hold any (`SiteReport.script`). That keeps no
+site shut: the model is asked to take it out in the fix rounds, and the
+card says "Found script in … A site opens with script turned off, so
+whatever is built with it does nothing." The instruction asks for menus,
+tabs and effects in HTML and CSS.
+
+**The line stands where nothing can hide it.** It was written as the first
+element of `<head>`. A page can open something before its head that makes
+a browser read the line as text. The line now stands at the very top of
+the file, after a byte order mark, blank space and a leading doctype only,
+together with `<meta charset="utf-8">`. Every other `<meta http-equiv>` is
+taken out, except a refresh, which stays, is named, and keeps the site
+shut. A page counts as sealed when the line is there and the text
+`http-equiv` stands nowhere else in the file.
+
+The control was run again with the new line and place (Chromium, Firefox,
+WebKit; a page opened from `file://`). The open page reaches the counting
+server five ways: a style sheet, a picture, a script file, a `fetch`, and
+script that sends the browser to another address. The sealed page reaches
+it in none, in all three browsers. It is drawn in standards mode, keeps
+its `lang`, its own sheet and picture load, and a click on a button with a
+handler or on a `javascript:` link does nothing.
+
+**The rest of the gate.**
+
+- No link leads to a drawing: opened by a link an `.svg` is a document
+  with no policy line. A page shows it with `<img>`. An `.xml` file is no
+  file of a site any more.
+- The first page must be one the check read. `index.html` past the 400
+  files the scan walks is on disk and is no first page.
+- The preview is written up to 1.5 MB and no further. The count runs
+  before each style sheet is written in, so a page that links one large
+  sheet a thousand times costs nothing.
+
+**"The website" is the one at hand.** "Make the website blue" in a chat
+that built a site started a second folder. The rule of words now also
+says which site a request is about: `site` for one that is not there yet
+("create a website", "another website", `/site`), `site_change` for one
+the message speaks of as being there ("the website", "my website", "die
+Webseite", "web sitesini"). The second goes to the site this chat built,
+and builds one only where the chat built none.
+
+**No question about programs before a website.** In a project with skills
+and no consent yet, the consent dialog came up before the turn was known
+to be a site turn. The window now asks first whether the message is a
+site turn and sends it without the dialog. Other work in that project
+asks as before. The dialog moved into `ExecutionConsentDialog.vue`
+unchanged in looks and answers, which also brings `ChatView.vue` from 589
+to 568 lines.
+
+Walked again in Chromium against the stand-in, the steps of the entry
+above and three new ones:
+
+- "Make the website blue" in the chat that built the site: the turn went
+  to that site, named by its card, and no new folder was asked for. The
+  card of that turn says "Found script in contact.html …" and Open is on.
+- A project with a skill turned on and no consent given: "Create a
+  website, that looks like Tiffany.com but sells furniture" and then "Add
+  a page about the workshop" both ran as site turns, and no dialog came
+  up.
+- "Summarise report.pdf" in that same chat: the dialog came up with "Not
+  now" in focus, Escape closed it, nothing was sent and the text stayed
+  in the box.
+
+No error on the console.
+
+A second review of the same head found five more points. Four are taken,
+one was tried and stands:
+
+- **A sites folder that leads elsewhere.** Where `out/sites` is a link to
+  another folder, the app took that folder for the project's and would
+  have sealed pages in it. The sites folder must now be the project's own
+  (`site::sites_root`); a link holds no site, and a site turn ends with a
+  plain message before it writes.
+- **An animation that changes a link.** A drawing in a page can point a
+  link at another address over time (`<set attributeName="href">`), with
+  script turned off. Tried in Chromium, Firefox and WebKit: a link written
+  as `href="#"` was moved to a drawing in the folder, a click opened it as
+  a document of its own, and its script reached the counting server. The
+  scan now names an animation of any attribute that holds an address, and
+  such a site stays shut.
+- **A chat switch while a message is read.** In a project with skills the
+  app first reads what a message asks. A new chat started in that moment
+  got the message. It is now dropped when the chat on screen is no longer
+  the one it was written in.
+- **An empty thinking level in an answer** belongs to W3 and is fixed
+  there (#63, `9fd3f0d`); this branch holds it by merge.
+- **A doctype with `>` inside a quoted identifier** (`<!DOCTYPE html SYSTEM
+  'x>y'>`): the review took the line after the first `>` to be inside the
+  doctype. Tried in the same three browsers: each ends the doctype at the
+  first `>`, as the HTML standard says, the line that follows is in the
+  head as the policy of the page, and the page's script does not run.
+  Nothing changed but a test and a sentence in `seal_at` that say so.
+
+`cargo test -p synaplan-core` is at 408 tests with these, `npx vitest run`
+at 470 in 54 files.
+
+A third look, from the review of #65, went one folder up:
+
+- **A project folder or an `out` that leads elsewhere.** A site turn
+  already refused both before it wrote (`create_dirs`). Reading a site,
+  drawing its preview and opening it did not ask: with `out` as a link to
+  another place, opening a site there would have written the app's line
+  into pages outside the project. These three now start from
+  `ProjectStore::own_out_dir`: the project's folder and its `out` are real
+  folders inside the projects home, or the project has no site. Nothing is
+  created by the question. Core is at 410 tests.
+
+A fourth look, from the last review of #64, was at the name of a new site:
+
+- **Every name taken.** A new site goes to `out/sites/<name>`, then
+  `<name>-2` up to `<name>-999`. With all of them in use the function gave
+  the first folder back, and the turn would have written a new site over
+  the oldest one of that name. It now gives no folder, and the turn ends
+  with `site_names_used_up` before anything is written; the text says what
+  helps: other words, or one old site less. A name held by a link that
+  leads nowhere counts as taken too, where it used to look free. Core is
+  at 412 tests.
+
+A fifth look, from the reviews of #65, #66 and #67, was at which message
+is a site turn at all:
+
+- **A sentence that says not to.** "Do not create a website; summarize
+  notes.md instead" was read as a request for a site: a verb of making and
+  a website were enough. A word of saying no at the verb or at the website
+  now takes the request back, in the five languages; the table is in
+  `02_contracts.md`. A comma parts a "no" from the verb after it, so "No,
+  create a website" still asks for one, and "a not too loud website" and
+  "a no-frills website" are websites. Where the rule is unsure it does not
+  build: the next message can ask again, and a site built by mistake opens
+  a browser.
+- **A program or a data file in a chat that built a site.** Every later
+  message of such a chat is a turn about its site, unless it names a file
+  that is no page. Only documents counted as such files, so "Run
+  analyze.py" went to the site turn, which offers neither skills nor
+  programs. Programs and data files count now too. They do not switch the
+  file tools on by themselves: those read documents.
+
+Core is at 415 tests, `npx vitest run` at 473 in 54 files.
+
+A sixth look, from the next review of #64, was at where a site turn may
+write:
+
+- **Beside the folder.** A site turn ran with the write policy of every
+  turn: the whole `out` of the project. A page written to `out` itself
+  became a card of its own, and its Open went past the seal and the check
+  of the site. With nothing written into the folder the check did not run
+  at all. The policy of a site turn is now built after its folder is
+  there, and writes into that folder only (`build_folder_tool_policy`).
+  What may be read, and what is denied, stays. A refused write tells the
+  model where this turn writes. Core is at 416 tests.
+- **A command before the words.** The website rule was asked first, so
+  `/tts Create a website for my bakery` built a site instead of reading
+  the sentence aloud, and `/doc Write a website specification` did too.
+  A command at the start of a message now decides before its words are
+  read. The decision moved from the command of the app into the core
+  (`generation::requested_kind`), where the tests of CI hold it. Core is
+  at 418 tests.
+
+A seventh look, from the review of the fifth:
+
+- **A file of R with a short name.** To keep "J.R. Smith" from being a
+  file, every name of one letter before `.R` was thrown out, and "Run x.R"
+  in a chat with a site went to the site turn, which runs nothing. Now
+  only initials are left out: capitals with full stops between them and a
+  name after them. That also catches "J.R.R. Tolkien", which the first
+  rule took for a file. Not seen: "Run X.R. Then plot it", where a file
+  with a capital for a name ends one sentence and the next begins. The
+  window is at 474 tests.
+
+An eighth look, from a review further up the stack (#66), at the time
+between a write and the check:
+
+- **A page was raw until the model stopped.** The seal and the check ran
+  when the model stopped. In a later turn of a chat whose site was already
+  open in the browser, a page the model had just written lay in the folder
+  as the model wrote it. A reload in that moment, or a click on a link,
+  loaded it without the line: script would have run, and a page could have
+  loaded from outside.
+- **Now a file is fit to be loaded when it reaches the disk**
+  (`site::for_disk`). A page is sealed before it is written. A page that
+  cannot be sealed is refused, and the page on disk stays as it was. A
+  drawing can be opened as a document of its own and has no place for the
+  line; what became of it is in the ninth look. A file of a kind the
+  check does not cover is refused: opened by a link it would be a page
+  nobody read. The model is told why, by name, and writes again. Fix
+  rounds go the same way.
+- **Not built: a second folder that is swapped in.** The review proposed
+  to write into a staged copy and to publish it whole. That would also
+  hide a site that is half changed, but what was asked for, no script and
+  nothing from outside before a check, is held by the line, and the line
+  is now on a page from its first byte. A swap of folders can fail half
+  way where a browser holds a file open.
+- What the check still finds only at the end: a link to a page that is
+  not there yet, and an address in a page or a sheet that the line makes
+  the browser refuse. A reload in the middle of a turn can show a site
+  that is half changed. Core is at 424 tests.
+
+A ninth look, from the review of the eighth, at three ways around the new
+rule:
+
+- **A link inside the folder.** The rule went by the name the model gave.
+  With `draft.txt` a link to `index.html`, a write to the first was plain
+  text by name and landed in the page, unsealed. The write is now resolved
+  first, with every link on its way, and the rules go by where it lands
+  (`tools::write_destination`). Through such a link a page is still
+  sealed, and what no page may hold is still refused.
+- **A drawing by itself.** The first form let a drawing through when a
+  reader of its text found no script and nothing remote in it. A drawing
+  opened by itself is a document of its own, and the review named three
+  ways past such a reader: script under a prefix bound to the namespace
+  of drawings, an address under a prefix bound to that of links, and a
+  page inside the drawing with script in a `data:` address. A reader of
+  text cannot rule all of that out. So a site turn writes no drawing as a
+  file of its own any more: it is told to draw in the page, as inline
+  `<svg>`, which is what its rules asked for from the start, and where
+  the line of the page holds it. Kinds a turn cannot write as text
+  (pictures, fonts, `.pdf`) are refused with it.
+- **A drawing that is already there**, put into the folder by the person,
+  is read without its prefixes now, and a document inside it counts as
+  script. That is the reader doing better, not a promise: no link leads
+  to a drawing, and a page shows one with `<img>`, where nothing in it
+  runs.
+- Not covered: a hard link. Two names for one file cannot be told apart
+  by their paths. Core is at 426 tests.
+
+A tenth look, at the names of files in a message:
+
+- **A name in backticks.** "Run `analyze.py`" named no file: the backtick
+  of code was no quote to the rule, and neither was a closing typographic
+  quote. In a chat with a site the message went to the site turn. A file
+  name may now stand in plain or typographic quotes or in backticks, for
+  the site rule and for the file tools alike.
+- **Capitals after a word that asks for a program.** "Run X.R. Then show
+  me the plot" was the case the seventh look left open. After a word that
+  asks for a program or a file ("run", "source", "starte", "ejecuta",
+  "lance", "script", …) capitals with a full stop name a file. "A quote
+  by J.R. Smith" is still a person. What stays: a capital file name after
+  another word and before a new sentence ("Use X.R. Then …"). The window
+  is at 476 tests.
+
+An eleventh look, from the reviews of the ninth and tenth:
+
+- **A link in the folder, from either side.** Judging a write by where it
+  lands was half of it. With `alias.html` a link to `notes.txt`, plain
+  text written to `notes.txt` is a page under the other name, and the
+  rule for the one name does not see the other. So a site turn writes
+  nothing while its folder holds a link, anywhere in it, and names the
+  link (`site::free_of_links`). The model cannot make a link; one that is
+  there was put there, and the person is told to take it out. A link is
+  told by where it leads, so a junction counts like a symbolic link.
+- **A script that is to be run.** "Run analyze.js" in a chat with a site
+  went to the site turn. `.js`, `.mjs` and `.cjs` now count as other work
+  after a word that asks for a program, "node" among them. "In Node.js
+  style" and "without menu.js" stay with the site.
+- **The model picker and a change of screen.** The Models screen is kept
+  alive. When something else showed another screen while the picker was
+  open, the picker went on holding the page: nothing could be clicked.
+  A dialog now lets go of the page and closes when its screen is put
+  aside (`useModalFocus`).
+- One finding of that review is answered in the next step: what a person
+  types while a message is read is kept by the send gate of #65.
+
+Core is at 428 tests, the window at 478.
+
+Limits, said plainly, where they changed:
+
+- A site has no script. A menu that needs it is built with `details`,
+  `:hover`, `:focus-within` or `:target`, or not at all.
+- Which site a request is about is a rule of words too. "Make the new
+  website blue" is read as another site, because "new" says so.
+- A drawing is shown, never linked. A site cannot offer an `.svg` or an
+  `.xml` file as a page of its own.
+- `<link rel="preconnect">` and `dns-prefetch` are held by the scan alone:
+  no policy word covers them.
+
+Commands at the head of this step: `npx vitest run` 469 tests in 54 files; `npm
+run lint`; `npm run type-check`; `cargo test -p synaplan-core` 404 tests;
+`cargo test -p synaplan-desktop` 7 tests; `cargo clippy --workspace
 --all-targets -- -D warnings`; `make guard-no-shell`.

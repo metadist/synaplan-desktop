@@ -16,9 +16,11 @@ impl From<MediaError> for CommandError {
     }
 }
 
+/// What a message asks the project to make, if anything: a picture, a sound,
+/// a video, a document, or a website (`generation::requested_kind`).
 #[tauri::command]
 pub fn classify_generation(text: String) -> Option<String> {
-    generation::classify(&text).map(|k| k.as_str().to_string())
+    generation::requested_kind(&text).map(str::to_string)
 }
 
 /// Generate on the paired workspace, save in the project out folder, and add

@@ -150,6 +150,15 @@ pub(crate) fn scripted_replies(
     (base, sent)
 }
 
+/// [`scripted_replies`] for a workspace that answers every request: each of
+/// `answers` is the event stream of one request.
+#[cfg(test)]
+pub(crate) fn scripted_server(
+    answers: Vec<String>,
+) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    scripted_replies(answers.into_iter().map(|answer| (200, answer)).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

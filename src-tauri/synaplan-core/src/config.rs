@@ -52,6 +52,10 @@ pub struct UiPrefs {
     /// person chooses that on the first close.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub close_hides: bool,
+    /// A website a turn finished stays closed until the person opens it from
+    /// its card. Off: the browser opens it by itself.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sites_stay_closed: bool,
 }
 
 impl UiPrefs {
@@ -276,12 +280,14 @@ mod tests {
                 sidebar_collapsed: true,
                 history_collapsed: false,
                 close_hides: false,
+                sites_stay_closed: true,
             },
             ..DesktopConfig::default()
         };
         cfg.save(&path).unwrap();
         let raw = std::fs::read_to_string(&path).unwrap();
         assert!(raw.contains("sidebarCollapsed = true"));
+        assert!(raw.contains("sitesStayClosed = true"));
         assert!(!raw.contains("historyCollapsed"));
 
         DesktopConfig::forget_pairing(&path).unwrap();

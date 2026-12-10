@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
   agentDoneCb: null as (() => void) | null,
   stepCb: null as ((e: TurnStepEvent) => void) | null,
   thinkingCb: null as ((t: string) => void) | null,
+  siteCb: null as ((view: SiteView) => void) | null,
   dropCb: null as ((e: FileDropEvent) => void) | null,
 }))
 
@@ -45,6 +46,10 @@ vi.mock('@/services/tauri', () => ({
   }),
   onTurnThinking: vi.fn(async (cb: (t: string) => void) => {
     h.thinkingCb = cb
+    return () => {}
+  }),
+  onTurnSite: vi.fn(async (cb: (view: SiteView) => void) => {
+    h.siteCb = cb
     return () => {}
   }),
   onAgentDone: vi.fn(async (cb: () => void) => {
@@ -90,6 +95,10 @@ vi.mock('@/services/tauri', () => ({
   setStudioTiles: vi.fn(async (tiles: string[]) => tiles),
   sendChat: vi.fn().mockResolvedValue(undefined),
   sendAgentChat: vi.fn().mockResolvedValue(undefined),
+  sendSiteChat: vi.fn().mockResolvedValue(undefined),
+  readSite: vi.fn(),
+  readSitePreview: vi.fn().mockResolvedValue(''),
+  openSite: vi.fn(),
   classifyGeneration: vi.fn().mockResolvedValue(null),
   generateAndAttach: vi.fn(),
   saveTextArtifact: vi.fn(),
@@ -136,6 +145,7 @@ import type {
   FileDropEvent,
   ModelCatalog,
   Project,
+  SiteView,
   Skill,
   TurnStepEvent,
 } from '@/services/tauri'
@@ -283,6 +293,9 @@ describe('ChatView', () => {
   beforeEach(() => {
     vi.mocked(api.sendChat).mockClear()
     vi.mocked(api.sendAgentChat).mockClear()
+    vi.mocked(api.sendSiteChat).mockClear()
+    vi.mocked(api.readSite).mockReset()
+    vi.mocked(api.openSite).mockReset()
     // Most tests run against a workspace that has sent no model list.
     vi.mocked(api.getModelCatalog).mockReset()
     vi.mocked(api.getModelCatalog).mockRejectedValue({ code: 'network', message: 'offline' })
@@ -927,6 +940,255 @@ describe('ChatView', () => {
     const saved = vi.mocked(api.saveChat).mock.calls.at(-1)?.[0].messages[1]
     expect(saved?.content).toBe('I will write the report.\n\nSaved.')
     expect(wrapper.findAll('.msg.assistant .msg-body p')).toHaveLength(2)
+  })
+
+  /** A site as the app reports it at the end of a turn. */
+  function builtSite(over: Partial<SiteView> = {}): SiteView {
+    const folder = '/home/u/Synaplan/projects/work/out/sites/furniture-like-tiffany'
+    return {
+      folder,
+      mayOpen: true,
+      index: `${folder}/index.html`,
+      title: 'Maison Furniture',
+      pages: [
+        { file: 'index.html', title: 'Maison Furniture' },
+        { file: 'collection.html', title: 'The collection' },
+        { file: 'contact.html', title: 'Contact' },
+      ],
+      broken: [],
+      remote: [],
+      script: [],
+      sealed: true,
+      ...over,
+    }
+  }
+
+  /** Type a message and send it. A site card has a button of its own, so the last one is the composer's. */
+  async function say(wrapper: Awaited<ReturnType<typeof factory>>, text: string): Promise<void> {
+    await wrapper.find('textarea').setValue(text)
+    await wrapper.findAll('button.btn-primary').at(-1)?.trigger('click')
+  }
+
+  /** Ask for a website and let the turn end with `view`. */
+  async function buildSite(wrapper: Awaited<ReturnType<typeof factory>>, view: SiteView) {
+    vi.mocked(api.classifyGeneration).mockResolvedValue('site')
+    vi.mocked(api.readSite).mockResolvedValue(view)
+    vi.mocked(api.openSite).mockResolvedValue(view)
+    await say(wrapper, 'Create a website, that looks like Tiffany.com but sells furniture')
+    await vi.waitFor(() => expect(api.sendSiteChat).toHaveBeenCalled(), FOLLOW)
+    h.stepCb?.({ kind: 'ask', phase: 'end', ok: true })
+    h.stepCb?.({ kind: 'write_file', phase: 'start', detail: 'index.html' })
+    h.stepCb?.({ kind: 'write_file', phase: 'end', ok: true })
+    h.stepCb?.({ kind: 'check_site', phase: 'start' })
+    await flushPromises()
+    expect(wrapper.get('[data-testid="turn-step-list"]').text()).toContain('Checking the website')
+    h.stepCb?.({ kind: 'check_site', phase: 'end', ok: true })
+    h.agentTextCb?.('The site is ready.')
+    h.siteCb?.(view)
+    h.agentDoneCb?.()
+    await flushPromises()
+    vi.mocked(api.classifyGeneration).mockResolvedValue(null)
+  }
+
+  it('builds a website in a turn of its own, shows it as one card and opens it in the browser', async () => {
+    const wrapper = await factory()
+    await flushPromises()
+    const view = builtSite()
+
+    await buildSite(wrapper, view)
+
+    // A new site: no earlier one is named, and no skill turn or chat turn ran.
+    expect(api.sendSiteChat).toHaveBeenCalledWith(
+      'p1',
+      [
+        {
+          role: 'user',
+          content: 'Create a website, that looks like Tiffany.com but sells furniture',
+        },
+      ],
+      null,
+      null,
+    )
+    expect(api.sendChat).not.toHaveBeenCalled()
+    expect(api.sendAgentChat).not.toHaveBeenCalled()
+
+    // The app opens it: once, through the command that reads the files again.
+    expect(api.openSite).toHaveBeenCalledTimes(1)
+    expect(api.openSite).toHaveBeenCalledWith(view.index)
+
+    // One card for the site, none for each page.
+    const card = wrapper.get('[data-testid="site-card-0"]')
+    expect(card.text()).toContain('Maison Furniture')
+    expect(card.text()).toContain('3 pages')
+    expect(card.text()).toContain('The collection')
+    expect(wrapper.find('.artifact-card').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="turn-receipt"]').text()).toContain('Checked the website')
+
+    // The chat keeps the card, so the site is there when the chat is opened again.
+    const saved = vi.mocked(api.saveChat).mock.calls.at(-1)?.[0].messages[1]
+    expect(saved?.artifacts).toEqual([{ path: view.index, name: 'Maison Furniture', kind: 'site' }])
+  })
+
+  it('never opens a site the app says may not open, and names what is in the way', async () => {
+    const wrapper = await factory()
+    await flushPromises()
+
+    await buildSite(
+      wrapper,
+      builtSite({
+        mayOpen: false,
+        remote: [{ file: 'index.html', found: 'https://fonts.example.com/serif.css' }],
+      }),
+    )
+
+    expect(api.openSite).not.toHaveBeenCalled()
+    const card = wrapper.get('[data-testid="site-card-0"]')
+    expect(card.get('[data-testid="site-blocked"]').text()).toContain(
+      'index.html would load from outside the folder: https://fonts.example.com/serif.css',
+    )
+    expect(card.get('[data-testid="site-open-0"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('leaves a finished site closed when the person turned opening off', async () => {
+    const wrapper = await factory()
+    await flushPromises()
+    useUiStore(pinia).sitesStayClosed = true
+    const view = builtSite()
+
+    await buildSite(wrapper, view)
+
+    expect(api.openSite).not.toHaveBeenCalled()
+    // The card opens it on a click.
+    await wrapper.get('[data-testid="site-open-0"]').trigger('click')
+    await flushPromises()
+    expect(api.openSite).toHaveBeenCalledTimes(1)
+    expect(api.openSite).toHaveBeenCalledWith(view.index)
+  })
+
+  it('takes the next message as a change of the site this chat built', async () => {
+    vi.mocked(api.listSkills).mockResolvedValue([skill('docx')])
+    vi.mocked(api.getExecutionConsent).mockResolvedValue(true)
+    const wrapper = await factory()
+    await flushPromises()
+    const view = builtSite()
+    await buildSite(wrapper, view)
+    vi.mocked(api.sendSiteChat).mockClear()
+    vi.mocked(api.openSite).mockClear()
+
+    await say(wrapper, 'Make the headline larger and add a page about the workshop')
+    await vi.waitFor(() => expect(api.sendSiteChat).toHaveBeenCalled(), FOLLOW)
+
+    // The site is named by the path of its card, and the chat so far goes along.
+    const [project, wire, assistant, site] = vi.mocked(api.sendSiteChat).mock.calls[0]
+    expect(project).toBe('p1')
+    expect(assistant).toBeNull()
+    expect(site).toBe(view.index)
+    expect(wire.at(-1)).toEqual({
+      role: 'user',
+      content: 'Make the headline larger and add a page about the workshop',
+    })
+    expect(api.sendChat).not.toHaveBeenCalled()
+
+    // The changed site is shown under the new answer and opened again.
+    h.siteCb?.(view)
+    h.agentDoneCb?.()
+    await flushPromises()
+    expect(api.openSite).toHaveBeenCalledTimes(1)
+    expect(wrapper.findAll('[data-testid^="site-card-"]')).toHaveLength(2)
+
+    // A file that is no page of the site is read by a file turn, as in any chat.
+    vi.mocked(api.sendSiteChat).mockClear()
+    await say(wrapper, 'Summarise report.pdf')
+    await vi.waitFor(() => expect(api.sendAgentChat).toHaveBeenCalled(), FOLLOW)
+    expect(api.sendSiteChat).not.toHaveBeenCalled()
+  })
+
+  it('changes the site this chat built when the message speaks of "the website"', async () => {
+    const wrapper = await factory()
+    await flushPromises()
+    const view = builtSite()
+    await buildSite(wrapper, view)
+    vi.mocked(api.sendSiteChat).mockClear()
+
+    // The app reads "the website" as the one that is there, not as another one.
+    vi.mocked(api.classifyGeneration).mockResolvedValue('site_change')
+    await say(wrapper, 'Make the website blue')
+    await vi.waitFor(() => expect(api.sendSiteChat).toHaveBeenCalled(), FOLLOW)
+
+    expect(vi.mocked(api.sendSiteChat).mock.calls[0][3]).toBe(view.index)
+  })
+
+  it('asks nothing about programs before a website turn in a project with skills', async () => {
+    vi.mocked(api.listSkills).mockResolvedValue([skill('docx')])
+    vi.mocked(api.setExecutionConsent).mockClear()
+    const wrapper = await factory()
+    await flushPromises()
+
+    // No leave to run programs was given, and none is asked for: a site is
+    // written, not run.
+    await buildSite(wrapper, builtSite())
+    expect(wrapper.find('[data-testid="chat-consent"]').exists()).toBe(false)
+    expect(api.sendAgentChat).not.toHaveBeenCalled()
+
+    // Nor for a change of that site.
+    vi.mocked(api.sendSiteChat).mockClear()
+    await say(wrapper, 'Make the headline larger')
+    await vi.waitFor(() => expect(api.sendSiteChat).toHaveBeenCalled(), FOLLOW)
+    expect(wrapper.find('[data-testid="chat-consent"]').exists()).toBe(false)
+    expect(api.setExecutionConsent).not.toHaveBeenCalled()
+    h.agentDoneCb?.()
+    await flushPromises()
+
+    // Other work in that project still asks first, and sends nothing before the answer.
+    vi.mocked(api.sendSiteChat).mockClear()
+    await say(wrapper, 'Summarise report.pdf')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="chat-consent"]').exists()).toBe(true)
+    expect(api.sendSiteChat).not.toHaveBeenCalled()
+    expect(api.sendAgentChat).not.toHaveBeenCalled()
+  })
+
+  it('does not send a message into a chat it was not written in', async () => {
+    vi.mocked(api.listSkills).mockResolvedValue([skill('docx')])
+    const wrapper = await factory()
+    await flushPromises()
+    // The app is still reading what the message asks.
+    let read: (kind: 'site') => void = () => undefined
+    vi.mocked(api.classifyGeneration).mockReturnValueOnce(
+      new Promise((resolve) => {
+        read = resolve
+      }),
+    )
+    await say(wrapper, 'Create a website for my bakery')
+    await flushPromises()
+
+    // Meanwhile the person starts a new chat.
+    await wrapper.get('[data-testid="chat-new-thread"]').trigger('click')
+    await flushPromises()
+    read('site')
+    await flushPromises()
+
+    expect(api.sendSiteChat).not.toHaveBeenCalled()
+    expect(api.sendAgentChat).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="chat-consent"]').exists()).toBe(false)
+    expect(wrapper.findAll('.msg.user')).toHaveLength(0)
+  })
+
+  it('does not show or open the site of a turn the person has left', async () => {
+    const wrapper = await factory()
+    await flushPromises()
+    vi.mocked(api.classifyGeneration).mockResolvedValue('site')
+    await say(wrapper, 'Create a website for my bakery')
+    await vi.waitFor(() => expect(api.sendSiteChat).toHaveBeenCalled(), FOLLOW)
+
+    // The turn ends, and only then its site arrives.
+    h.agentDoneCb?.()
+    await flushPromises()
+    h.siteCb?.(builtSite())
+    await flushPromises()
+
+    expect(api.openSite).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid^="site-card-"]').exists()).toBe(false)
   })
 
   it('sends inside the active project and never picks a model itself', async () => {

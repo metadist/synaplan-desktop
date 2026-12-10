@@ -1072,11 +1072,58 @@ where
     Ok(parser.into_round())
 }
 
+/// What one kind of turn adds to the loop every turn runs.
+#[derive(Default)]
+pub struct TurnExtras<'a> {
+    /// The output budget of one round. `None` is the usual one.
+    pub max_tokens: Option<u32>,
+    /// Asked each time the model has stopped and the loop owes it nothing
+    /// more. A text is sent to the model as the next message, for one more
+    /// round; `None` ends the turn. The one who asks keeps count.
+    pub after_stop: Option<&'a mut (dyn FnMut() -> Option<String> + Send)>,
+}
+
 /// Run one agentic turn. `messages` is the conversation so far (`{role, content}`
 /// objects, string or block content). `dispatch` executes a tool call; `emit`
 /// receives UI events. The key is passed per call and never logged.
 #[allow(clippy::too_many_arguments)]
 pub async fn run_agent_turn<D, E, X>(
+    base_url: &str,
+    key: &str,
+    ctx: &TurnContext,
+    system: &str,
+    messages: Vec<Value>,
+    tools: &[AgentTool],
+    cancel: &AtomicBool,
+    file_exists: X,
+    dispatch: D,
+    emit: E,
+) -> Result<(), ChatError>
+where
+    D: FnMut(&str, &Value) -> ToolDispatchResult,
+    E: FnMut(AgentEvent),
+    X: Fn(&str) -> bool,
+{
+    run_agent_turn_with(
+        base_url,
+        key,
+        ctx,
+        system,
+        messages,
+        tools,
+        cancel,
+        file_exists,
+        dispatch,
+        emit,
+        TurnExtras::default(),
+    )
+    .await
+}
+
+/// [`run_agent_turn`] with what one kind of turn adds to it: a larger output
+/// budget, and a look at the result when the model stops.
+#[allow(clippy::too_many_arguments)]
+pub async fn run_agent_turn_with<D, E, X>(
     base_url: &str,
     key: &str,
     ctx: &TurnContext,
@@ -1087,6 +1134,7 @@ pub async fn run_agent_turn<D, E, X>(
     file_exists: X,
     mut dispatch: D,
     mut emit: E,
+    mut extras: TurnExtras<'_>,
 ) -> Result<(), ChatError>
 where
     D: FnMut(&str, &Value) -> ToolDispatchResult,
@@ -1117,7 +1165,10 @@ where
         }
 
         messages = sanitize_replay_messages(&messages, Some(&client_names));
-        let body = agent_body(ctx, system, &messages, &tools_json);
+        let mut body = agent_body(ctx, system, &messages, &tools_json);
+        if let Some(budget) = extras.max_tokens {
+            body["max_tokens"] = json!(budget);
+        }
 
         let round = stream_agent_round(&client, base_url, &url, key, ctx, &body, cancel, |item| {
             emit(item.into());
@@ -1288,6 +1339,10 @@ where
                 messages.push(json!({ "role": "user", "content": nudge.text(&file_state) }));
                 continue;
             }
+            if let Some(more) = extras.after_stop.as_mut().and_then(|check| check()) {
+                messages.push(json!({ "role": "user", "content": more }));
+                continue;
+            }
             persist_requested_file(&mut file_state, &reply_text, &mut dispatch, &mut emit);
             emit(AgentEvent::Done);
             return Ok(());
@@ -1437,6 +1492,104 @@ data: {\"type\":\"message_stop\"}\n\n"
             asked,
             ["acme:own-model:chat", "list", "own-model", "own-model"]
         );
+    }
+
+    #[tokio::test]
+    async fn a_look_at_the_result_can_send_the_model_one_more_round() {
+        let (base, sent) = http::scripted_server(vec![says("Built."), says("Fixed.")]);
+        let cancel = AtomicBool::new(false);
+        let mut events = Vec::new();
+        let mut looks = 0;
+        let mut look = || {
+            looks += 1;
+            (looks == 1).then(|| "about.html points to a page that is not there.".to_string())
+        };
+
+        let ended = run_agent_turn_with(
+            &base,
+            "not-a-key",
+            &TurnContext::model("m"),
+            "sys",
+            vec![json!({ "role": "user", "content": "a site about chairs" })],
+            &[],
+            &cancel,
+            |_: &str| false,
+            |_: &str, _: &Value| -> ToolDispatchResult { panic!("no tool is called") },
+            |event| events.push(event),
+            TurnExtras {
+                max_tokens: Some(12_345),
+                after_stop: Some(&mut look),
+            },
+        )
+        .await;
+
+        assert_eq!(ended, Ok(()));
+        assert_eq!(
+            looks, 2,
+            "asked after each stop, until it has nothing to add"
+        );
+        let bodies: Vec<Value> = sent
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|body| serde_json::from_str(body).expect("a JSON body"))
+            .collect();
+        assert_eq!(bodies.len(), 2);
+        assert_eq!(bodies[0]["max_tokens"], 12_345);
+        assert_eq!(bodies[1]["max_tokens"], 12_345);
+        let second = bodies[1]["messages"].as_array().unwrap();
+        assert_eq!(
+            second.len(),
+            3,
+            "the request, the first answer, what to fix"
+        );
+        assert_eq!(second[1]["role"], "assistant");
+        assert_eq!(
+            second[2],
+            json!({ "role": "user", "content": "about.html points to a page that is not there." })
+        );
+        let texts: Vec<&str> = events
+            .iter()
+            .filter_map(|event| match event {
+                AgentEvent::Text(text) => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(texts, ["Built.", "Fixed."]);
+        assert!(matches!(events.last(), Some(AgentEvent::Done)));
+        let done = events
+            .iter()
+            .filter(|event| matches!(event, AgentEvent::Done))
+            .count();
+        assert_eq!(done, 1, "the turn ends once, after the last round");
+    }
+
+    #[tokio::test]
+    async fn a_turn_without_extras_keeps_the_usual_budget_and_ends_at_the_first_stop() {
+        let (base, sent) = http::scripted_server(vec![says("Hello.")]);
+        let cancel = AtomicBool::new(false);
+        let mut events = Vec::new();
+
+        let ended = run_agent_turn(
+            &base,
+            "not-a-key",
+            &TurnContext::model("m"),
+            "sys",
+            vec![json!({ "role": "user", "content": "hi" })],
+            &[],
+            &cancel,
+            |_: &str| false,
+            |_: &str, _: &Value| -> ToolDispatchResult { panic!("no tool is called") },
+            |event| events.push(event),
+        )
+        .await;
+
+        assert_eq!(ended, Ok(()));
+        let bodies = sent.lock().unwrap();
+        assert_eq!(bodies.len(), 1);
+        let body: Value = serde_json::from_str(&bodies[0]).unwrap();
+        assert_eq!(body["max_tokens"], MAX_TOKENS);
+        assert!(matches!(events.last(), Some(AgentEvent::Done)));
     }
 
     #[test]

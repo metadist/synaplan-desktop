@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 use crate::agent::{AgentTool, ToolDispatchResult};
 use crate::filesystem::FilesystemPolicy;
 use crate::platform::confinement::Confinement;
+use crate::site;
 use crate::skills::Skill;
 use crate::tools::{self, ToolPolicy};
 
@@ -168,6 +169,23 @@ pub fn build_tool_policy(
         max_output_bytes: 200_000,
         max_file_bytes: fs_policy.max_file_bytes,
     })
+}
+
+/// The policy of a turn that writes one folder and nothing else, such as a
+/// website: it reads what the project may read, the deny rules hold, and a
+/// write lands in `folder` or is refused. No program is on offer. A path
+/// without a folder is still read from the out-box, as in every turn.
+pub fn build_folder_tool_policy(
+    fs_policy: &FilesystemPolicy,
+    skills_dir: &Path,
+    outbox: &Path,
+    folder: &Path,
+) -> Result<ToolPolicy, String> {
+    let only_the_folder = FilesystemPolicy {
+        write: vec![folder.to_string_lossy().to_string()],
+        ..fs_policy.clone()
+    };
+    build_tool_policy(&only_the_folder, skills_dir, outbox, Vec::new())
 }
 
 pub fn list_files_tool() -> AgentTool {
@@ -402,16 +420,8 @@ pub fn dispatch_tool(
                 .and_then(Value::as_str)
                 .unwrap_or("");
             match tools::tool_write(policy, path, content) {
-                Ok(saved) => ToolDispatchResult {
-                    content: format!("Saved file: {saved}"),
-                    is_error: false,
-                    summary: format!("Saved {}", file_name(&saved)),
-                    artifact: Some(saved),
-                },
-                Err(e) => error_result(
-                    &e.to_string(),
-                    format!("Could not write {}", short_path(path)),
-                ),
+                Ok(saved) => saved_file(saved),
+                Err(e) => could_not_write(path, &e),
             }
         }
         "run_program" => {
@@ -477,6 +487,97 @@ pub fn dispatch_tool(
             format!("Unknown tool {other}"),
         ),
     }
+}
+
+/// A tool call of a turn that writes a website into `folder`.
+///
+/// A write goes to disk as [`site::for_disk`] hands it over, or not at all:
+/// a browser that has the site open finds no page there that it must not
+/// load, also not while the turn is still writing. The rules go by where the
+/// write lands, and nothing is written while the folder holds a link
+/// ([`site::free_of_links`]): a link gives a file a second name, of another
+/// kind. A write the folder rule refused is told where this turn writes.
+pub fn dispatch_site_tool(
+    policy: &ToolPolicy,
+    outbox: &Path,
+    folder: &Path,
+    name: &str,
+    input: &Value,
+) -> ToolDispatchResult {
+    if name != "write_file" {
+        return dispatch_tool(policy, outbox, name, input);
+    }
+    let path = input.get("path").and_then(Value::as_str).unwrap_or("");
+    let content = input
+        .get("content")
+        .or_else(|| input.get("contents"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let beside = |error: tools::ToolError| {
+        let mut refused = could_not_write(path, &error);
+        refused.content.push_str(&site::only_this_folder(folder));
+        refused
+    };
+    let lands = match tools::write_destination(policy, path) {
+        Ok(lands) => lands,
+        Err(error) => return beside(error),
+    };
+    let refused = |why: String| ToolDispatchResult {
+        // Said as it is: the reason names the file and what to do.
+        content: why,
+        is_error: true,
+        summary: format!("Could not write {}", short_path(path)),
+        artifact: None,
+    };
+    // A link gives a file a second name, and the rules below go by names.
+    if let Err(why) = site::free_of_links(folder) {
+        return refused(why);
+    }
+    match site::for_disk(&place_in(folder, &lands), content) {
+        Ok(fit) => match tools::write_to(policy, &lands, &fit) {
+            Ok(saved) => saved_file(saved),
+            Err(error) => could_not_write(path, &error),
+        },
+        Err(why) => refused(why),
+    }
+}
+
+/// The place of a file inside `folder`, with `/` between the parts. A file
+/// that is not inside keeps its name alone: the name decides what kind of
+/// file it is.
+fn place_in(folder: &Path, file: &Path) -> String {
+    let canonical = std::fs::canonicalize(folder).ok();
+    let inside = file
+        .strip_prefix(folder)
+        .ok()
+        .or_else(|| file.strip_prefix(canonical.as_deref()?).ok());
+    match inside {
+        Some(rest) => rest
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/"),
+        None => file
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+    }
+}
+
+fn saved_file(saved: String) -> ToolDispatchResult {
+    ToolDispatchResult {
+        content: format!("Saved file: {saved}"),
+        is_error: false,
+        summary: format!("Saved {}", file_name(&saved)),
+        artifact: Some(saved),
+    }
+}
+
+fn could_not_write(path: &str, error: &tools::ToolError) -> ToolDispatchResult {
+    error_result(
+        &error.to_string(),
+        format!("Could not write {}", short_path(path)),
+    )
 }
 
 fn error_result(detail: &str, summary: String) -> ToolDispatchResult {
@@ -600,6 +701,225 @@ mod tests {
             tool_step_detail("web_search", &json!({ "query": "x" })),
             None
         );
+    }
+
+    #[test]
+    fn a_turn_for_one_folder_writes_there_and_nowhere_else() {
+        let home = tempfile::tempdir().unwrap();
+        let outbox = home.path().join("out");
+        let skills = home.path().join("skills");
+        std::fs::create_dir_all(outbox.join("sites").join("shop")).unwrap();
+        std::fs::create_dir_all(outbox.join("sites").join("other")).unwrap();
+        std::fs::create_dir_all(&skills).unwrap();
+        std::fs::write(outbox.join("notes.md"), "oak and beech").unwrap();
+        let outbox = std::fs::canonicalize(&outbox).unwrap();
+        let site = outbox.join("sites").join("shop");
+        // The fixtures live in a temp folder, which the usual deny rules cover on Windows.
+        let mut fs_policy = FilesystemPolicy {
+            deny: vec!["**/.ssh/**".to_string()],
+            ..FilesystemPolicy::default()
+        };
+        fs_policy.ensure_outbox(&outbox);
+        let write = |policy: &ToolPolicy, path: &Path| {
+            let input = json!({ "path": path.to_string_lossy(), "content": "<html></html>" });
+            dispatch_tool(policy, &outbox, "write_file", &input)
+        };
+
+        let policy = build_folder_tool_policy(&fs_policy, &skills, &outbox, &site).unwrap();
+        assert!(policy.allow_programs.is_empty());
+        // Into the folder, and into a folder of its own inside it.
+        assert!(!write(&policy, &site.join("index.html")).is_error);
+        assert!(!write(&policy, &site.join("team").join("about.html")).is_error);
+        // A path without its folder is taken from the out-box, as in every turn.
+        let named = json!({ "path": "sites/shop/contact.html", "content": "<html></html>" });
+        assert!(!dispatch_tool(&policy, &outbox, "write_file", &named).is_error);
+        assert!(site.join("contact.html").is_file());
+
+        // Beside the folder: the out-box itself, a site next door, a way out and back in.
+        for beside in [
+            outbox.join("standalone.html"),
+            outbox.join("sites").join("other").join("index.html"),
+            outbox.join("sites").join("page.html"),
+            site.join("..").join("other").join("index.html"),
+        ] {
+            assert!(write(&policy, &beside).is_error, "{}", beside.display());
+            assert!(!beside.exists(), "{}", beside.display());
+        }
+        let bare = json!({ "path": "standalone.html", "content": "<html></html>" });
+        assert!(dispatch_tool(&policy, &outbox, "write_file", &bare).is_error);
+        assert!(!outbox.join("standalone.html").exists());
+
+        // What the project may read stays readable.
+        let notes = json!({ "path": outbox.join("notes.md").to_string_lossy() });
+        let read = dispatch_tool(&policy, &outbox, "read_file", &notes);
+        assert!(!read.is_error, "{}", read.content);
+        assert!(read.content.contains("oak and beech"));
+
+        // The policy of any other turn does write into the out-box.
+        let usual = build_tool_policy(&fs_policy, &skills, &outbox, Vec::new()).unwrap();
+        assert!(!write(&usual, &outbox.join("standalone.html")).is_error);
+    }
+
+    #[test]
+    fn a_site_turn_puts_nothing_on_disk_that_a_browser_must_not_load() {
+        let home = tempfile::tempdir().unwrap();
+        let outbox = home.path().join("out");
+        let skills = home.path().join("skills");
+        std::fs::create_dir_all(outbox.join("sites").join("shop")).unwrap();
+        std::fs::create_dir_all(&skills).unwrap();
+        let outbox = std::fs::canonicalize(&outbox).unwrap();
+        let site = outbox.join("sites").join("shop");
+        // The fixtures live in a temp folder, which the usual deny rules cover on Windows.
+        let mut fs_policy = FilesystemPolicy {
+            deny: vec!["**/.ssh/**".to_string()],
+            ..FilesystemPolicy::default()
+        };
+        fs_policy.ensure_outbox(&outbox);
+        let policy = build_folder_tool_policy(&fs_policy, &skills, &outbox, &site).unwrap();
+        let write = |path: &Path, content: &str| {
+            let input = json!({ "path": path.to_string_lossy(), "content": content });
+            dispatch_site_tool(&policy, &outbox, &site, "write_file", &input)
+        };
+        let on_disk = |path: &Path| std::fs::read_to_string(path).unwrap();
+
+        // A page is sealed before it is there, in a folder of its own too.
+        let raw = "<!doctype html><html><head><script>alert(1)</script></head></html>";
+        for page in [
+            site.join("index.html"),
+            site.join("team").join("about.html"),
+        ] {
+            let wrote = write(&page, raw);
+            assert!(!wrote.is_error, "{}", wrote.content);
+            assert!(site::is_sealed(&on_disk(&page)), "{}", page.display());
+        }
+        let first = on_disk(&site.join("index.html"));
+
+        // A page that cannot be sealed leaves the one on disk as it was.
+        let moves_on = "<html><head><meta http-equiv=\"refresh\" content=\"0; url=https://x.example\"></head></html>";
+        let refused = write(&site.join("index.html"), moves_on);
+        assert!(refused.is_error);
+        assert!(refused.content.starts_with("index.html was not written."));
+        assert!(!refused.content.contains("In this turn files are written"));
+        assert_eq!(on_disk(&site.join("index.html")), first);
+
+        // A drawing in a file of its own, and a page under another name, are not written.
+        for (name, content) in [
+            ("logo.svg", "<svg><circle r=\"4\"/></svg>"),
+            (
+                "page.xhtml",
+                "<html xmlns=\"http://www.w3.org/1999/xhtml\"></html>",
+            ),
+        ] {
+            let refused = write(&site.join(name), content);
+            assert!(refused.is_error, "{name}");
+            assert!(refused.artifact.is_none());
+            assert!(!site.join(name).exists(), "{name}");
+        }
+
+        // What the line of the page governs is written as it is.
+        assert!(!write(&site.join("styles.css"), "body { color: #333 }").is_error);
+        assert_eq!(on_disk(&site.join("styles.css")), "body { color: #333 }");
+
+        // A path given from the out-box is a place in the site as well.
+        let named = json!({ "path": "sites/shop/contact.html", "content": raw });
+        assert!(!dispatch_site_tool(&policy, &outbox, &site, "write_file", &named).is_error);
+        assert!(site::is_sealed(&on_disk(&site.join("contact.html"))));
+
+        // Beside the site: refused by the folder rule, and told where the turn writes.
+        let beside = write(&outbox.join("standalone.html"), raw);
+        assert!(beside.is_error);
+        assert!(beside.content.contains("In this turn files are written"));
+        assert!(!outbox.join("standalone.html").exists());
+
+        // Reading is a tool call like in any turn.
+        let read = json!({ "path": site.join("styles.css").to_string_lossy() });
+        let read = dispatch_site_tool(&policy, &outbox, &site, "read_file", &read);
+        assert!(!read.is_error);
+        assert!(read.content.contains("color: #333"));
+    }
+
+    #[test]
+    fn the_place_of_a_file_in_a_site_is_read_from_where_it_lands() {
+        let site = Path::new("/home/mara/out/sites/shop");
+        let at = |file: &str| place_in(site, Path::new(file));
+        assert_eq!(at("/home/mara/out/sites/shop/index.html"), "index.html");
+        assert_eq!(at("/home/mara/out/sites/shop/img/logo.svg"), "img/logo.svg");
+        // Not inside the folder: the name alone.
+        assert_eq!(at("/home/mara/out/sites/other/page.xhtml"), "page.xhtml");
+        assert_eq!(at(""), "");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_site_turn_writes_nothing_while_a_link_is_in_the_folder() {
+        use std::os::unix::fs::symlink;
+        let home = tempfile::tempdir().unwrap();
+        let outbox = home.path().join("out");
+        let skills = home.path().join("skills");
+        std::fs::create_dir_all(outbox.join("sites").join("shop")).unwrap();
+        std::fs::create_dir_all(&skills).unwrap();
+        let outbox = std::fs::canonicalize(&outbox).unwrap();
+        let site = outbox.join("sites").join("shop");
+        let mut fs_policy = FilesystemPolicy {
+            deny: vec!["**/.ssh/**".to_string()],
+            ..FilesystemPolicy::default()
+        };
+        fs_policy.ensure_outbox(&outbox);
+        let policy = build_folder_tool_policy(&fs_policy, &skills, &outbox, &site).unwrap();
+        let write = |name: &str, content: &str| {
+            let input = json!({ "path": site.join(name).to_string_lossy(), "content": content });
+            dispatch_site_tool(&policy, &outbox, &site, "write_file", &input)
+        };
+        let on_disk = |name: &str| std::fs::read_to_string(site.join(name)).unwrap();
+        let raw = "<html><head><script>alert(1)</script></head><body>Beech</body></html>";
+
+        assert!(!write("index.html", "<html><body>Oak</body></html>").is_error);
+        assert!(!write("notes.txt", "old notes").is_error);
+        let page = on_disk("index.html");
+
+        // A name of plain text that leads to the page: nothing goes through
+        // it, and nothing beside it either.
+        symlink(site.join("index.html"), site.join("draft.txt")).unwrap();
+        for name in ["draft.txt", "index.html", "about.html"] {
+            let refused = write(name, raw);
+            assert!(refused.is_error, "{name}");
+            assert!(refused
+                .content
+                .contains("draft.txt in the folder of the site is a link"));
+            assert!(refused.artifact.is_none());
+        }
+        assert_eq!(on_disk("index.html"), page);
+        assert!(!site.join("about.html").exists());
+        std::fs::remove_file(site.join("draft.txt")).unwrap();
+
+        // A page name that leads to plain text: written through either name,
+        // the text would be a page under the other.
+        symlink(site.join("notes.txt"), site.join("alias.html")).unwrap();
+        for name in ["alias.html", "notes.txt"] {
+            let refused = write(name, raw);
+            assert!(refused.is_error, "{name}");
+            assert!(refused
+                .content
+                .contains("alias.html in the folder of the site is a link"));
+        }
+        assert_eq!(on_disk("notes.txt"), "old notes");
+        std::fs::remove_file(site.join("alias.html")).unwrap();
+
+        // A link that leads out of the site is refused by the folder rule first.
+        std::fs::write(outbox.join("standalone.html"), "old").unwrap();
+        symlink(outbox.join("standalone.html"), site.join("out.html")).unwrap();
+        let beside = write("out.html", raw);
+        assert!(beside.is_error);
+        assert!(beside.content.contains("In this turn files are written"));
+        assert_eq!(
+            std::fs::read_to_string(outbox.join("standalone.html")).unwrap(),
+            "old"
+        );
+        std::fs::remove_file(site.join("out.html")).unwrap();
+
+        // With the links gone, the turn writes again, and a page is sealed.
+        assert!(!write("index.html", raw).is_error);
+        assert!(site::is_sealed(&on_disk("index.html")));
     }
 
     #[test]

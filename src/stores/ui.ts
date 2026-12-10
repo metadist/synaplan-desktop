@@ -36,6 +36,8 @@ export const useUiStore = defineStore('ui', () => {
   const sidebarCollapsed = ref(false)
   const historyCollapsed = ref(false)
   const closeHides = ref(false)
+  /** A finished website waits for its card instead of opening in the browser. */
+  const sitesStayClosed = ref(false)
   /** The picked interface language; null follows the system. */
   const language = ref<SupportedLanguage | null>(null)
   /** Starter prompt handed from Agents → Chat. Consumed once by Chat. */
@@ -79,6 +81,7 @@ export const useUiStore = defineStore('ui', () => {
     sidebarCollapsed.value = prefs.sidebarCollapsed
     historyCollapsed.value = prefs.historyCollapsed
     closeHides.value = prefs.closeHides ?? false
+    sitesStayClosed.value = prefs.sitesStayClosed ?? false
     language.value = (supportedLanguages as readonly string[]).includes(prefs.language ?? '')
       ? (prefs.language as SupportedLanguage)
       : null
@@ -100,6 +103,7 @@ export const useUiStore = defineStore('ui', () => {
         sidebarCollapsed: sidebarCollapsed.value,
         historyCollapsed: historyCollapsed.value,
         closeHides: closeHides.value,
+        sitesStayClosed: sitesStayClosed.value,
       })
     } catch {
       // A preference that did not stick is not worth an error banner.
@@ -113,6 +117,11 @@ export const useUiStore = defineStore('ui', () => {
 
   async function setCloseHides(hide: boolean): Promise<void> {
     closeHides.value = hide
+    await save()
+  }
+
+  async function setSitesStayClosed(closed: boolean): Promise<void> {
+    sitesStayClosed.value = closed
     await save()
   }
 
@@ -135,6 +144,7 @@ export const useUiStore = defineStore('ui', () => {
     sidebarCollapsed,
     historyCollapsed,
     closeHides,
+    sitesStayClosed,
     language,
     pendingChat,
     setView,
@@ -146,6 +156,7 @@ export const useUiStore = defineStore('ui', () => {
     toggleSidebar,
     setHistoryCollapsed,
     setCloseHides,
+    setSitesStayClosed,
     setLanguage,
   }
 })

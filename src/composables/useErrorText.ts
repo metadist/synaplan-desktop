@@ -55,6 +55,9 @@ const KNOWN_CODES = new Set([
   'parrot_no_model',
   'parrot_no_question',
   'parrot_timeout',
+  'site_missing',
+  'site_folder_elsewhere',
+  'site_names_used_up',
   'parrot_no_answer',
 ])
 

@@ -5,6 +5,7 @@ import * as api from '@/services/tauri'
 import ChatActivity, { type ActivityPhase } from '@/components/ChatActivity.vue'
 import MessageText from '@/components/MessageText.vue'
 import PagePreview from '@/components/PagePreview.vue'
+import SiteCard from '@/components/SiteCard.vue'
 import TaskStudio from '@/components/TaskStudio.vue'
 import TurnSteps from '@/components/TurnSteps.vue'
 import type { TaskCard } from '@/composables/useTaskStudio'
@@ -209,50 +210,62 @@ defineExpose({ scrollToBottom })
 
       <div v-if="m.artifacts && m.artifacts.length" class="artifacts">
         <div class="artifacts-label muted">{{ t('chat.created') }}</div>
-        <div
-          v-for="(a, ai) in m.artifacts"
-          :key="ai"
-          class="artifact-card"
-          :class="{ 'artifact-page-card': a.kind === 'page' }"
-          :title="t('chat.open')"
-          @click="openArtifact(a)"
-        >
-          <PagePreview v-if="a.kind === 'page'" :path="a.path" :name="a.name" />
-          <img
-            v-if="a.kind === 'image' && previewSrc(a)"
-            :src="previewSrc(a)"
-            :alt="a.name"
-            class="artifact-image"
+        <template v-for="(a, ai) in m.artifacts" :key="ai">
+          <SiteCard
+            v-if="a.kind === 'site'"
+            :path="a.path"
+            :name="a.name"
+            :index="ai"
+            @failed="emit('failed', $event)"
           />
-          <audio
-            v-else-if="a.kind === 'audio' && previewSrc(a)"
-            :src="previewSrc(a)"
-            class="artifact-audio"
-            controls
-            @click.stop
-          />
-          <video
-            v-else-if="a.kind === 'video' && previewSrc(a)"
-            :src="previewSrc(a)"
-            class="artifact-video"
-            controls
-            @click.stop
-          />
-          <span v-else class="artifact-icon" aria-hidden="true">📄</span>
-          <span class="artifact-name">{{ a.name }}</span>
-          <button
-            v-if="a.kind === 'page'"
-            class="btn-link artifact-reveal"
-            type="button"
-            :data-testid="`artifact-open-${ai}`"
-            @click.stop="openArtifact(a)"
+          <div
+            v-else
+            class="artifact-card"
+            :class="{ 'artifact-page-card': a.kind === 'page' }"
+            :title="t('chat.open')"
+            @click="openArtifact(a)"
           >
-            {{ t('chat.open') }}
-          </button>
-          <button class="btn-link artifact-reveal" type="button" @click.stop="revealFolder(a.path)">
-            {{ t('chat.reveal') }}
-          </button>
-        </div>
+            <PagePreview v-if="a.kind === 'page'" :path="a.path" :name="a.name" />
+            <img
+              v-if="a.kind === 'image' && previewSrc(a)"
+              :src="previewSrc(a)"
+              :alt="a.name"
+              class="artifact-image"
+            />
+            <audio
+              v-else-if="a.kind === 'audio' && previewSrc(a)"
+              :src="previewSrc(a)"
+              class="artifact-audio"
+              controls
+              @click.stop
+            />
+            <video
+              v-else-if="a.kind === 'video' && previewSrc(a)"
+              :src="previewSrc(a)"
+              class="artifact-video"
+              controls
+              @click.stop
+            />
+            <span v-else class="artifact-icon" aria-hidden="true">📄</span>
+            <span class="artifact-name">{{ a.name }}</span>
+            <button
+              v-if="a.kind === 'page'"
+              class="btn-link artifact-reveal"
+              type="button"
+              :data-testid="`artifact-open-${ai}`"
+              @click.stop="openArtifact(a)"
+            >
+              {{ t('chat.open') }}
+            </button>
+            <button
+              class="btn-link artifact-reveal"
+              type="button"
+              @click.stop="revealFolder(a.path)"
+            >
+              {{ t('chat.reveal') }}
+            </button>
+          </div>
+        </template>
       </div>
     </div>
 
