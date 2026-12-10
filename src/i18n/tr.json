@@ -296,7 +296,8 @@
       "broken": "{page}, var olmayan veya denetlenemeyen {target} dosyasına bağlantı veriyor.",
       "remote": "{file} klasörün dışından bir şey yükleyecekti: {found}",
       "unsealed": "Bir sayfa dışarıdan yüklemeye karşı kilitlenemedi.",
-      "scriptOff": "{files} içinde betik bulundu. Bir site betik kapalı olarak açılır; betikle yapılan hiçbir şey çalışmaz. Bu sohbette betiksiz yapılmasını iste.",
+      "script": "Bu sitede betik var ({files}). Denetim bağlantıları ve bir sayfanın yüklediklerini okur, betiğin ne yaptığını okumaz.",
+      "modules": "{files} içinde betik modül olarak isteniyor. Tarayıcı bir klasörden modül yüklemez; betik çalışmayabilir. Bu sohbette düz betik olarak yazılmasını iste.",
       "more": "ve {count} tane daha",
       "fixHint": "Bu sohbette düzeltilmesini iste. Site sonra buradan açılır."
     },

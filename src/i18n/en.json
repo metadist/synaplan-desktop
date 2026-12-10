@@ -296,7 +296,8 @@
       "broken": "{page} links to {target}, which is not there or cannot be checked.",
       "remote": "{file} would load from outside the folder: {found}",
       "unsealed": "A page could not be locked against loading from outside.",
-      "scriptOff": "Found script in {files}. A site opens with script turned off, so whatever is built with it does nothing. Ask in this chat to do it without script.",
+      "script": "This site holds script ({files}). The check reads links and what a page loads, not what script does.",
+      "modules": "Script is asked for as a module in {files}. A browser loads no module from a folder, so it may not run. Ask in this chat to write it as plain script.",
       "more": "and {count} more",
       "fixHint": "Ask in this chat to fix it. The site then opens from here."
     },

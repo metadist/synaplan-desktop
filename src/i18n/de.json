@@ -296,7 +296,8 @@
       "broken": "{page} verweist auf {target}, das fehlt oder sich nicht prüfen lässt.",
       "remote": "{file} würde etwas von außerhalb des Ordners laden: {found}",
       "unsealed": "Eine Seite konnte nicht gegen das Laden von außen gesperrt werden.",
-      "scriptOff": "Skript gefunden in {files}. Eine Website wird mit abgeschaltetem Skript geöffnet, also tut nichts, was damit gebaut ist. Bitte in diesem Chat darum, es ohne Skript zu lösen.",
+      "script": "Diese Website enthält Skript ({files}). Die Prüfung liest Links und was eine Seite lädt, nicht was das Skript tut.",
+      "modules": "In {files} wird Skript als Modul geladen. Ein Browser lädt kein Modul aus einem Ordner, es läuft dann womöglich nicht. Bitte in diesem Chat darum, es als einfaches Skript zu schreiben.",
       "more": "und {count} weitere",
       "fixHint": "Bitte in diesem Chat darum, das zu beheben. Danach lässt sich die Website hier öffnen."
     },

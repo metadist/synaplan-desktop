@@ -326,6 +326,7 @@
       broken,
       remote,
       script: site.script || [],
+      modules: site.modules || [],
       sealed: true,
     }
   }

@@ -27,11 +27,27 @@ pub const INDEX: &str = "index.html";
 /// How often the model is sent back to fix what the check found.
 pub const MAX_FIX_ROUNDS: usize = 2;
 
-/// The policy every page of a site carries. Opened from `file://` in
+/// The policy a page without script carries. Opened from `file://` in
 /// Chromium, Firefox and WebKit it lets the site's own style sheet and
 /// pictures load, runs no script, and refuses a request to any other address.
 pub const POLICY: &str = "default-src 'none'; style-src 'self' 'unsafe-inline'; \
 script-src 'none'; img-src 'self' data:; font-src 'self' data:; \
+media-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'; \
+object-src 'none'; frame-src 'none'";
+
+/// The policy a page that holds script carries. It is the same line with one
+/// difference: the page's own script runs, written in the page or in a file
+/// of the site. Script from an address and `eval` stay refused, and so do the
+/// ordinary ways of script to a server: a request, a socket, a picture, a
+/// style sheet, a frame or a form it sets up.
+///
+/// It is no wall around script. No line a page carries keeps script from
+/// sending the browser to another address, and each browser leaves a way of
+/// its own open (see "A site may run its own script" in `02_contracts.md`).
+/// So a page gets this line only when it holds script, and the card of the
+/// site says that it does.
+pub const POLICY_WITH_SCRIPT: &str = "default-src 'none'; style-src 'self' 'unsafe-inline'; \
+script-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; \
 media-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'; \
 object-src 'none'; frame-src 'none'";
 
@@ -85,9 +101,14 @@ pub struct SiteReport {
     pub pages: Vec<SitePage>,
     pub broken: Vec<BrokenLink>,
     pub remote: Vec<RemoteUse>,
-    /// The files that hold script. A site is opened with script turned off,
-    /// so it does nothing there. It does not keep a site shut.
+    /// The files that hold script: a `<script>` element, an `on…` attribute
+    /// or a `javascript:` address. What the script does is not read. A page
+    /// on this list carries the line that runs its script; the card names it.
     pub script: Vec<String>,
+    /// The files that ask for script as a module. A browser loads no module
+    /// from a folder, so that script would do nothing. The model is asked to
+    /// write it as plain script; it does not keep a site shut.
+    pub modules: Vec<String>,
     /// Every page carries the app's policy line before anything else.
     pub sealed: bool,
 }
@@ -104,7 +125,7 @@ impl SiteReport {
         let nothing_to_fix = self.index.is_some()
             && self.broken.is_empty()
             && self.remote.is_empty()
-            && self.script.is_empty();
+            && self.modules.is_empty();
         if nothing_to_fix {
             return None;
         }
@@ -134,11 +155,12 @@ style sheet, script, picture or frame. Draw pictures as inline SVG.\n",
                 remote.file, remote.found
             ));
         }
-        for file in &self.script {
+        for file in &self.modules {
             text.push_str(&format!(
-                "- {file} holds script (a <script> element, an on… attribute or a javascript: \
-address). A site is opened with script turned off, so it does nothing. Remove it, and do \
-menus, tabs and effects with HTML and CSS.\n"
+                "- {file} asks for script as a module (<script type=\"module\">). The site is \
+opened from its folder, and a browser loads no module from a folder, so that script does \
+nothing. Write it as plain script: <script src=\"…\"></script> without a type, and no \
+import or export in the file.\n"
             ));
         }
         Some(text)
@@ -274,10 +296,16 @@ pages is the file name alone (about.html): no absolute path, no folder, no addre
 - The site is offline. Nothing loads from an address: no remote font, style sheet, \
 script, picture, video, frame or map. Draw every picture as inline SVG and use system \
 fonts.\n\
-- No script at all: the site is opened with script turned off. No <script>, no on… \
-attribute, no javascript: address. Menus, tabs and effects are HTML and CSS (details and \
-summary, :hover, :focus-within, :target). No form that sends data, and no page that sends \
-the browser on by itself.\n\
+- Script is allowed where the site needs it: a menu that opens, a gallery, a filter, a \
+cart, a calculator, a form that answers. Write it as plain script, in the page or in a .js \
+file of this folder that the page names with <script src>. No module (no type=\"module\", \
+no import or export), no eval, and no library from an address: the site is opened from its \
+folder, where a browser loads none of these. Script reaches no server either (fetch and the \
+like are refused), so the data it needs is written into it. What HTML and CSS do alone \
+(details and summary, :hover, :target) needs no script.\n\
+- Every page reads without script: its content and its links are in the HTML, and script \
+adds what the page does. No form that sends data, and no page that sends the browser on \
+by itself.\n\
 - Where the content relies on a source, add a part called \"References\" or \"Sources\" \
 with full https:// addresses as ordinary links (<a href>).\n\
 - Write real content, in the language of the request. No placeholder text.\n\
@@ -295,7 +323,8 @@ contact.html), and one styles.css that every page uses.\n\
 {RULES}\
 End with two sentences: what the site holds and where it is.\n\
 When you stop, the app checks the folder. A missing {INDEX}, a link to a file that does not \
-exist, and anything that would load from outside the folder come back to you to fix.\n",
+exist, script written as a module, and anything that would load from outside the folder \
+come back to you to fix.\n",
         folder = folder.display()
     )
 }
@@ -320,7 +349,8 @@ link in the navigation of every page.\n\
 If the message is not about the website, answer it and change no file.\n\
 End with one or two sentences on what you changed.\n\
 When you stop, the app checks the folder. A missing {INDEX}, a link to a file that does not \
-exist, and anything that would load from outside the folder come back to you to fix.\n",
+exist, script written as a module, and anything that would load from outside the folder \
+come back to you to fix.\n",
         folder = folder.display(),
         files = if files.is_empty() { "none yet" } else { &files },
     )
@@ -839,6 +869,8 @@ struct Scan<'a> {
     remote: BTreeSet<RemoteUse>,
     /// The files that hold script.
     script: BTreeSet<String>,
+    /// The files that ask for script as a module.
+    modules: BTreeSet<String>,
 }
 
 impl Scan<'_> {
@@ -863,6 +895,12 @@ impl Scan<'_> {
     fn note_script(&mut self) {
         if self.script.len() < MAX_FINDINGS {
             self.script.insert(self.file.clone());
+        }
+    }
+
+    fn note_module(&mut self) {
+        if self.modules.len() < MAX_FINDINGS {
+            self.modules.insert(self.file.clone());
         }
     }
 
@@ -967,6 +1005,9 @@ impl Scan<'_> {
             }
             if name == "script" && is_script_type(tag.attr("type")) {
                 self.note_script();
+                if is_module_type(tag.attr("type")) {
+                    self.note_module();
+                }
             }
             if let Some(attribute) = animated_address(&tag) {
                 self.note_remote(format!(
@@ -1044,7 +1085,7 @@ fn local(name: &str) -> &str {
 const EMBEDS: &[&str] = &["foreignobject", "iframe", "object", "embed"];
 
 /// Elements of a drawing that change an attribute of another one over time.
-/// They run with script turned off.
+/// They run on a page that runs no script as well.
 const ANIMATIONS: &[&str] = &[
     "set",
     "animate",
@@ -1096,6 +1137,32 @@ fn is_script_type(kind: Option<&str>) -> bool {
         || kind.ends_with("jscript")
 }
 
+/// Script that a browser loads as a module. From a folder it loads none: a
+/// module is fetched the way a page fetches from a server, and a folder is
+/// none. Tried from `file://`: a module file runs in Firefox, and not in
+/// Chromium or WebKit.
+fn is_module_type(kind: Option<&str>) -> bool {
+    kind.is_some_and(|kind| kind.trim().eq_ignore_ascii_case("module"))
+}
+
+/// Whether a page holds script, by the reading of the check: a `<script>`
+/// element, an `on…` attribute or a `javascript:` address. It decides which
+/// of the two lines the page carries.
+fn holds_script(page: &str) -> bool {
+    let no_files = BTreeSet::new();
+    let mut scan = Scan {
+        root: Path::new(""),
+        files: &no_files,
+        file: String::new(),
+        broken: BTreeSet::new(),
+        remote: BTreeSet::new(),
+        script: BTreeSet::new(),
+        modules: BTreeSet::new(),
+    };
+    scan.markup(page);
+    !scan.script.is_empty()
+}
+
 fn without_css_comments(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -1126,6 +1193,7 @@ pub fn check_site(folder: &Path) -> SiteReport {
         broken: BTreeSet::new(),
         remote: BTreeSet::new(),
         script: BTreeSet::new(),
+        modules: BTreeSet::new(),
     };
     let mut sealed = true;
     for file in files {
@@ -1181,7 +1249,7 @@ send the browser to another address"
             }
             Kind::Markup => scan.drawing(&text),
             Kind::Style => scan.css(&text),
-            // Script runs nowhere in a site; a page that asks for it is named.
+            // What script does is not read; the page that asks for it is named.
             Kind::Script => {}
         }
     }
@@ -1203,6 +1271,7 @@ send the browser to another address"
     report.broken = scan.broken.into_iter().collect();
     report.remote = scan.remote.into_iter().collect();
     report.script = scan.script.into_iter().collect();
+    report.modules = scan.modules.into_iter().collect();
     report.sealed = !report.pages.is_empty() && sealed;
     report
 }
@@ -1214,12 +1283,32 @@ send the browser to another address"
 const EQUIV: &str = "http-equiv";
 
 /// The app's line, as it stands in a page: the character set the file is in,
-/// and the policy. The character set comes first and is the one the file was
+/// and a policy. The character set comes first and is the one the file was
 /// read in, so the browser reads the page as this check did.
-pub fn policy_line() -> String {
+fn line_with(policy: &str) -> String {
     format!(
-        "<meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"{POLICY}\">"
+        "<meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"{policy}\">"
     )
+}
+
+/// The line of a page without script.
+pub fn policy_line() -> String {
+    line_with(POLICY)
+}
+
+/// The line of a page that holds script.
+pub fn policy_line_with_script() -> String {
+    line_with(POLICY_WITH_SCRIPT)
+}
+
+/// The line that fits a page: the one that runs its script when it holds
+/// script, and the one that runs none when it holds none.
+fn line_for(page: &str) -> String {
+    if holds_script(page) {
+        policy_line_with_script()
+    } else {
+        policy_line()
+    }
 }
 
 /// How often `needle` (lower case) stands in `text`, whatever the case there.
@@ -1264,9 +1353,10 @@ fn seal_at(html: &str) -> usize {
     bom
 }
 
-/// The page carries the app's line where it belongs.
+/// The page carries the app's line where it belongs, and it is the line that
+/// fits the page as it is now.
 fn carries_the_line(html: &str) -> bool {
-    html[seal_at(html)..].starts_with(&policy_line())
+    html[seal_at(html)..].starts_with(&line_for(html))
 }
 
 /// Where the lines stand with which a page speaks to the browser as a server
@@ -1287,37 +1377,46 @@ fn is_refresh(equiv: &str) -> bool {
 }
 
 /// The page with the app's line at its top, and no other line that speaks to
-/// the browser as a server would. Sealing a sealed page changes nothing.
+/// the browser as a server would. Sealing a sealed page changes nothing. A
+/// page that gained or lost its script since it was sealed gets the other
+/// line.
 pub fn seal_page(html: &str) -> String {
-    let line = policy_line();
     let at = seal_at(html);
-    let rest = html[at..]
-        .strip_prefix(line.as_str())
+    // A line the app wrote before goes first, whichever of the two it is.
+    let rest = [policy_line(), policy_line_with_script()]
+        .iter()
+        .find_map(|line| html[at..].strip_prefix(line.as_str()))
         .unwrap_or(&html[at..]);
 
-    let mut sealed = String::with_capacity(html.len() + line.len());
-    sealed.push_str(&html[..at]);
-    sealed.push_str(&line);
+    let mut page = String::with_capacity(rest.len());
     let mut last = 0;
     for (start, end) in equiv_spans(rest) {
-        sealed.push_str(&rest[last..start]);
+        page.push_str(&rest[last..start]);
         last = end;
     }
-    sealed.push_str(&rest[last..]);
+    page.push_str(&rest[last..]);
+
+    // The line follows the page as it stands once those lines are out: a
+    // handler on one of them is gone with it.
+    let line = line_for(&page);
+    let mut sealed = String::with_capacity(at + line.len() + page.len());
+    sealed.push_str(&html[..at]);
+    sealed.push_str(&line);
+    sealed.push_str(&page);
     sealed
 }
 
-/// The page carries the app's line at its top, and nothing else in it names
-/// `http-equiv`. The second part is read from the text as it is, not from
-/// the tags this reader finds: a line that this reader missed and a browser
-/// would follow keeps the page unsealed.
+/// The page carries the app's line at its top, the one that fits it, and
+/// nothing else in it names `http-equiv`. The second part is read from the
+/// text as it is, not from the tags this reader finds: a line that this
+/// reader missed and a browser would follow keeps the page unsealed.
 pub fn is_sealed(html: &str) -> bool {
     carries_the_line(html) && count_ci(html, EQUIV) == 1
 }
 
-/// Write the app's policy line into every page of the folder. A page that
-/// carries it already is not written again. Gives the number of pages
-/// written.
+/// Write the app's line into every page of the folder: the one that fits the
+/// page. A page that carries it already is not written again. Gives the
+/// number of pages written.
 pub fn seal_site(folder: &Path) -> std::io::Result<usize> {
     let root = std::fs::canonicalize(folder)?;
     let mut written = 0;
@@ -1349,9 +1448,10 @@ pub fn seal_site(folder: &Path) -> std::io::Result<usize> {
 /// a reload, or a click on a link, loads it. So nothing waits for the check
 /// that a browser must not load:
 ///
-/// - A page goes to disk with the app's line at its top. A page that cannot
-///   be sealed, because something else in it names `http-equiv`, is not
-///   written.
+/// - A page goes to disk with the app's line at its top: the line that runs
+///   its script when it holds script, else the line that runs none. A page
+///   that cannot be sealed, because something else in it names `http-equiv`,
+///   is not written.
 /// - A style sheet, a script file and plain text are written as they are. A
 ///   browser shows them as text when they are opened by themselves, and in a
 ///   page the line of the page decides what they may do.
@@ -1730,13 +1830,9 @@ tps://split.example/x.png">
     }
 
     #[test]
-    fn script_is_named_wherever_it_stands_and_keeps_no_site_shut() {
+    fn script_is_named_wherever_it_stands_and_its_page_carries_the_line_that_runs_it() {
         let dir = good_site();
-        fs::write(
-            dir.path().join("app.js"),
-            "fetch('https://api.example/v1')\n",
-        )
-        .unwrap();
+        fs::write(dir.path().join("app.js"), "document.title = 'Oak'\n").unwrap();
         let write = |name: &str, body: &str| {
             fs::write(dir.path().join(name), page(name, body)).unwrap();
         };
@@ -1750,19 +1846,57 @@ tps://split.example/x.png">
         let report = checked(&dir);
 
         // A block of data is no script. The file of script itself is not
-        // named: nothing can run it once no page asks for it.
+        // named: the page that asks for it is.
         assert_eq!(
             report.script,
             ["about.html", "contact.html", "products.html"]
         );
+        assert!(report.modules.is_empty());
         assert!(report.remote.is_empty());
-        // The browser is told to run none, so it is safe to open. The model
-        // is still asked to take it out: a button that does nothing is a fault.
+        assert!(report.sealed);
+        assert!(report.may_open());
+        // Script is the person's to ask for: none of it goes back to the model.
+        assert_eq!(report.fix_request(dir.path()), None);
+
+        // Each page carries the line that fits it.
+        let on_disk = |name: &str| fs::read_to_string(dir.path().join(name)).unwrap();
+        for name in ["about.html", "contact.html", "products.html"] {
+            assert!(on_disk(name).contains(POLICY_WITH_SCRIPT), "{name}");
+        }
+        assert!(on_disk(INDEX).contains(POLICY));
+        assert!(!on_disk(INDEX).contains(POLICY_WITH_SCRIPT));
+    }
+
+    #[test]
+    fn script_written_as_a_module_goes_back_to_the_model_and_keeps_no_site_shut() {
+        let dir = good_site();
+        fs::write(dir.path().join("app.js"), "export const oak = 1\n").unwrap();
+        let write = |name: &str, body: &str| {
+            fs::write(dir.path().join(name), page(name, body)).unwrap();
+        };
+        write(
+            "about.html",
+            "<script type=\"Module\" src=\"app.js\"></script>",
+        );
+        write(
+            "contact.html",
+            "<script type=\"module\">import { oak } from './app.js'</script>",
+        );
+        write("products.html", "<script src=\"app.js\"></script>");
+        let report = checked(&dir);
+
+        assert_eq!(report.modules, ["about.html", "contact.html"]);
+        // A module is script as well: its page is named with the others.
+        assert_eq!(
+            report.script,
+            ["about.html", "contact.html", "products.html"]
+        );
         assert!(report.may_open());
         let fix = report.fix_request(dir.path()).unwrap();
-        assert!(fix.contains("about.html holds script"));
-        assert!(fix.contains("opened with script turned off"));
-        assert!(POLICY.contains("script-src 'none'"));
+        assert!(fix.contains("about.html asks for script as a module"));
+        assert!(fix.contains("contact.html asks for script as a module"));
+        assert!(fix.contains("Write it as plain script"));
+        assert!(!fix.contains("products.html"));
     }
 
     #[test]
@@ -2003,7 +2137,7 @@ tps://split.example/x.png">
         // inside a title or a comment is text to a browser, and a line
         // written after it would be text too.
         for html in [
-            "<title><head></title><script>early()</script>",
+            "<title><head></title><p>early</p>",
             "<!-- <head> --><html><head><title>x</title>",
             "<textarea><html><head></textarea>",
             "<HTML><HEAD data-x=\"a>b\"><TITLE>x</TITLE>",
@@ -2037,8 +2171,8 @@ tps://split.example/x.png">
             // (tried in Chromium, Firefox and WebKit, where the line after
             // that `>` is the policy of the page).
             (
-                "<!DOCTYPE html SYSTEM 'x>y'><html><script>go()</script>",
-                format!("<!DOCTYPE html SYSTEM 'x>{line}y'><html><script>go()</script>"),
+                "<!DOCTYPE html SYSTEM 'x>y'><html><p>go</p>",
+                format!("<!DOCTYPE html SYSTEM 'x>{line}y'><html><p>go</p>"),
             ),
             (
                 "<!DOCTYPE html PUBLIC \"a>b\" 'c'><p>x</p>",
@@ -2065,6 +2199,86 @@ tps://split.example/x.png">
             assert!(is_sealed(&sealed));
             assert_eq!(seal_page(&sealed), sealed);
         }
+    }
+
+    #[test]
+    fn a_page_carries_the_line_that_fits_it() {
+        let plain = policy_line();
+        let scripted = policy_line_with_script();
+        assert!(POLICY.contains("script-src 'none'"));
+        // Nothing but the script of the site itself differs between the two.
+        assert_eq!(
+            POLICY_WITH_SCRIPT.replace("script-src 'self' 'unsafe-inline'", "script-src 'none'"),
+            POLICY
+        );
+        assert_ne!(plain, scripted);
+
+        // Script in each of its forms asks for the line that runs it.
+        for body in [
+            "<script>go()</script>",
+            "<script src=\"app.js\"></script>",
+            "<button onclick=\"go()\">go</button>",
+            "<a href=\"javascript:go()\">go</a>",
+            "<svg><script>go()</script></svg>",
+        ] {
+            let html = format!("<!doctype html><html><body>{body}</body></html>");
+            let sealed = seal_page(&html);
+            assert_eq!(
+                sealed,
+                format!("<!doctype html>{scripted}<html><body>{body}</body></html>"),
+                "{body}"
+            );
+            assert!(is_sealed(&sealed), "{body}");
+            assert_eq!(seal_page(&sealed), sealed, "{body}");
+        }
+        // A block of data and a word in the text are no script.
+        for body in [
+            "<script type=\"application/ld+json\">{\"@context\": \"https://schema.org\"}</script>",
+            "<p>onclick and javascript: are words here</p>",
+        ] {
+            let html = format!("<!doctype html><html><body>{body}</body></html>");
+            let sealed = seal_page(&html);
+            assert_eq!(
+                sealed,
+                format!("<!doctype html>{plain}<html><body>{body}</body></html>"),
+                "{body}"
+            );
+            assert!(is_sealed(&sealed), "{body}");
+        }
+        // A handler on a line the seal takes out is gone with that line.
+        let sealed = seal_page(
+            "<!doctype html><meta http-equiv=\"X-UA-Compatible\" content=\"IE=edge\" \
+onload=\"go()\"><p>x</p>",
+        );
+        assert_eq!(sealed, format!("<!doctype html>{plain}<p>x</p>"));
+        assert!(is_sealed(&sealed));
+    }
+
+    #[test]
+    fn a_page_that_gains_or_loses_script_gets_the_other_line() {
+        let plain = policy_line();
+        let scripted = policy_line_with_script();
+        let quiet = format!("<!doctype html>{plain}<html><body><p>Oak</p></body></html>");
+        assert!(is_sealed(&quiet));
+
+        // Script came into a page that carries the line without script: the
+        // page is not sealed any more, and sealing gives it the other line
+        // and leaves nothing of the first.
+        let gained = quiet.replace("<p>Oak</p>", "<p>Oak</p><script>go()</script>");
+        assert!(!is_sealed(&gained));
+        let sealed = seal_page(&gained);
+        assert_eq!(
+            sealed,
+            format!(
+                "<!doctype html>{scripted}<html><body><p>Oak</p><script>go()</script></body></html>"
+            )
+        );
+        assert!(is_sealed(&sealed));
+
+        // And back: a page that lost its script runs none again.
+        let lost = sealed.replace("<script>go()</script>", "");
+        assert!(!is_sealed(&lost));
+        assert_eq!(seal_page(&lost), quiet);
     }
 
     #[test]
@@ -2172,7 +2386,8 @@ tps://split.example/x.png">
         ] {
             let fit = for_disk(name, raw).unwrap();
             assert!(is_sealed(&fit), "{name}");
-            assert!(fit.starts_with(&format!("<!doctype html>{}", policy_line())));
+            // It holds script, so its line is the one that runs script.
+            assert!(fit.starts_with(&format!("<!doctype html>{}", policy_line_with_script())));
             assert!(!fit.contains("default-src *"));
             // What the line makes the browser refuse is left for the check to name.
             assert!(fit.contains("tracker.example"));
@@ -2580,8 +2795,12 @@ xmlns:onward=\"https://example.org/ns\"><circle r=\"4\"/></svg>",
             "same navigation",
             "inline SVG",
             "References",
+            "Script is allowed where the site needs it",
+            "No module",
+            "Every page reads without script",
             "No form that sends data",
             "the app checks the folder",
+            "script written as a module",
         ] {
             assert!(text.contains(part), "missing: {part}");
         }
@@ -2604,6 +2823,7 @@ xmlns:onward=\"https://example.org/ns\"><circle r=\"4\"/></svg>",
             "read each file you change",
             "same navigation",
             "inline SVG",
+            "Script is allowed where the site needs it",
             "If the message is not about the website, answer it and change no file.",
             "the app checks the folder",
         ] {
@@ -2708,6 +2928,7 @@ xmlns:onward=\"https://example.org/ns\"><circle r=\"4\"/></svg>",
                 found: "url(): https://x".into(),
             }],
             script: vec!["a.html".into()],
+            modules: vec!["b.html".into()],
             sealed: true,
         };
         assert_eq!(
@@ -2719,6 +2940,7 @@ xmlns:onward=\"https://example.org/ns\"><circle r=\"4\"/></svg>",
                 "broken": [{ "page": "a.html", "target": "b.html" }],
                 "remote": [{ "file": "a.css", "found": "url(): https://x" }],
                 "script": ["a.html"],
+                "modules": ["b.html"],
                 "sealed": true
             })
         );
