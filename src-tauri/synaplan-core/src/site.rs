@@ -102,8 +102,9 @@ pub struct SiteReport {
     pub broken: Vec<BrokenLink>,
     pub remote: Vec<RemoteUse>,
     /// The files that hold script: a `<script>` element, an `on…` attribute
-    /// or a `javascript:` address. What the script does is not read. A page
-    /// on this list carries the line that runs its script; the card names it.
+    /// or a `javascript:` address. What the script does is not read. Once the
+    /// site is sealed, a page on this list carries the line that runs its
+    /// script; the card names it.
     pub script: Vec<String>,
     /// The files that ask for script as a module. A browser loads no module
     /// from a folder, so that script would do nothing. The model is asked to
@@ -1596,10 +1597,16 @@ fn seal_at(html: &str) -> usize {
     bom
 }
 
-/// The page carries the app's line where it belongs, and it is the line that
-/// fits the page as it is now.
+/// The page carries one of the app's two lines where it belongs. Either one
+/// keeps a page inside its folder: under the line without script a page runs
+/// none, and under the line with script it runs its own. Which of the two
+/// fits the page is the seal's to settle ([`seal_page`]), not a reason to
+/// keep a site shut: a site sealed before script was allowed holds script
+/// under the line without, and it opens. Every way to open a site seals it
+/// first, and that gives each page the line that fits it.
 fn carries_the_line(html: &str) -> bool {
-    without_the_line(html).is_some_and(|(page, line)| line_for(&page) == line)
+    let rest = &html[seal_at(html)..];
+    rest.starts_with(policy_line().as_str()) || rest.starts_with(policy_line_with_script().as_str())
 }
 
 /// A page that carries one of the app's two lines where the seal writes it:
@@ -1664,10 +1671,10 @@ pub fn seal_page(html: &str) -> String {
     sealed
 }
 
-/// The page carries the app's line at its top, the one that fits it, and
-/// nothing else in it names `http-equiv`. The second part is read from the
-/// text as it is, not from the tags this reader finds: a line that this
-/// reader missed and a browser would follow keeps the page unsealed.
+/// The page carries one of the app's two lines at its top, and nothing else
+/// in it names `http-equiv`. The second part is read from the text as it is,
+/// not from the tags this reader finds: a line that this reader missed and a
+/// browser would follow keeps the page unsealed.
 pub fn is_sealed(html: &str) -> bool {
     carries_the_line(html) && count_ci(html, EQUIV) == 1
 }
@@ -2704,6 +2711,35 @@ onload=\"go()\"><p>x</p>",
     }
 
     #[test]
+    fn a_site_sealed_before_script_was_allowed_opens_and_gets_its_line_then() {
+        let dir = good_site();
+        let about = dir.path().join("about.html");
+        // As the app sealed it then: script under the line that runs none.
+        assert_eq!(seal_site(dir.path()).unwrap(), 4);
+        let old = format!(
+            "<!doctype html>{}<html><body><script>go()</script></body></html>",
+            policy_line()
+        );
+        fs::write(&about, &old).unwrap();
+
+        // The card reads the site and changes nothing. The site may open.
+        let report = check_site(dir.path());
+        assert!(report.sealed);
+        assert!(report.may_open());
+        assert_eq!(report.script, ["about.html"]);
+        assert_eq!(fs::read_to_string(&about).unwrap(), old);
+
+        // Opening seals first, and the page gets the line that runs its script.
+        let report = seal_and_check(dir.path());
+        assert!(report.may_open());
+        assert_eq!(report.script, ["about.html"]);
+        assert_eq!(
+            fs::read_to_string(&about).unwrap(),
+            old.replace(&policy_line(), &policy_line_with_script())
+        );
+    }
+
+    #[test]
     fn a_page_is_on_the_list_exactly_when_its_line_is_the_one_with_script() {
         let dir = good_site();
         // A block of data that opens in the doctype and ends right behind it.
@@ -2755,11 +2791,11 @@ onload=\"go()\"><p>x</p>",
         let quiet = format!("<!doctype html>{plain}<html><body><p>Oak</p></body></html>");
         assert!(is_sealed(&quiet));
 
-        // Script came into a page that carries the line without script: the
-        // page is not sealed any more, and sealing gives it the other line
-        // and leaves nothing of the first.
+        // Script came into a page that carries the line without script. That
+        // line runs none of it, so the page is still sealed. Sealing gives it
+        // the other line and leaves nothing of the first.
         let gained = quiet.replace("<p>Oak</p>", "<p>Oak</p><script>go()</script>");
-        assert!(!is_sealed(&gained));
+        assert!(is_sealed(&gained));
         let sealed = seal_page(&gained);
         assert_eq!(
             sealed,
@@ -2771,7 +2807,7 @@ onload=\"go()\"><p>x</p>",
 
         // And back: a page that lost its script runs none again.
         let lost = sealed.replace("<script>go()</script>", "");
-        assert!(!is_sealed(&lost));
+        assert!(is_sealed(&lost));
         assert_eq!(seal_page(&lost), quiet);
     }
 

@@ -532,9 +532,13 @@ said under the seal ("The line of a page with script").
      `script`) carries the same line with `script-src 'self'
      'unsafe-inline'` in place of `script-src 'none'`
      (`POLICY_WITH_SCRIPT`). Which of the two a page carries follows the
-     page as it is (`line_for`): a page that gained or lost its script is
-     no longer sealed, and sealing gives it the other line. A page without
-     script keeps everything said above.
+     page as it is (`line_for`): a page that gained or lost its script
+     keeps its line until it is sealed again, and sealing gives it the
+     other line. Either line keeps a page inside its folder, so such a page
+     still counts as sealed. A site that was sealed before script was
+     allowed holds script under the line without: it opens from its card,
+     and opening seals it first, as every way to open a site does. A page
+     without script keeps everything said above.
 
      The line with script was tried with the same control, from `file://`
      in Chromium, Firefox and WebKit. The page's own script runs in all
