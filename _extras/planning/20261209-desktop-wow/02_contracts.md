@@ -369,8 +369,12 @@ too, and prose names "Node.js" without meaning a file.
   further pages, one `styles.css`, the same navigation on every page,
   relative links only between the pages, a "References" or "Sources" part
   with full `https://` links where the content relies on a source, inline
-  SVG for every picture, no remote resource of any kind, and no script:
-  menus, tabs and effects are HTML and CSS.
+  SVG for every picture, and no remote resource of any kind. Script is
+  allowed where the site needs it (a menu that opens, a gallery, a cart, a
+  form that answers), as plain script in the page or in a `.js` file of the
+  folder: no module, no `eval`, no library from an address, and the data it
+  needs written into it. Every page reads without script: content and links
+  are in the HTML.
 
 ```rust
 pub struct SiteReport {
@@ -380,6 +384,7 @@ pub struct SiteReport {
     pub broken: Vec<BrokenLink>,    // page, target
     pub remote: Vec<RemoteUse>,     // file, what was found: anything that would load from outside the folder
     pub script: Vec<String>,        // the files that hold script; it keeps no site shut
+    pub modules: Vec<String>,       // the files that ask for script as a module; it keeps no site shut
     pub sealed: bool,               // every page carries the app's policy line, at its top
 }
 
@@ -391,9 +396,11 @@ impl SiteReport {
 }
 ```
 
-**A site is offline and runs no script.** A page loads nothing from outside
-its folder and sends the browser nowhere by itself. Two things hold that,
-and the second does not rely on the first being complete.
+**A site is offline, and a page runs script only when it holds some.** A
+page loads nothing from outside its folder, and a page without script sends
+the browser nowhere by itself. Two things hold that, and the second does
+not rely on the first being complete. What a page with script may do is
+said under the seal ("The line of a page with script").
 
 1. **The scan.** `check_site` reads every `.html`, `.css` and `.svg` file
    in the folder, not only two attributes. `remote` lists:
@@ -414,13 +421,73 @@ and the second does not rely on the first being complete.
    An `<a href="https://…">` is not on the list. It loads nothing. The person
    follows it, and the references are made of such links.
 
-   **Script is named, not searched.** A `<script>` element, an `on…`
-   attribute and a `javascript:` address put the file on `script`. What the
-   script says is not read: no reading of it can tell where it would send
-   the browser (`location.replace('https:' + '/' + '/…')`), so a site is
-   opened with script turned off instead. `script` keeps no site shut. The
-   model is asked to take it out in the fix rounds, and the card says where
-   it is and that it does nothing.
+   **Script is named, not read.** A `<script>` element, an `on…` attribute
+   and a `javascript:` address put the file on `script`. A `<script>` counts
+   under every type a browser runs: none, a module, and each script type of
+   the HTML standard, the old ones included (`text/javascript1.5` and
+   `text/livescript` run in Chromium, Firefox and WebKit). A type with a
+   parameter (`text/javascript; charset=utf-8`) runs in none of them and is
+   a block of data, like `application/ld+json`. What the script
+   says is not read: no reading of it can tell where it would send the
+   browser (`location.replace('https:' + '/' + '/…')`). Script is the
+   person's to ask for, so `script` keeps no site shut and nothing of it
+   goes back to the model. A page on the list carries the line that runs
+   its script, and the card says that the site holds script.
+
+   **Text hides nothing from the reader.** What stands in a `<textarea>`, a
+   `<title>`, a `<style>`, a `<noscript>`, an `<iframe>`, an `<xmp>` or a
+   `<script>` is text to a browser in a page and markup in a drawing, and a
+   `CDATA` stretch is the other way round. The reader of the check does not
+   know which place it is in, so it reads both ways. All of a page is read
+   as markup, so a tag written into a text area is named, though a browser
+   takes it for text. And whatever opens inside such text is followed no
+   further than the end of that text, where a browser ends it (`</title`
+   and then a space, a `/` or a `>`): a comment, a tag with its quotes and
+   the text of a script all stop there, and the reader goes on behind it.
+   So `<textarea><!--</textarea><script>…` and
+   `<title><a title="</title><script>…` name their script, as does script
+   inside a drawing's `<style>`. The same holds for a declaration (`<!…`,
+   `<?…`, a doctype), which ends at its first `>` inside a quote too, and
+   for an end tag, which is read like a tag: `<!x <a title="> <script>…`
+   and `</a x <!-- > <script>…` name their script. A tag name is all that
+   stands before a space, a `/` or a `>`, so `<a"title="x><script>…` opens
+   no quote. All three browsers run each of these. The reader reads a page
+   once: the end of each kind of text is looked for one time, however many
+   tags open it.
+
+   **A page that reads two ways is taken to hold script.** Where nothing is
+   cut at the end of a text, every reading of the page gives the same tags,
+   and the reader names more than a browser follows and never less. Where
+   something is cut, there are two readings from there on: the text was
+   text and the thing ended with it, or it was none and the thing went on
+   (`<textarea><style></textarea><button title="</style>" onclick="…">`:
+   the `<style>` is text of the text area, and the button is whole). The
+   reader follows the first. Of the second it keeps the name and the
+   attributes of a tag that was cut, read to the tag's own end, so its
+   handler and its addresses are named. The text of a script is not read,
+   and where it holds a `<` it reads two ways as well: in a drawing it is
+   markup (`<svg><script type="application/ld+json"><img onerror="…">` runs
+   its handler in all three browsers), and after `<!--<script>` a browser
+   ends it at a later `</script>`. No reading follows both to the end of a
+   page in one pass, so such a page goes on `script` and carries the line
+   that runs script: whichever way a browser reads it, script that is there
+   runs. The cost: a block of data with a `<` in it puts its page on
+   `script`. A style sheet written into other text is read no further than
+   that text, so what follows a text area is no part of a sheet written
+   into it, and a `<style>` behind the text area holds a sheet of its own.
+
+   **One text for the seal and for the check.** The line is chosen from
+   the page without the app's line and with what stands before it (a
+   doctype counts: `<!DOCTYPE html SYSTEM '<script>'>` names script). The
+   check of the seal and the check of the site read that same text, so a
+   page is on `script` exactly when its line is the one that runs script.
+
+   **A module goes back to the model.** `<script type="module">` puts the
+   file on `modules`. A browser fetches a module the way a page fetches from
+   a server, and a folder is none: opened from `file://`, a module file runs
+   in Firefox and not in Chromium or WebKit. The model is asked to write it
+   as plain script in the fix rounds. `modules` keeps no site shut, and the
+   card says where it is.
 
    **A page leads only to files the check covers.** A link between pages,
    and anything a page loads from the folder, must be a file the scan reads
@@ -461,6 +528,46 @@ and the second does not rely on the first being complete.
      on a page can send the browser on. `connect-src`, `form-action`,
      `base-uri`, `object-src` and `frame-src` refuse the rest, and the
      page's own style sheet, pictures, fonts and sound still load.
+   - **The line of a page with script.** A page that holds script (it is on
+     `script`) carries the same line with `script-src 'self'
+     'unsafe-inline'` in place of `script-src 'none'`
+     (`POLICY_WITH_SCRIPT`). Which of the two a page carries follows the
+     page as it is (`line_for`): a page that gained or lost its script
+     keeps its line until it is sealed again, and sealing gives it the
+     other line. Either line keeps a page inside its folder, so such a page
+     still counts as sealed. A site that was sealed before script was
+     allowed holds script under the line without: it opens from its card,
+     and opening seals it first, as every way to open a site does. A page
+     without script keeps everything said above.
+
+     The line with script was tried with the same control, from `file://`
+     in Chromium, Firefox and WebKit. The page's own script runs in all
+     three: in the page, from a file of the folder, in a handler and in a
+     `javascript:` link. `eval` is refused. The counting server gets
+     nothing from a request (`fetch`, XHR, a beacon), a socket, an event
+     source, a picture, a style sheet, a script file or a module from an
+     address, a frame, a form, a prefetch or a preload.
+
+     It is no wall around script. Not refused, by this line or by any other
+     a page can carry:
+     - Script sends the browser to another address (`location`,
+       `window.open`, a click it makes on a link). All three browsers go.
+       The page it lands on is outside the folder and outside the line.
+     - Firefox starts a worker from a file of the folder, and the line of
+       the page does not hold the worker: its request arrives. `worker-src
+       'none'` and `child-src 'none'` change nothing from `file://`.
+       Chromium and WebKit start no worker from a folder.
+     - Chromium and WebKit let a peer connection (WebRTC) send to the
+       address it is given. `webrtc 'block'` in the line changes nothing.
+     - WebKit opens a connection for a `preconnect` that script adds, and
+       sends nothing on it.
+
+     So a site with script loads nothing from outside, and the usual ways
+     of sending are shut, but script that means to get out can. That is why
+     a page gets this line only when it holds script, why the card says
+     that the site holds script and that the check does not read what
+     script does, and why the window of the app never runs it (the preview
+     stays a drawing without script).
    - **`sealed`.** A page is sealed when it carries exactly this line at
      that place and the text `http-equiv` stands nowhere else in the file
      (`is_sealed`). The count is of the text, not of what a reader makes of
@@ -481,8 +588,8 @@ and the second does not rely on the first being complete.
 **One gate.** `may_open` is the only rule, and three places ask it:
 
 - After the model stops, `check_site` runs and seals. With a missing index,
-  a broken link, a remote use or script the model gets the list and one
-  more round, at most twice (`MAX_FIX_ROUNDS`). The check is a step of the
+  a broken link, a remote use or script written as a module the model gets
+  the list and one more round, at most twice (`MAX_FIX_ROUNDS`). The check is a step of the
   turn (`check_site`, "Checking the website").
 - `turn://site` carries the report. The window opens `index` in the browser
   by itself only when `may_open` holds and the setting is on.
@@ -519,8 +626,9 @@ As built:
 | Opening by itself | The window calls `open_site` on `turn://site` when `mayOpen` holds, the turn is still the one on screen, and the setting says so. `UiPrefs.sitesStayClosed` (Settings, "Open a finished website in the browser", on by default) turns it off; the card's button stays |
 | The preview | A static drawing of the first page in a frame without script, filtered by the window (`staticPagePreview`) like every other page preview. The app writes at most 1.5 MB of it (`MAX_PREVIEW_BYTES`, counted before each style sheet is written in); a larger one is no preview, and the site still opens from the button |
 | Limits of the scan | At most 400 files, 6 folders deep, 2 MB a file, 50 findings of each kind. A file too large to read, or not UTF-8 text, keeps the site shut and is named. A file past the number or the depth is not read, and no page may lead to it |
-| Where the seal is | On every page (`.html`, `.htm`). A drawing has no place for the line: it is read by the scan, shown with `<img>` only, and never linked |
-| Script on the card | `SiteView.script` lists the files. The card says "Found script in … A site opens with script turned off …" (`chat.site.scriptOff`) and Open stays on |
+| Where the seal is | On every page (`.html`, `.htm`): the line without script, or the line with script when the page holds some. A drawing has no place for the line: it is read by the scan, shown with `<img>` only, and never linked |
+| Script on the card | `SiteView.script` lists the files that hold script. The card says "This site holds script (…). The check reads links and what a page loads, not what script does." (`chat.site.script`). `SiteView.modules` lists the files that ask for a module: "Script is asked for as a module in … A browser loads no module from a folder, so it may not run. …" (`chat.site.modules`). Open stays on in both cases |
+| Script in the window | None of a site, ever. The preview is filtered (`staticPagePreview`) and stands in a frame that runs no script; a site's script runs only in the browser the person opens it in |
 | The consent dialog | `ExecutionConsentDialog.vue`, as before in looks and answers. `ChatView.send` shows it only after `isSiteTurn` said the message is no site turn; a second send waits while that is read |
 
 ## 7. W5 — the project's purpose

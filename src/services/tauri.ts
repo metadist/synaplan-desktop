@@ -367,10 +367,16 @@ export interface SiteView {
   broken: SiteBrokenLink[]
   remote: SiteRemoteUse[]
   /**
-   * The files that hold script. A site opens with script turned off, so it
-   * does nothing: this is said on the card, and it keeps no site shut.
+   * The files that hold script. The app does not read what script does: the
+   * card says that the site holds script, and it keeps no site shut.
    */
   script: string[]
+  /**
+   * The files that ask for script as a module. A browser loads no module from
+   * a folder, so that script may not run: the card says so, and it keeps no
+   * site shut.
+   */
+  modules: string[]
   /** Every page carries the app's lock against loading from outside. */
   sealed: boolean
 }

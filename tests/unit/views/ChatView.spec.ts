@@ -958,6 +958,7 @@ describe('ChatView', () => {
       broken: [],
       remote: [],
       script: [],
+      modules: [],
       sealed: true,
       ...over,
     }

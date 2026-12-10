@@ -31,6 +31,7 @@ function site(over: Partial<SiteView> = {}): SiteView {
     broken: [],
     remote: [],
     script: [],
+    modules: [],
     sealed: true,
     ...over,
   }
@@ -131,13 +132,28 @@ describe('SiteCard', () => {
     )
   })
 
-  it('says that script was found and does nothing, without keeping the site shut', async () => {
+  it('says that a site holds script and where, without keeping it shut', async () => {
     vi.mocked(api.readSite).mockResolvedValue(site({ script: ['index.html', 'contact.html'] }))
     const wrapper = await factory()
 
     const note = wrapper.get('[data-testid="site-script"]').text()
     expect(note).toContain('index.html, contact.html')
-    expect(note).toContain('script turned off')
+    expect(note).toContain('holds script')
+    expect(note).toContain('not what script does')
+    expect(wrapper.find('[data-testid="site-modules"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="site-open-0"]').attributes('disabled')).toBeUndefined()
+    expect(wrapper.find('[data-testid="site-blocked"]').exists()).toBe(false)
+  })
+
+  it('says where script is asked for as a module, which may not run, and opens all the same', async () => {
+    vi.mocked(api.readSite).mockResolvedValue(
+      site({ script: ['index.html', 'shop.html'], modules: ['shop.html'] }),
+    )
+    const wrapper = await factory()
+
+    const note = wrapper.get('[data-testid="site-modules"]').text()
+    expect(note).toContain('as a module in shop.html')
+    expect(note).toContain('plain script')
     expect(wrapper.get('[data-testid="site-open-0"]').attributes('disabled')).toBeUndefined()
     expect(wrapper.find('[data-testid="site-blocked"]').exists()).toBe(false)
   })
@@ -146,6 +162,7 @@ describe('SiteCard', () => {
     const wrapper = await factory()
 
     expect(wrapper.find('[data-testid="site-script"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="site-modules"]').exists()).toBe(false)
   })
 
   it('says so when a site has no first page', async () => {

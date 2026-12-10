@@ -296,7 +296,8 @@
       "broken": "{page} enlaza a {target}, que no existe o no se puede comprobar.",
       "remote": "{file} cargaría algo desde fuera de la carpeta: {found}",
       "unsealed": "No se pudo bloquear una página contra la carga desde fuera.",
-      "scriptOff": "Se encontró script en {files}. Un sitio se abre con el script desactivado, así que lo que depende de él no hace nada. Pide en este chat que se haga sin script.",
+      "script": "Este sitio contiene script ({files}). La comprobación lee los enlaces y lo que carga una página, no lo que hace el script.",
+      "modules": "En {files} el script se pide como módulo. Un navegador no carga ningún módulo desde una carpeta, así que puede no ejecutarse. Pide en este chat que se escriba como script simple.",
       "more": "y {count} más",
       "fixHint": "Pide en este chat que lo arregle. Después el sitio se abre desde aquí."
     },

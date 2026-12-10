@@ -1312,3 +1312,57 @@ The same walk against the code before the fix stops at step 2.
 Still open, said plainly: a take that is given up while it is only
 starting comes up after all, as a take of the text the composer holds by
 then. It writes no old text back.
+
+### After the release of the steps: a site may run its own script
+
+The owner's decision of 2026-12-10: the app is a tool for local work, the
+person decides what is built, and a site that cannot hold a menu that
+opens or a cart is limited for no good reason. So script is supported.
+
+What changed:
+
+- **The model may write script.** Plain script, in the page or in a `.js`
+  file of the folder. The rules ask for it only where the site needs it,
+  and for pages that read without it.
+- **Two lines.** A page without script keeps the line it had
+  (`script-src 'none'`). A page that holds script carries the same line
+  with `script-src 'self' 'unsafe-inline'`. Which one follows the page as
+  it is, at every write, at the end of the turn and when the site is
+  opened.
+- **Script goes back to nobody.** It is named on the card ("This site
+  holds script (…). The check reads links and what a page loads, not what
+  script does.") and keeps no site shut.
+- **A module goes back to the model.** A browser loads no module from a
+  folder (tried: Firefox does, Chromium and WebKit do not), so
+  `<script type="module">` is on the fix list and, when it stays, on the
+  card.
+- **The window of the app runs none of it.** The preview is the drawing
+  without script it was.
+
+What it costs, said plainly. The step "A site runs no script" above stands
+as it was found: no reading of script can tell where it sends the browser.
+That is not solved, it is accepted. With the line for script, tried from
+`file://` in Chromium, Firefox and WebKit:
+
+- The page's own script runs, and `eval` is refused.
+- Nothing arrives from a request, a socket, a picture, a style sheet, a
+  script file from an address, a frame, a form or a prefetch.
+- Script can send the browser to another address, in all three.
+- A worker file in Firefox and a peer connection in Chromium and WebKit
+  reach a server, and no line a page carries refuses them.
+
+A site without script is as closed as before. A site with script loads
+nothing from outside, and is no longer proof against script that means to
+get out. The card says which of the two a site is.
+
+Limits:
+
+- Script reaches no server by the ordinary ways, so a site cannot call an
+  interface on the web or load a library from an address. Data is written
+  into the script.
+- No module, no `eval`.
+- A page that is drawn by script alone has an empty preview in the chat,
+  and the check finds no link in what script writes.
+- Not tried against a real model: the workspace of the tests still
+  answers 403 on the gateway. The rules for the model are written, and no
+  run of a model has followed them yet.

@@ -27,11 +27,27 @@ pub const INDEX: &str = "index.html";
 /// How often the model is sent back to fix what the check found.
 pub const MAX_FIX_ROUNDS: usize = 2;
 
-/// The policy every page of a site carries. Opened from `file://` in
+/// The policy a page without script carries. Opened from `file://` in
 /// Chromium, Firefox and WebKit it lets the site's own style sheet and
 /// pictures load, runs no script, and refuses a request to any other address.
 pub const POLICY: &str = "default-src 'none'; style-src 'self' 'unsafe-inline'; \
 script-src 'none'; img-src 'self' data:; font-src 'self' data:; \
+media-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'; \
+object-src 'none'; frame-src 'none'";
+
+/// The policy a page that holds script carries. It is the same line with one
+/// difference: the page's own script runs, written in the page or in a file
+/// of the site. Script from an address and `eval` stay refused, and so do the
+/// ordinary ways of script to a server: a request, a socket, a picture, a
+/// style sheet, a frame or a form it sets up.
+///
+/// It is no wall around script. No line a page carries keeps script from
+/// sending the browser to another address, and each browser leaves a way of
+/// its own open (see "A site may run its own script" in `02_contracts.md`).
+/// So a page gets this line only when it holds script, and the card of the
+/// site says that it does.
+pub const POLICY_WITH_SCRIPT: &str = "default-src 'none'; style-src 'self' 'unsafe-inline'; \
+script-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; \
 media-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'; \
 object-src 'none'; frame-src 'none'";
 
@@ -85,9 +101,15 @@ pub struct SiteReport {
     pub pages: Vec<SitePage>,
     pub broken: Vec<BrokenLink>,
     pub remote: Vec<RemoteUse>,
-    /// The files that hold script. A site is opened with script turned off,
-    /// so it does nothing there. It does not keep a site shut.
+    /// The files that hold script: a `<script>` element, an `on…` attribute
+    /// or a `javascript:` address. What the script does is not read. Once the
+    /// site is sealed, a page on this list carries the line that runs its
+    /// script; the card names it.
     pub script: Vec<String>,
+    /// The files that ask for script as a module. A browser loads no module
+    /// from a folder, so that script would do nothing. The model is asked to
+    /// write it as plain script; it does not keep a site shut.
+    pub modules: Vec<String>,
     /// Every page carries the app's policy line before anything else.
     pub sealed: bool,
 }
@@ -104,7 +126,7 @@ impl SiteReport {
         let nothing_to_fix = self.index.is_some()
             && self.broken.is_empty()
             && self.remote.is_empty()
-            && self.script.is_empty();
+            && self.modules.is_empty();
         if nothing_to_fix {
             return None;
         }
@@ -134,11 +156,12 @@ style sheet, script, picture or frame. Draw pictures as inline SVG.\n",
                 remote.file, remote.found
             ));
         }
-        for file in &self.script {
+        for file in &self.modules {
             text.push_str(&format!(
-                "- {file} holds script (a <script> element, an on… attribute or a javascript: \
-address). A site is opened with script turned off, so it does nothing. Remove it, and do \
-menus, tabs and effects with HTML and CSS.\n"
+                "- {file} asks for script as a module (<script type=\"module\">). The site is \
+opened from its folder, and a browser loads no module from a folder, so that script does \
+nothing. Write it as plain script: <script src=\"…\"></script> without a type, and no \
+import or export in the file.\n"
             ));
         }
         Some(text)
@@ -274,10 +297,16 @@ pages is the file name alone (about.html): no absolute path, no folder, no addre
 - The site is offline. Nothing loads from an address: no remote font, style sheet, \
 script, picture, video, frame or map. Draw every picture as inline SVG and use system \
 fonts.\n\
-- No script at all: the site is opened with script turned off. No <script>, no on… \
-attribute, no javascript: address. Menus, tabs and effects are HTML and CSS (details and \
-summary, :hover, :focus-within, :target). No form that sends data, and no page that sends \
-the browser on by itself.\n\
+- Script is allowed where the site needs it: a menu that opens, a gallery, a filter, a \
+cart, a calculator, a form that answers. Write it as plain script, in the page or in a .js \
+file of this folder that the page names with <script src>. No module (no type=\"module\", \
+no import or export), no eval, and no library from an address: the site is opened from its \
+folder, where a browser loads none of these. Script reaches no server either (fetch and the \
+like are refused), so the data it needs is written into it. What HTML and CSS do alone \
+(details and summary, :hover, :target) needs no script.\n\
+- Every page reads without script: its content and its links are in the HTML, and script \
+adds what the page does. No form that sends data, and no page that sends the browser on \
+by itself.\n\
 - Where the content relies on a source, add a part called \"References\" or \"Sources\" \
 with full https:// addresses as ordinary links (<a href>).\n\
 - Write real content, in the language of the request. No placeholder text.\n\
@@ -295,7 +324,8 @@ contact.html), and one styles.css that every page uses.\n\
 {RULES}\
 End with two sentences: what the site holds and where it is.\n\
 When you stop, the app checks the folder. A missing {INDEX}, a link to a file that does not \
-exist, and anything that would load from outside the folder come back to you to fix.\n",
+exist, script written as a module, and anything that would load from outside the folder \
+come back to you to fix.\n",
         folder = folder.display()
     )
 }
@@ -320,7 +350,8 @@ link in the navigation of every page.\n\
 If the message is not about the website, answer it and change no file.\n\
 End with one or two sentences on what you changed.\n\
 When you stop, the app checks the folder. A missing {INDEX}, a link to a file that does not \
-exist, and anything that would load from outside the folder come back to you to fix.\n",
+exist, script written as a module, and anything that would load from outside the folder \
+come back to you to fix.\n",
         folder = folder.display(),
         files = if files.is_empty() { "none yet" } else { &files },
     )
@@ -336,8 +367,10 @@ struct Tag {
     /// Where the tag stands in the text, from `<` to after `>`.
     start: usize,
     end: usize,
-    /// The text of a `script` or `style` element.
+    /// The text of a `style` element, on the tag that opens it.
     raw: Option<String>,
+    /// Whether the tag ends with its `>`. One that the text ran out on does not.
+    closed: bool,
 }
 
 impl Tag {
@@ -428,21 +461,26 @@ fn decode_entities(value: &str) -> String {
     out
 }
 
-/// Read the tag that opens at `start`. `None` when no tag opens there.
+/// Read the tag that opens at `start`. `None` when no tag opens there: a
+/// tag opens with a letter.
+///
+/// The name is all that stands before a space, a `/` or a `>`, as a browser
+/// reads it: `<a"title="x>` is one tag that ends at that `>`, under a name no
+/// element has, and it opens no quote.
 fn open_tag(doc: &str, start: usize) -> Option<Tag> {
     let bytes = doc.as_bytes();
     let mut at = start + 1;
     let name_start = at;
-    while at < bytes.len()
-        && (bytes[at].is_ascii_alphanumeric() || matches!(bytes[at], b':' | b'-' | b'_'))
+    if !bytes.get(at).is_some_and(u8::is_ascii_alphabetic) {
+        return None;
+    }
+    while at < bytes.len() && !bytes[at].is_ascii_whitespace() && !matches!(bytes[at], b'/' | b'>')
     {
         at += 1;
     }
-    if at == name_start || !bytes[name_start].is_ascii_alphabetic() {
-        return None;
-    }
     let name = doc[name_start..at].to_ascii_lowercase();
     let mut attrs = Vec::new();
+    let mut closed = false;
     loop {
         while at < bytes.len() && (bytes[at].is_ascii_whitespace() || bytes[at] == b'/') {
             at += 1;
@@ -452,6 +490,7 @@ fn open_tag(doc: &str, start: usize) -> Option<Tag> {
         }
         if bytes[at] == b'>' {
             at += 1;
+            closed = true;
             break;
         }
         let key_start = at;
@@ -500,58 +539,251 @@ fn open_tag(doc: &str, start: usize) -> Option<Tag> {
         start,
         end: at,
         raw: None,
+        closed,
     })
 }
 
 /// Where the comment ends whose text starts at `body`, the way a browser ends
 /// it: `<!-->` and `<!--->` are whole comments, and `--!>` ends one as `-->`
 /// does. A reader that waited for `-->` would take what follows for comment
-/// while the browser draws it.
-fn comment_end(doc: &str, body: usize) -> usize {
+/// while the browser draws it. `None` where the comment does not end.
+fn comment_end(doc: &str, body: usize) -> Option<usize> {
     let rest = &doc[body..];
     if rest.starts_with('>') {
-        return body + 1;
+        return Some(body + 1);
     }
     if rest.starts_with("->") {
-        return body + 2;
+        return Some(body + 2);
     }
     let plain = rest.find("-->").map(|at| at + 3);
-    let bang = rest.find("--!>").map(|at| at + 4);
-    match (plain, bang) {
-        (Some(a), Some(b)) => body + a.min(b),
-        (Some(end), None) | (None, Some(end)) => body + end,
-        (None, None) => doc.len(),
+    // `--!>` counts where it stands before that end, and is looked for there.
+    let before = &rest[..plain.unwrap_or(rest.len())];
+    let end = before.find("--!>").map(|at| at + 4).or(plain);
+    end.map(|end| body + end)
+}
+
+/// Elements whose content a browser reads as text in a plain page: a `<!--`
+/// or a `<style>` written into one opens nothing there, and a quote that
+/// opens in one is no quote. In a drawing the same names are ordinary
+/// elements, and what they hold is markup.
+const TEXT_HOLDERS: &[&str] = &[
+    "script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript",
+];
+
+/// What opens a stretch of text in a drawing, and what closes it. In a plain
+/// page the same letters are a declaration, see `DECLARATION`.
+const CDATA: &str = "<![CDATA[";
+const CDATA_END: &str = "]]>";
+
+/// The kind of stretch that `<!…`, `<?…` and `</` before anything but a
+/// letter open: a doctype, or what a browser takes for a comment. It ends
+/// with the first `>`, inside a quote too.
+const DECLARATION: &str = ">";
+
+/// The kind of stretch an end tag is, from its name to its `>`. It is read
+/// like a tag, quotes and all, and a browser takes nothing in it for markup.
+const END_TAG: &str = "</";
+
+/// Whether a declaration opens at the `<` that `rest` starts with.
+fn opens_declaration(rest: &str) -> bool {
+    let bytes = rest.as_bytes();
+    match bytes.get(1) {
+        Some(b'!' | b'?') => true,
+        Some(b'/') => !bytes.get(2).is_some_and(u8::is_ascii_alphabetic),
+        _ => false,
     }
 }
 
-/// Every opening tag of a document, in order. Comments are skipped, and so is
-/// the text of a `script` or `style` element, which the tag carries as `raw`.
+/// Where the end tag of `name` (lower case) starts at or behind `from`, the
+/// way a browser reads one: `</name`, and then a space, a `/` or a `>`.
+/// `</names>` ends nothing. The end of the document when there is none.
+fn end_tag(doc: &str, from: usize, name: &str) -> usize {
+    let close = format!("</{name}");
+    let mut at = from;
+    while let Some(off) = find_ci(&doc[at..], &close) {
+        let found = at + off;
+        match doc.as_bytes().get(found + close.len()) {
+            Some(next) if !(next.is_ascii_whitespace() || matches!(next, b'/' | b'>')) => {
+                at = found + close.len();
+            }
+            _ => return found,
+        }
+    }
+    doc.len()
+}
+
+/// Where the stretches of text end that are open while a document is read:
+/// one place for each kind, kept until the reader is past it, so no stretch
+/// of the document is searched twice for the same end.
+#[derive(Default)]
+struct Ends(Vec<(&'static str, usize)>);
+
+impl Ends {
+    /// The end of the stretch of this `kind` that starts at `from`, found by
+    /// `find` where it is not known yet. Where one of that kind is open
+    /// already, this is part of it and ends with it.
+    fn of(&mut self, kind: &'static str, from: usize, find: impl FnOnce(usize) -> usize) -> usize {
+        if let Some(entry) = self.0.iter_mut().find(|(known, _)| *known == kind) {
+            if entry.1 < from {
+                entry.1 = find(from);
+            }
+            return entry.1;
+        }
+        let end = find(from);
+        self.0.push((kind, end));
+        end
+    }
+
+    /// The first end behind `start`, or `len`, the end of the document.
+    fn next(&self, start: usize, len: usize) -> usize {
+        self.0
+            .iter()
+            .map(|(_, end)| *end)
+            .filter(|end| *end > start)
+            .min()
+            .unwrap_or(len)
+    }
+}
+
+/// What a document holds, as far as one reading of it goes.
+struct Markup {
+    /// Every opening tag, in order.
+    tags: Vec<Tag>,
+    /// The document reads two ways, and this reading followed one of them:
+    /// see [`read_markup`]. Its page is taken to hold script.
+    ambiguous: bool,
+}
+
+/// Every opening tag of a document, in order: see [`read_markup`].
 fn tags(doc: &str) -> Vec<Tag> {
-    let mut out = Vec::new();
+    read_markup(doc).tags
+}
+
+/// Read the tags of a document. Comments are skipped, and so is the text of a
+/// `script` element. A `style` tag carries the text of its element as `raw`.
+///
+/// What an element holds is text to a browser in one place and markup in
+/// another: a `<!--` inside a `<textarea>` opens no comment, and a `<style>`
+/// inside a drawing holds elements, script among them. This reader does not
+/// know which place it is in, so it reads both ways. All of the document is
+/// read as markup, so a tag written into a text area is named, though a
+/// browser takes it for text. And what opens inside an element that may hold
+/// text (`TEXT_HOLDERS`), inside a `CDATA` stretch, a declaration or an end
+/// tag, is followed no further than the end of that stretch: a comment, a
+/// tag with its quotes, and the text of a script all stop there, and the
+/// reader goes on behind it. So nothing written into text hides what follows
+/// it.
+///
+/// Where nothing is cut this way, every reading of the document gives the
+/// same tags, and this one names more than a browser follows and never less.
+/// Where something is cut, there are two readings from there on: the text
+/// was text and the thing ended with it, or the text was none and the thing
+/// went on. This reader follows the first. Of the second it keeps what it
+/// can, the attributes of a tag that was cut, and it says that the document
+/// is `ambiguous`. The same holds for the text of a script that holds a
+/// `<`, which is not read: a browser may take it for markup. No reading can
+/// follow both to the end of a page in one pass, so the page is taken to
+/// hold script: whichever way a browser reads it, script that is there
+/// runs.
+fn read_markup(doc: &str) -> Markup {
+    let mut tags = Vec::new();
+    let mut ambiguous = false;
+    let mut ends = Ends::default();
+    // How far, in all, tags are read on past an end that cut them: once the
+    // length of the document. That keeps the reading one pass.
+    let mut spare = doc.len();
+    // Where the style sheet ends that was taken last. A `<style>` inside it is
+    // part of it, and one behind it holds a sheet of its own, so every stretch
+    // of the document is taken once at most.
+    let mut sheet_end = 0;
     let mut at = 0;
     while let Some(off) = doc[at..].find('<') {
         let start = at + off;
-        if doc[start..].starts_with("<!--") {
-            at = comment_end(doc, start + 4);
+        // Nothing that opens here is followed past the end of this part.
+        let part = &doc[..ends.next(start, doc.len())];
+        let cut = part.len() < doc.len();
+        let rest = &part[start..];
+        if rest.starts_with("<!--") {
+            at = match comment_end(part, start + 4) {
+                Some(end) => end,
+                None => {
+                    ambiguous |= cut;
+                    part.len()
+                }
+            };
             continue;
         }
-        let Some(mut tag) = open_tag(doc, start) else {
+        // What these open is read as markup too, to where each of them ends.
+        if rest.starts_with(CDATA) {
+            ends.of(CDATA_END, start + CDATA.len(), |from| {
+                doc[from..]
+                    .find(CDATA_END)
+                    .map_or(doc.len(), |off| from + off + CDATA_END.len())
+            });
+        }
+        if opens_declaration(rest) {
+            ends.of(DECLARATION, start + 2, |from| {
+                doc[from..]
+                    .find('>')
+                    .map_or(doc.len(), |off| from + off + 1)
+            });
+        } else if rest.starts_with("</") {
+            // Read from its `/` as a tag is from its `<`: the same letters end it.
+            ends.of(END_TAG, start + 2, |from| match open_tag(part, start + 1) {
+                Some(tag) => {
+                    ambiguous |= cut && !tag.closed;
+                    tag.end
+                }
+                None => from,
+            });
+        }
+        let Some(mut tag) = open_tag(part, start) else {
             at = start + 1;
             continue;
         };
         at = tag.end;
-        let closes_itself = doc[tag.start..tag.end].ends_with("/>");
-        if (tag.name == "script" || tag.name == "style") && !closes_itself {
-            let close = format!("</{}", tag.name);
-            let stop = find_ci(&doc[at..], &close)
-                .map(|end| at + end)
-                .unwrap_or(doc.len());
-            tag.raw = Some(doc[at..stop].to_string());
-            at = stop;
+        if cut && !tag.closed {
+            // The text it may stand in ended before the tag did. Where that
+            // was no text, the tag goes on: `<button title="</style>"
+            // onclick="…">` behind a `<style>` that a text area holds. Its
+            // name and attributes are read to its own end. The reader goes on
+            // from the cut all the same.
+            ambiguous = true;
+            let mut reach = doc.len().min(part.len() + spare);
+            while !doc.is_char_boundary(reach) {
+                reach -= 1;
+            }
+            if let Some(whole) = open_tag(&doc[..reach], start) {
+                spare -= whole.end - part.len();
+                tag.name = whole.name;
+                tag.attrs = whole.attrs;
+            }
         }
-        out.push(tag);
+        let holder = TEXT_HOLDERS.iter().copied().find(|name| *name == tag.name);
+        if let Some(name) = holder {
+            let stop = ends.of(name, at, |from| end_tag(doc, from, name));
+            // `<style/>` and `<script/>` are empty elements in a drawing: no
+            // text is taken from behind them, and what follows them is read.
+            let closes_itself = doc[tag.start..tag.end].ends_with("/>");
+            if name == "style" && !closes_itself && at > sheet_end {
+                // A sheet inside other text is no longer than that text: what
+                // follows a text area is no part of a sheet written into it,
+                // and the `<style>` behind the text area holds its own.
+                sheet_end = stop.min(part.len());
+                tag.raw = Some(doc[at..sheet_end].to_string());
+            }
+            // What script says is not read. Where it holds a `<`, it reads
+            // two ways as well: in a drawing that text is markup, and after
+            // `<!--<script>` a browser ends it at a later `</script>`.
+            if name == "script" && !closes_itself {
+                let text = &doc[at..stop.min(part.len())];
+                ambiguous |= stop > part.len() || text.contains('<');
+                at += text.len();
+            }
+        }
+        tags.push(tag);
     }
-    out
+    Markup { tags, ambiguous }
 }
 
 /// The addresses of the style sheets an XML file asks for before its first
@@ -839,6 +1071,8 @@ struct Scan<'a> {
     remote: BTreeSet<RemoteUse>,
     /// The files that hold script.
     script: BTreeSet<String>,
+    /// The files that ask for script as a module.
+    modules: BTreeSet<String>,
 }
 
 impl Scan<'_> {
@@ -863,6 +1097,12 @@ impl Scan<'_> {
     fn note_script(&mut self) {
         if self.script.len() < MAX_FINDINGS {
             self.script.insert(self.file.clone());
+        }
+    }
+
+    fn note_module(&mut self) {
+        if self.modules.len() < MAX_FINDINGS {
+            self.modules.insert(self.file.clone());
         }
     }
 
@@ -928,7 +1168,12 @@ impl Scan<'_> {
         for sheet in style_sheet_instructions(doc) {
             self.resource("<?xml-stylesheet href>", &sheet);
         }
-        for tag in tags(doc) {
+        let read = read_markup(doc);
+        // Whichever way a browser reads it, script that is there runs.
+        if read.ambiguous {
+            self.note_script();
+        }
+        for tag in read.tags {
             // Read without the prefix, see `local`.
             let name = local(&tag.name);
             for (attr, value) in &tag.attrs {
@@ -967,6 +1212,9 @@ impl Scan<'_> {
             }
             if name == "script" && is_script_type(tag.attr("type")) {
                 self.note_script();
+                if is_module_type(tag.attr("type")) {
+                    self.note_module();
+                }
             }
             if let Some(attribute) = animated_address(&tag) {
                 self.note_remote(format!(
@@ -1044,7 +1292,7 @@ fn local(name: &str) -> &str {
 const EMBEDS: &[&str] = &["foreignobject", "iframe", "object", "embed"];
 
 /// Elements of a drawing that change an attribute of another one over time.
-/// They run with script turned off.
+/// They run on a page that runs no script as well.
 const ANIMATIONS: &[&str] = &[
     "set",
     "animate",
@@ -1085,15 +1333,71 @@ fn animated_address(tag: &Tag) -> Option<String> {
     ADDRESSES.contains(&plain.as_str()).then_some(named)
 }
 
+/// The types under which a browser runs a `<script>`, as the HTML standard
+/// lists them (its "JavaScript MIME type essence" strings). The old ones
+/// count: tried in Chromium, Firefox and WebKit, `text/javascript1.5` and
+/// `text/livescript` run like `text/javascript`.
+const SCRIPT_TYPES: &[&str] = &[
+    "application/ecmascript",
+    "application/javascript",
+    "application/x-ecmascript",
+    "application/x-javascript",
+    "text/ecmascript",
+    "text/javascript",
+    "text/javascript1.0",
+    "text/javascript1.1",
+    "text/javascript1.2",
+    "text/javascript1.3",
+    "text/javascript1.4",
+    "text/javascript1.5",
+    "text/jscript",
+    "text/livescript",
+    "text/x-ecmascript",
+    "text/x-javascript",
+];
+
 /// Only script is read as script. A data block (`application/ld+json`, a
-/// template) is text the browser does not run.
+/// template) is text the browser does not run, and so is a type with a
+/// parameter (`text/javascript; charset=utf-8`): no browser runs that.
+///
+/// A page gets the line that runs script by this reading, so it must miss
+/// nothing a browser runs. It names every type of the standard, and any
+/// other that ends like one: that is more than a browser runs, never less.
 fn is_script_type(kind: Option<&str>) -> bool {
     let kind = kind.unwrap_or("").trim().to_ascii_lowercase();
     kind.is_empty()
         || kind == "module"
+        || SCRIPT_TYPES.contains(&kind.as_str())
         || kind.ends_with("javascript")
         || kind.ends_with("ecmascript")
         || kind.ends_with("jscript")
+}
+
+/// Script that a browser loads as a module. From a folder it loads none: a
+/// module is fetched the way a page fetches from a server, and a folder is
+/// none. Tried from `file://`: a module file runs in Firefox, and not in
+/// Chromium or WebKit.
+fn is_module_type(kind: Option<&str>) -> bool {
+    kind.is_some_and(|kind| kind.trim().eq_ignore_ascii_case("module"))
+}
+
+/// Whether a page holds script, by the reading of the check: a `<script>`
+/// element, an `on…` attribute or a `javascript:` address, or a page that
+/// reads two ways (see [`read_markup`]). It decides which of the two lines
+/// the page carries.
+fn holds_script(page: &str) -> bool {
+    let no_files = BTreeSet::new();
+    let mut scan = Scan {
+        root: Path::new(""),
+        files: &no_files,
+        file: String::new(),
+        broken: BTreeSet::new(),
+        remote: BTreeSet::new(),
+        script: BTreeSet::new(),
+        modules: BTreeSet::new(),
+    };
+    scan.markup(page);
+    !scan.script.is_empty()
 }
 
 fn without_css_comments(text: &str) -> String {
@@ -1126,6 +1430,7 @@ pub fn check_site(folder: &Path) -> SiteReport {
         broken: BTreeSet::new(),
         remote: BTreeSet::new(),
         script: BTreeSet::new(),
+        modules: BTreeSet::new(),
     };
     let mut sealed = true;
     for file in files {
@@ -1155,7 +1460,12 @@ pub fn check_site(folder: &Path) -> SiteReport {
         };
         match kind {
             Kind::Page => {
-                scan.markup(&text);
+                // Read as the seal read it, without the app's line: a page is
+                // on `script` exactly when its line is the one with script.
+                match without_the_line(&text) {
+                    Some((page, _)) => scan.markup(&page),
+                    None => scan.markup(&text),
+                }
                 sealed &= is_sealed(&text);
                 // Written somewhere this reader sees no tag, and a browser may.
                 let read = tags(&text)
@@ -1181,7 +1491,7 @@ send the browser to another address"
             }
             Kind::Markup => scan.drawing(&text),
             Kind::Style => scan.css(&text),
-            // Script runs nowhere in a site; a page that asks for it is named.
+            // What script does is not read; the page that asks for it is named.
             Kind::Script => {}
         }
     }
@@ -1203,6 +1513,7 @@ send the browser to another address"
     report.broken = scan.broken.into_iter().collect();
     report.remote = scan.remote.into_iter().collect();
     report.script = scan.script.into_iter().collect();
+    report.modules = scan.modules.into_iter().collect();
     report.sealed = !report.pages.is_empty() && sealed;
     report
 }
@@ -1214,12 +1525,34 @@ send the browser to another address"
 const EQUIV: &str = "http-equiv";
 
 /// The app's line, as it stands in a page: the character set the file is in,
-/// and the policy. The character set comes first and is the one the file was
+/// and a policy. The character set comes first and is the one the file was
 /// read in, so the browser reads the page as this check did.
-pub fn policy_line() -> String {
+fn line_with(policy: &str) -> String {
     format!(
-        "<meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"{POLICY}\">"
+        "<meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"{policy}\">"
     )
+}
+
+/// The line of a page without script.
+pub fn policy_line() -> String {
+    line_with(POLICY)
+}
+
+/// The line of a page that holds script.
+pub fn policy_line_with_script() -> String {
+    line_with(POLICY_WITH_SCRIPT)
+}
+
+/// The line that fits a page: the one that runs its script when it holds
+/// script, and the one that runs none when it holds none. The page is read
+/// without the app's line and with all that stands before it, see
+/// [`without_the_line`]: the seal and every check of it read the same text.
+fn line_for(page: &str) -> String {
+    if holds_script(page) {
+        policy_line_with_script()
+    } else {
+        policy_line()
+    }
 }
 
 /// How often `needle` (lower case) stands in `text`, whatever the case there.
@@ -1264,9 +1597,30 @@ fn seal_at(html: &str) -> usize {
     bom
 }
 
-/// The page carries the app's line where it belongs.
+/// The page carries one of the app's two lines where it belongs. Either one
+/// keeps a page inside its folder: under the line without script a page runs
+/// none, and under the line with script it runs its own. Which of the two
+/// fits the page is the seal's to settle ([`seal_page`]), not a reason to
+/// keep a site shut: a site sealed before script was allowed holds script
+/// under the line without, and it opens. Every way to open a site seals it
+/// first, and that gives each page the line that fits it.
 fn carries_the_line(html: &str) -> bool {
-    html[seal_at(html)..].starts_with(&policy_line())
+    let rest = &html[seal_at(html)..];
+    rest.starts_with(policy_line().as_str()) || rest.starts_with(policy_line_with_script().as_str())
+}
+
+/// A page that carries one of the app's two lines where the seal writes it:
+/// the page without that line, and the line. What stands before the line (a
+/// doctype) stays, and counts when the line is chosen: `<!DOCTYPE html SYSTEM
+/// '<script>'>` names script to the reader of the check.
+fn without_the_line(html: &str) -> Option<(String, String)> {
+    let at = seal_at(html);
+    [policy_line(), policy_line_with_script()]
+        .into_iter()
+        .find_map(|line| {
+            let rest = html[at..].strip_prefix(line.as_str())?;
+            Some((format!("{}{rest}", &html[..at]), line))
+        })
 }
 
 /// Where the lines stand with which a page speaks to the browser as a server
@@ -1287,37 +1641,47 @@ fn is_refresh(equiv: &str) -> bool {
 }
 
 /// The page with the app's line at its top, and no other line that speaks to
-/// the browser as a server would. Sealing a sealed page changes nothing.
+/// the browser as a server would. Sealing a sealed page changes nothing. A
+/// page that gained or lost its script since it was sealed gets the other
+/// line.
 pub fn seal_page(html: &str) -> String {
-    let line = policy_line();
     let at = seal_at(html);
-    let rest = html[at..]
-        .strip_prefix(line.as_str())
+    // A line the app wrote before goes first, whichever of the two it is.
+    let rest = [policy_line(), policy_line_with_script()]
+        .iter()
+        .find_map(|line| html[at..].strip_prefix(line.as_str()))
         .unwrap_or(&html[at..]);
 
-    let mut sealed = String::with_capacity(html.len() + line.len());
-    sealed.push_str(&html[..at]);
-    sealed.push_str(&line);
+    let mut page = String::with_capacity(rest.len());
     let mut last = 0;
     for (start, end) in equiv_spans(rest) {
-        sealed.push_str(&rest[last..start]);
+        page.push_str(&rest[last..start]);
         last = end;
     }
-    sealed.push_str(&rest[last..]);
+    page.push_str(&rest[last..]);
+
+    // The line follows the page as it stands once those lines are out: a
+    // handler on one of them is gone with it. What stands before the line
+    // counts too, so that the check of the seal reads what was read here.
+    let line = line_for(&format!("{}{page}", &html[..at]));
+    let mut sealed = String::with_capacity(at + line.len() + page.len());
+    sealed.push_str(&html[..at]);
+    sealed.push_str(&line);
+    sealed.push_str(&page);
     sealed
 }
 
-/// The page carries the app's line at its top, and nothing else in it names
-/// `http-equiv`. The second part is read from the text as it is, not from
-/// the tags this reader finds: a line that this reader missed and a browser
-/// would follow keeps the page unsealed.
+/// The page carries one of the app's two lines at its top, and nothing else
+/// in it names `http-equiv`. The second part is read from the text as it is,
+/// not from the tags this reader finds: a line that this reader missed and a
+/// browser would follow keeps the page unsealed.
 pub fn is_sealed(html: &str) -> bool {
     carries_the_line(html) && count_ci(html, EQUIV) == 1
 }
 
-/// Write the app's policy line into every page of the folder. A page that
-/// carries it already is not written again. Gives the number of pages
-/// written.
+/// Write the app's line into every page of the folder: the one that fits the
+/// page. A page that carries it already is not written again. Gives the
+/// number of pages written.
 pub fn seal_site(folder: &Path) -> std::io::Result<usize> {
     let root = std::fs::canonicalize(folder)?;
     let mut written = 0;
@@ -1349,9 +1713,10 @@ pub fn seal_site(folder: &Path) -> std::io::Result<usize> {
 /// a reload, or a click on a link, loads it. So nothing waits for the check
 /// that a browser must not load:
 ///
-/// - A page goes to disk with the app's line at its top. A page that cannot
-///   be sealed, because something else in it names `http-equiv`, is not
-///   written.
+/// - A page goes to disk with the app's line at its top: the line that runs
+///   its script when it holds script, else the line that runs none. A page
+///   that cannot be sealed, because something else in it names `http-equiv`,
+///   is not written.
 /// - A style sheet, a script file and plain text are written as they are. A
 ///   browser shows them as text when they are opened by themselves, and in a
 ///   page the line of the page decides what they may do.
@@ -1730,13 +2095,9 @@ tps://split.example/x.png">
     }
 
     #[test]
-    fn script_is_named_wherever_it_stands_and_keeps_no_site_shut() {
+    fn script_is_named_wherever_it_stands_and_its_page_carries_the_line_that_runs_it() {
         let dir = good_site();
-        fs::write(
-            dir.path().join("app.js"),
-            "fetch('https://api.example/v1')\n",
-        )
-        .unwrap();
+        fs::write(dir.path().join("app.js"), "document.title = 'Oak'\n").unwrap();
         let write = |name: &str, body: &str| {
             fs::write(dir.path().join(name), page(name, body)).unwrap();
         };
@@ -1750,19 +2111,177 @@ tps://split.example/x.png">
         let report = checked(&dir);
 
         // A block of data is no script. The file of script itself is not
-        // named: nothing can run it once no page asks for it.
+        // named: the page that asks for it is.
         assert_eq!(
             report.script,
             ["about.html", "contact.html", "products.html"]
         );
+        assert!(report.modules.is_empty());
         assert!(report.remote.is_empty());
-        // The browser is told to run none, so it is safe to open. The model
-        // is still asked to take it out: a button that does nothing is a fault.
+        assert!(report.sealed);
+        assert!(report.may_open());
+        // Script is the person's to ask for: none of it goes back to the model.
+        assert_eq!(report.fix_request(dir.path()), None);
+
+        // Each page carries the line that fits it.
+        let on_disk = |name: &str| fs::read_to_string(dir.path().join(name)).unwrap();
+        for name in ["about.html", "contact.html", "products.html"] {
+            assert!(on_disk(name).contains(POLICY_WITH_SCRIPT), "{name}");
+        }
+        assert!(on_disk(INDEX).contains(POLICY));
+        assert!(!on_disk(INDEX).contains(POLICY_WITH_SCRIPT));
+    }
+
+    #[test]
+    fn nothing_written_into_text_hides_what_follows_it() {
+        // A browser takes the `<style>` for text of the text area, and loads
+        // the picture behind it.
+        let report =
+            with_page("<textarea><style></textarea><img src=\"https://cdn.example/a.png\">");
+        assert_eq!(found(&report), ["<img src>: https://cdn.example/a.png"]);
+        // It runs the script behind a title that holds such text.
+        let report = with_page("<title><style></title><script type=\"module\">go()</script>");
+        assert_eq!(report.script, ["about.html"]);
+        assert_eq!(report.modules, ["about.html"]);
+        // A comment that opens in a text area ends with the text area.
+        let report = with_page("<textarea><!--</textarea><a href=\"missing.html\">gone</a>");
+        assert_eq!(targets(&report), ["missing.html"]);
+        // In a drawing a style sheet holds elements: the script in it runs.
+        let report = with_page("<svg><style><script>go()</script></style></svg>");
+        assert_eq!(report.script, ["about.html"]);
+        // A quote that opens in a text area is no quote, and closes nothing
+        // behind it.
+        let report =
+            with_page("<textarea><a title=\"</textarea><img src=\"https://cdn.example/a.png\">\">");
+        assert_eq!(found(&report), ["<img src>: https://cdn.example/a.png"]);
+        // A declaration ends at its first `>`, inside a quote too.
+        let report = with_page("<!x <a title=\"> <img src=\"https://cdn.example/a.png\"> \">");
+        assert_eq!(found(&report), ["<img src>: https://cdn.example/a.png"]);
+        // A sheet written into a text area is no longer than the text area:
+        // what follows is no part of it, and names nothing a sheet would load.
+        let report = with_page(
+            "<textarea><style></textarea><script>const label = 'url(https://example.org)';</script>",
+        );
+        assert!(report.remote.is_empty());
+        assert!(report.may_open());
+        // The `<style>` behind the text area holds a sheet of its own, and
+        // that one is read.
+        let report = with_page(
+            "<textarea><style></textarea><style>body{background:url(https://cdn.example/a.png)}</style>",
+        );
+        assert_eq!(found(&report), ["url(): https://cdn.example/a.png"]);
+        // A tag that such a sheet seems to end in is read whole as well.
+        let report = with_page(
+            "<textarea><style></textarea><img title=\"</style>\" src=\"https://cdn.example/a.png\">",
+        );
+        assert_eq!(found(&report), ["<img src>: https://cdn.example/a.png"]);
+        // Script text ends at `</script>`, not at a word that starts like it.
+        let report = with_page(
+            "<script>var a = \"</scripts>\"; var b = '<img src=\"https://cdn.example/a.png\">'</script>",
+        );
+        assert_eq!(report.script, ["about.html"]);
+        assert!(report.remote.is_empty());
+    }
+
+    #[test]
+    fn a_page_that_reads_two_ways_is_taken_to_hold_script() {
+        // Something opens in text and does not end with it: a comment, a
+        // quote, the text of a script, an end tag. Where the text is text it
+        // ends there, and where it is none it goes on. A browser reads one
+        // way, this reader cannot know which, and script that is there runs.
+        for body in [
+            "<textarea><!--</textarea><p>x</p>",
+            "<title><a title=\"</title><p>x</p>",
+            "<textarea><script></textarea><p>x</p>",
+            "<textarea></p title=\"</textarea><p>x</p>",
+            // The text of a block of data that holds a `<`: markup in a drawing.
+            "<script type=\"application/ld+json\">{\"a\": \"1 < 2\"}</script>",
+        ] {
+            assert!(read_markup(body).ambiguous, "{body}");
+            assert!(holds_script(body), "{body}");
+            let sealed = seal_page(body);
+            assert!(sealed.starts_with(&policy_line_with_script()), "{body}");
+            assert!(is_sealed(&sealed), "{body}");
+        }
+        // Each of these ends inside the text it opened in, or stands in none.
+        // Every reading of such a page gives the same tags.
+        for body in [
+            "<textarea><!-- a --></textarea><p>x</p>",
+            "<title><a title=\"b\"></title><p>x</p>",
+            "<textarea><script>go()</script></textarea>",
+            "<!-- never ends",
+            "<p title=\"never ends",
+            "</p title=\"never ends",
+            "<style>a > b {}</style><svg><title>x</title></svg>",
+        ] {
+            assert!(!read_markup(body).ambiguous, "{body}");
+        }
+        assert!(!holds_script("<textarea><!-- a --></textarea><p>x</p>"));
+    }
+
+    #[test]
+    fn text_that_never_ends_is_read_in_one_pass() {
+        // Tags that open text and close none of it. The end of a kind of text
+        // is looked for once, one sheet is taken and not one for each tag,
+        // and all tags together carry no more than twice the page (once as
+        // they are cut, once read on): a page of a megabyte must not cost a
+        // megabyte for each of its tags.
+        let many = 50_000;
+        let read = tags(&"<style>".repeat(many));
+        assert_eq!(read.len(), many);
+        assert_eq!(read.iter().filter(|tag| tag.raw.is_some()).count(), 1);
+        for unit in [
+            "<textarea><a x=</textarea/",
+            "<title><!--",
+            "<script/>",
+            "<![CDATA[<b ",
+            "<!-- a -->",
+            "<!x ",
+            "</a x=",
+            "<a\"",
+        ] {
+            let page = unit.repeat(many);
+            let read = tags(&page);
+            assert!(read.len() <= 2 * many, "{unit}");
+            let carried: usize = read
+                .iter()
+                .flat_map(|tag| &tag.attrs)
+                .map(|(name, value)| name.len() + value.len())
+                .sum();
+            assert!(carried <= 2 * page.len(), "{unit}");
+        }
+    }
+
+    #[test]
+    fn script_written_as_a_module_goes_back_to_the_model_and_keeps_no_site_shut() {
+        let dir = good_site();
+        fs::write(dir.path().join("app.js"), "export const oak = 1\n").unwrap();
+        let write = |name: &str, body: &str| {
+            fs::write(dir.path().join(name), page(name, body)).unwrap();
+        };
+        write(
+            "about.html",
+            "<script type=\"Module\" src=\"app.js\"></script>",
+        );
+        write(
+            "contact.html",
+            "<script type=\"module\">import { oak } from './app.js'</script>",
+        );
+        write("products.html", "<script src=\"app.js\"></script>");
+        let report = checked(&dir);
+
+        assert_eq!(report.modules, ["about.html", "contact.html"]);
+        // A module is script as well: its page is named with the others.
+        assert_eq!(
+            report.script,
+            ["about.html", "contact.html", "products.html"]
+        );
         assert!(report.may_open());
         let fix = report.fix_request(dir.path()).unwrap();
-        assert!(fix.contains("about.html holds script"));
-        assert!(fix.contains("opened with script turned off"));
-        assert!(POLICY.contains("script-src 'none'"));
+        assert!(fix.contains("about.html asks for script as a module"));
+        assert!(fix.contains("contact.html asks for script as a module"));
+        assert!(fix.contains("Write it as plain script"));
+        assert!(!fix.contains("products.html"));
     }
 
     #[test]
@@ -2003,7 +2522,7 @@ tps://split.example/x.png">
         // inside a title or a comment is text to a browser, and a line
         // written after it would be text too.
         for html in [
-            "<title><head></title><script>early()</script>",
+            "<title><head></title><p>early</p>",
             "<!-- <head> --><html><head><title>x</title>",
             "<textarea><html><head></textarea>",
             "<HTML><HEAD data-x=\"a>b\"><TITLE>x</TITLE>",
@@ -2037,8 +2556,8 @@ tps://split.example/x.png">
             // (tried in Chromium, Firefox and WebKit, where the line after
             // that `>` is the policy of the page).
             (
-                "<!DOCTYPE html SYSTEM 'x>y'><html><script>go()</script>",
-                format!("<!DOCTYPE html SYSTEM 'x>{line}y'><html><script>go()</script>"),
+                "<!DOCTYPE html SYSTEM 'x>y'><html><p>go</p>",
+                format!("<!DOCTYPE html SYSTEM 'x>{line}y'><html><p>go</p>"),
             ),
             (
                 "<!DOCTYPE html PUBLIC \"a>b\" 'c'><p>x</p>",
@@ -2065,6 +2584,231 @@ tps://split.example/x.png">
             assert!(is_sealed(&sealed));
             assert_eq!(seal_page(&sealed), sealed);
         }
+    }
+
+    #[test]
+    fn a_page_carries_the_line_that_fits_it() {
+        let plain = policy_line();
+        let scripted = policy_line_with_script();
+        assert!(POLICY.contains("script-src 'none'"));
+        // Nothing but the script of the site itself differs between the two.
+        assert_eq!(
+            POLICY_WITH_SCRIPT.replace("script-src 'self' 'unsafe-inline'", "script-src 'none'"),
+            POLICY
+        );
+        assert_ne!(plain, scripted);
+
+        // Script in each of its forms asks for the line that runs it.
+        for body in [
+            "<script>go()</script>",
+            "<script src=\"app.js\"></script>",
+            "<button onclick=\"go()\">go</button>",
+            "<a href=\"javascript:go()\">go</a>",
+            "<svg><script>go()</script></svg>",
+            // Old names of script that a browser still runs.
+            "<script type=\"text/javascript1.5\">go()</script>",
+            "<script type=\" Text/LiveScript \">go()</script>",
+            "<script language=\"JavaScript1.2\">go()</script>",
+            // Script behind text that looks like a tag: a browser opens no
+            // style sheet and no comment inside these, and runs what follows.
+            "<textarea><style></textarea><script>go()</script>",
+            "<title><style></title><script>go()</script>",
+            "<textarea><!--</textarea><script>go()</script>",
+            "<noscript><style></noscript><script>go()</script>",
+            "<textarea><style></textarea><svg onload=\"go()\"></svg>",
+            // In a drawing a style sheet holds elements, and a browser runs
+            // the script among them.
+            "<svg><style><script>go()</script></style></svg>",
+            // Text inside text, and text that ends behind the element it
+            // opened in: each comment ends with the text area all the same.
+            "<svg><title><textarea><!--</textarea><script>go()</script></title></svg>",
+            "<svg><title><textarea></title><!--</textarea><script>go()</script></svg>",
+            // A quote that opens in a text area is no quote.
+            "<textarea><a title=\"</textarea><script>go()</script>\">",
+            // `</titles>` ends no title, and `</textarea/` ends a text area.
+            "<title>a</titles><!--</title><script>go()</script>",
+            "<textarea><!--</textarea/><script>go()</script>",
+            // A text area is none the less one for the `/` in its tag.
+            "<textarea/><!--</textarea><script>go()</script>",
+            // Text of a drawing, where a `<!--` opens no comment.
+            "<svg><![CDATA[<!--]]><script>go()</script></svg>",
+            // A declaration ends at its first `>`, whatever opened in it: a
+            // quote, or a comment. In a page `<![CDATA[` is one too.
+            "<!x <a title=\"> <script>go()</script> \">",
+            "<?x <!-- > <script>go()</script> -->",
+            "</ <!-- > <script>go()</script> -->",
+            "<![CDATA[ <!-- ]]> <script>go()</script> -->",
+            // An end tag is read like a tag: no comment opens in it.
+            "</a title=\"x\" <!-- > <script>go()</script> -->",
+            // A name runs to a space, a `/` or a `>`, and opens no quote.
+            "<a\"title=\"x><script>go()</script>\">",
+            // Under a name no element has, what stands inside is markup.
+            "<script\"x><img src=\"a.png\" onerror=\"go()\"></script>",
+            // A `<style>` that a text area holds is text, and the tag behind
+            // the text area is whole, with its handler: the `</style>` in its
+            // title ends nothing.
+            "<textarea><style></textarea><button title=\"</style>\" onclick=\"go()\">go</button>",
+            // A block of data is markup in a drawing: the handler in it runs.
+            "<svg><script type=\"application/ld+json\"><img src=\"a.png\" onerror=\"go()\"></script></svg>",
+            // After `<!--<script>` a block ends at a later `</script>`, and
+            // the handler behind that one runs.
+            "<script type=\"application/ld+json\"><!--<script></script>\
+<a title='</script><img src=\"a.png\" onerror=\"go()\">'></script>",
+        ] {
+            let html = format!("<!doctype html><html><body>{body}</body></html>");
+            let sealed = seal_page(&html);
+            assert_eq!(
+                sealed,
+                format!("<!doctype html>{scripted}<html><body>{body}</body></html>"),
+                "{body}"
+            );
+            assert!(is_sealed(&sealed), "{body}");
+            assert_eq!(seal_page(&sealed), sealed, "{body}");
+        }
+        // A block of data and a word in the text are no script, and neither
+        // is a type no browser runs.
+        for body in [
+            "<script type=\"application/ld+json\">{\"@context\": \"https://schema.org\"}</script>",
+            "<p>onclick and javascript: are words here</p>",
+            "<script type=\"text/javascript; charset=utf-8\">go()</script>",
+            "<script type=\"text/vbscript\">go()</script>",
+            "<style>p > a { color: red }</style><textarea>1 < 2, a<3</textarea>",
+            // Script that a browser does not run either: in a comment of the
+            // page, and in a comment that opens and ends inside a text area.
+            "<!--</textarea><script>go()</script>-->",
+            "<textarea><!--<script>go()</script>--></textarea>",
+            // A name no element has is no script, and its text is not run.
+            "<script\"x>go()</script>",
+        ] {
+            let html = format!("<!doctype html><html><body>{body}</body></html>");
+            let sealed = seal_page(&html);
+            assert_eq!(
+                sealed,
+                format!("<!doctype html>{plain}<html><body>{body}</body></html>"),
+                "{body}"
+            );
+            assert!(is_sealed(&sealed), "{body}");
+        }
+        // A handler on a line the seal takes out is gone with that line.
+        let sealed = seal_page(
+            "<!doctype html><meta http-equiv=\"X-UA-Compatible\" content=\"IE=edge\" \
+onload=\"go()\"><p>x</p>",
+        );
+        assert_eq!(sealed, format!("<!doctype html>{plain}<p>x</p>"));
+        assert!(is_sealed(&sealed));
+
+        // What stands before the line counts when the line is chosen: the
+        // seal and the check of the seal read the same text.
+        let raw = "<!DOCTYPE html SYSTEM '<script>'><p>x</p>";
+        let sealed = seal_page(raw);
+        assert_eq!(
+            sealed,
+            format!("<!DOCTYPE html SYSTEM '<script>{scripted}'><p>x</p>")
+        );
+        assert!(is_sealed(&sealed));
+        assert_eq!(seal_page(&sealed), sealed);
+        assert_eq!(for_disk("index.html", raw).unwrap(), sealed);
+    }
+
+    #[test]
+    fn a_site_sealed_before_script_was_allowed_opens_and_gets_its_line_then() {
+        let dir = good_site();
+        let about = dir.path().join("about.html");
+        // As the app sealed it then: script under the line that runs none.
+        assert_eq!(seal_site(dir.path()).unwrap(), 4);
+        let old = format!(
+            "<!doctype html>{}<html><body><script>go()</script></body></html>",
+            policy_line()
+        );
+        fs::write(&about, &old).unwrap();
+
+        // The card reads the site and changes nothing. The site may open.
+        let report = check_site(dir.path());
+        assert!(report.sealed);
+        assert!(report.may_open());
+        assert_eq!(report.script, ["about.html"]);
+        assert_eq!(fs::read_to_string(&about).unwrap(), old);
+
+        // Opening seals first, and the page gets the line that runs its script.
+        let report = seal_and_check(dir.path());
+        assert!(report.may_open());
+        assert_eq!(report.script, ["about.html"]);
+        assert_eq!(
+            fs::read_to_string(&about).unwrap(),
+            old.replace(&policy_line(), &policy_line_with_script())
+        );
+    }
+
+    #[test]
+    fn a_page_is_on_the_list_exactly_when_its_line_is_the_one_with_script() {
+        let dir = good_site();
+        // A block of data that opens in the doctype and ends right behind it.
+        // With the app's line between the two, the same text reads two ways.
+        // The check reads the page without the line, as the seal did, so the
+        // list and the line cannot differ.
+        fs::write(
+            dir.path().join("about.html"),
+            "<!DOCTYPE <script type=application/ld+json></script><p>About</p>",
+        )
+        .unwrap();
+        let report = checked(&dir);
+        assert!(report.script.is_empty());
+        assert!(report.sealed);
+        let on_disk = fs::read_to_string(dir.path().join("about.html")).unwrap();
+        assert!(on_disk.contains(POLICY));
+        assert!(!on_disk.contains(POLICY_WITH_SCRIPT));
+        // Read with the line in it, the same page would count as one with script.
+        assert!(holds_script(&on_disk));
+    }
+
+    #[test]
+    fn every_type_a_browser_runs_is_read_as_script() {
+        for kind in SCRIPT_TYPES {
+            assert!(is_script_type(Some(kind)), "{kind}");
+            assert!(is_script_type(Some(&kind.to_ascii_uppercase())), "{kind}");
+            assert!(!is_module_type(Some(kind)), "{kind}");
+        }
+        assert_eq!(SCRIPT_TYPES.len(), 16);
+        for kind in [None, Some(""), Some("  "), Some("module"), Some(" Module ")] {
+            assert!(is_script_type(kind), "{kind:?}");
+        }
+        for kind in [
+            "application/ld+json",
+            "text/template",
+            "text/vbscript",
+            "importmap",
+            "text/javascript; charset=utf-8",
+            "text/javascript1.6",
+        ] {
+            assert!(!is_script_type(Some(kind)), "{kind}");
+        }
+    }
+
+    #[test]
+    fn a_page_that_gains_or_loses_script_gets_the_other_line() {
+        let plain = policy_line();
+        let scripted = policy_line_with_script();
+        let quiet = format!("<!doctype html>{plain}<html><body><p>Oak</p></body></html>");
+        assert!(is_sealed(&quiet));
+
+        // Script came into a page that carries the line without script. That
+        // line runs none of it, so the page is still sealed. Sealing gives it
+        // the other line and leaves nothing of the first.
+        let gained = quiet.replace("<p>Oak</p>", "<p>Oak</p><script>go()</script>");
+        assert!(is_sealed(&gained));
+        let sealed = seal_page(&gained);
+        assert_eq!(
+            sealed,
+            format!(
+                "<!doctype html>{scripted}<html><body><p>Oak</p><script>go()</script></body></html>"
+            )
+        );
+        assert!(is_sealed(&sealed));
+
+        // And back: a page that lost its script runs none again.
+        let lost = sealed.replace("<script>go()</script>", "");
+        assert!(is_sealed(&lost));
+        assert_eq!(seal_page(&lost), quiet);
     }
 
     #[test]
@@ -2172,7 +2916,8 @@ tps://split.example/x.png">
         ] {
             let fit = for_disk(name, raw).unwrap();
             assert!(is_sealed(&fit), "{name}");
-            assert!(fit.starts_with(&format!("<!doctype html>{}", policy_line())));
+            // It holds script, so its line is the one that runs script.
+            assert!(fit.starts_with(&format!("<!doctype html>{}", policy_line_with_script())));
             assert!(!fit.contains("default-src *"));
             // What the line makes the browser refuse is left for the check to name.
             assert!(fit.contains("tracker.example"));
@@ -2580,8 +3325,12 @@ xmlns:onward=\"https://example.org/ns\"><circle r=\"4\"/></svg>",
             "same navigation",
             "inline SVG",
             "References",
+            "Script is allowed where the site needs it",
+            "No module",
+            "Every page reads without script",
             "No form that sends data",
             "the app checks the folder",
+            "script written as a module",
         ] {
             assert!(text.contains(part), "missing: {part}");
         }
@@ -2604,6 +3353,7 @@ xmlns:onward=\"https://example.org/ns\"><circle r=\"4\"/></svg>",
             "read each file you change",
             "same navigation",
             "inline SVG",
+            "Script is allowed where the site needs it",
             "If the message is not about the website, answer it and change no file.",
             "the app checks the folder",
         ] {
@@ -2708,6 +3458,7 @@ xmlns:onward=\"https://example.org/ns\"><circle r=\"4\"/></svg>",
                 found: "url(): https://x".into(),
             }],
             script: vec!["a.html".into()],
+            modules: vec!["b.html".into()],
             sealed: true,
         };
         assert_eq!(
@@ -2719,6 +3470,7 @@ xmlns:onward=\"https://example.org/ns\"><circle r=\"4\"/></svg>",
                 "broken": [{ "page": "a.html", "target": "b.html" }],
                 "remote": [{ "file": "a.css", "found": "url(): https://x" }],
                 "script": ["a.html"],
+                "modules": ["b.html"],
                 "sealed": true
             })
         );
